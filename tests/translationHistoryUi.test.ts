@@ -60,10 +60,11 @@ test('OCR 成功翻译必须写入统一历史并保留 ocr 来源', () => {
   )
 })
 
+/** 校验历史区域的语义主题变量，避免误匹配其他 footer 前缀；无参数、无返回值。@author zhenghq */
 test('翻译历史面板必须复用主题变量且不硬编码颜色', () => {
   const historyCss = popupCss.slice(
     popupCss.indexOf('.history-view'),
-    popupCss.indexOf('.footer')
+    popupCss.indexOf('\n.footer {')
   )
   assert.ok(historyCss.length > 0)
   assert.doesNotMatch(historyCss, /#[0-9a-fA-F]{3,8}\b/u)

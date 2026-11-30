@@ -39,8 +39,8 @@ test('静阅读卡：译文 16px/1.75，原文次级，窗口一致裁切且不�
   assert.doesNotMatch(css, /#[\da-f]{3,8}\b|rgba?\(/iu)
 })
 
-/** 验证所有原入口与国际化标签都可达，图钉仅保留无障碍提示；无参数、无返回值。@author zhenghq */
-test('静阅导航：文字入口常驻，次级菜单初始隐藏且沿用既有动作 ID 和 i18n', () => {
+/** 验证图标入口与国际化提示都可达，次级菜单沿用既有动作；无参数、无返回值。@author zhenghq */
+test('静阅导航：图标入口常驻，次级菜单初始隐藏且沿用既有动作 ID 和 i18n', () => {
   const originalIds = [
     'popup', 'status', 'translation-provider', 'manual-mode', 'open-history',
     'open-web-reader', 'open-document-translation', 'open-settings', 'close',
@@ -61,17 +61,43 @@ test('静阅导航：文字入口常驻，次级菜单初始隐藏且沿用既�
   for (const id of ['open-web-reader', 'open-document-translation', 'open-settings']) {
     assert.match(menu, new RegExp(`id="${id}"[^>]*type="button"`, 'u'))
   }
-  for (const [id, key] of [['manual-mode', 'popup.manualTranslation'], ['open-history', 'popup.openHistory']]) {
+  for (const [id, key] of [['manual-mode', 'popup.manualMode'], ['open-history', 'popup.openHistory']]) {
     const button = html.match(new RegExp(`<button id="${id}"[\\s\\S]*?</button>`, 'u'))?.[0] ?? ''
-    assert.match(button, new RegExp(`<span[^>]*data-i18n="${key}"`, 'u'))
+    assert.doesNotMatch(button, /<span/u)
+    assert.ok(button.includes(`aria-label:${key}`), '纯图标入口保留无障碍提示')
+    assert.match(button, /data-tooltip/u)
+    assert.doesNotMatch(button, /\btitle=/u)
     assert.equal(menu.includes(`id="${id}"`), false)
   }
-  assert.match(html, /class="translation-context"[\s\S]*?id="source-lang"[\s\S]*?id="translation-provider"/u)
   for (const id of ['copy', 'pin', 'speak', 'manual-copy']) {
     assert.equal(menu.includes(`id="${id}"`), false)
     assert.match(html, new RegExp(`id="${id}"`, 'u'))
   }
   assert.match(renderer, /bindPopupMenu\(/u)
+})
+
+/** 验证语言选择替代标题、状态和引擎移入底栏，不残留第二行；无参数、无返回值。@author zhenghq */
+test('静阅信息分布：顶部选择语言，底栏提示状态和切换 API', () => {
+  const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
+  const footer = html.slice(html.indexOf('class="footer '), html.indexOf('id="popup-resize-handle"'))
+  for (const id of ['source-lang', 'target-lang']) assert.ok(header.includes(`id="${id}"`))
+  for (const id of ['status', 'translation-provider', 'speak', 'copy', 'manual-copy']) {
+    assert.ok(footer.includes(`id="${id}"`), `${id} 必须放在底栏`)
+  }
+  assert.doesNotMatch(header, /id="status"|id="translation-provider"/u)
+  assert.doesNotMatch(html, /class="translation-context"|class="popup-title"/u)
+  assert.doesNotMatch(footer, /<label[^>]*for="translation-provider"/u, 'API 仅显示下拉框，不显示前置文字')
+  assert.match(footer, /id="translation-provider"[^>]*aria-label="Translation API"/u, '保留下拉框无障碍名称')
+  assert.match(footer, /id="status"[^>]*role="status"[^>]*aria-live="polite"/u)
+  assert.match(rule('.footer-status'), /color: var\(--text-muted\);/u)
+  assert.match(rule('.footer-status'), /text-overflow: ellipsis;/u)
+  assert.ok(footer.indexOf('id="translation-provider"') < footer.indexOf('id="status"'))
+  assert.ok(footer.indexOf('id="status"') < footer.indexOf('id="speak"'))
+  assert.match(rule('.footer-actions'), /min-width: 0;/u)
+  assert.match(rule('.footer'), /display: grid;/u)
+  assert.match(rule('.footer'), /grid-template-columns: minmax\(0, 1fr\) minmax\(0, 0\.8fr\) minmax\(0, 1fr\);/u)
+  assert.match(rule('.footer-status'), /text-align: center;/u)
+  assert.match(rule('.language-picker select'), /flex: 0 1 auto;/u)
 })
 
 /** 验证隐藏优先级、自动测量和固定上下布局；无参数、无返回值。@author zhenghq */
@@ -91,14 +117,15 @@ test('静阅布局：手动始终上下排列，隐藏态不被布局覆盖且�
   assert.match(rule('.translation-section-source'), /flex: 0 0 auto;/u)
   assert.match(rule('.original'), /min-height: 1.55em;/u)
   // zhenghq：紧凑布局已改由渲染进程类名驱动，测量不再感知矮窗媒体查询。
-  assert.match(css, /#popup\.compact-height \{/u)
+  assert.match(css, /#popup\.compact-height \.header\s*\{/u)
+  assert.doesNotMatch(css, /#popup\.compact-height\s*\{[\s\S]*#popup\.compact-height/u)
   assert.match(rule('.history-list'), /overflow-y: auto;/u)
   assert.match(rule('.history-item'), /border-bottom: 1px solid var\(--border-subtle\);/u)
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/u)
   assert.match(renderer, /function handlePopupHidden\(\): void \{\s*popupMenu\.close\(\)/u)
 })
 
-/** 验证模式切换不隐藏导航图标，窄窗通过文字换行释放空间；无参数、无返回值。@author zhenghq */
+/** 验证模式切换不隐藏导航图标，纯图标入口不参与压缩；无参数、无返回值。@author zhenghq */
 test('静阅导航：手动、历史与划词模式始终使用同一组可见图标', () => {
   assert.doesNotMatch(css, /\.mode-action \.header-action-icon\s*\{[^}]*display: none/u)
   assert.match(rule('.header-action-icon'), /flex: 0 0 auto;/u)
@@ -110,7 +137,7 @@ test('静阅导航：手动、历史与划词模式始终使用同一组可见�
 
 /** 验证矮窗口改由整个历史工作区滚动，列表不再被标题挤扁；无参数、无返回值。@author zhenghq */
 test('静阅历史：矮窗口保留自然列表高度且只有一层滚动', () => {
-  const compact = css.slice(css.indexOf('#popup.compact-height {'))
+  const compact = css.slice(css.indexOf('#popup.compact-height #manual-hint'))
   assert.match(compact, /\.compact-height \.history-view\s*\{[^}]*overflow-y: auto;/u)
   assert.match(compact, /\.compact-height \.history-header,\s*#popup\.compact-height \.history-list\s*\{[^}]*flex: 0 0 auto;/u)
   assert.match(compact, /\.compact-height \.history-list\s*\{[^}]*overflow: visible;/u)
@@ -183,6 +210,8 @@ test('静阅历史浏览器：520×320、360×320 可阅读和操作，普通窗
       const results = [];
       for (const [width, height] of [[520, 320], [360, 320], [640, 480]]) {
         frame.style.width = width + 'px'; frame.style.height = height + 'px';
+        // zhenghq：夹具移除了 renderer 脚本，需模拟其按窗口高度同步紧凑类名。
+        previewDocument.getElementById('popup').classList.toggle('compact-height', height <= 400);
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const view = previewDocument.getElementById('history-view'), list = previewDocument.getElementById('history-list');
         view.scrollTop = 0; list.scrollTop = 0;
@@ -362,11 +391,11 @@ test('静阅手动浏览器：六组尺寸始终上下、文本独立滚动且�
             const sourcePosition = source.scrollTop;
             target.scrollTop = target.scrollHeight;
             const targetIndependent = target.scrollTop > 0 && source.scrollTop === sourcePosition && view.scrollTop === 0;
-            const outer = [doc.documentElement, doc.body, popup, ...doc.querySelectorAll('.manual-source-section, .manual-result-section, .manual-source-footer, .header-top, .translation-context, .footer')];
+            const outer = [doc.documentElement, doc.body, popup, ...doc.querySelectorAll('.manual-source-section, .manual-result-section, .manual-source-footer, .header-top, .footer-actions, .footer')];
             const overflow = outer.filter(element => !noOverflow(element)).map(element => element.id || element.className || element.tagName);
             manual.push({width, height, locale, theme, stale, viewport: win.innerWidth,
               sourceLines, targetLines, overflow, sourceHeight: source.clientHeight, targetHeight: target.clientHeight,
-              heights: Object.fromEntries(['.header', '.translation-context', '.manual-view', '.manual-source-header', '.manual-source-footer', '.manual-result-header', '.footer'].map(selector => [selector, doc.querySelector(selector).getBoundingClientRect().height])),
+              heights: Object.fromEntries(['.header', '.footer-actions', '.manual-view', '.manual-source-header', '.manual-source-footer', '.manual-result-header', '.footer'].map(selector => [selector, doc.querySelector(selector).getBoundingClientRect().height])),
               sourceScroll: source.scrollTop > 0, targetScroll: target.scrollTop > 0,
               textInside: inside(source, source.parentElement) && inside(target, target.parentElement),
               controls: ['manual-source', 'manual-clear', 'manual-submit', 'manual-result', ...(stale ? [] : ['manual-copy'])].every(id => reachableAfterScroll(byId(id))),
@@ -381,12 +410,12 @@ test('静阅手动浏览器：六组尺寸始终上下、文本独立滚动且�
           frame.style.width = width + 'px'; frame.style.height = height + 'px';
           popup.classList.toggle('compact-height', height <= 400);
           mode(name);
-          const controls = ['pin', 'manual-mode', 'open-history', 'popup-menu-toggle', 'close'].map(byId);
+          const controls = ['pin', 'manual-mode', 'open-history', 'popup-menu-toggle', 'close', 'source-lang', 'target-lang', 'translation-provider'].map(byId);
           const icons = [...doc.querySelectorAll('.header-actions .header-action-icon')].filter(icon => !icon.closest('#popup-menu'));
           const labels = [...doc.querySelectorAll('.mode-action > span')];
           const header = doc.querySelector('.header-top');
           const pinBox = byId('pin').getBoundingClientRect(), popupBox = popup.getBoundingClientRect();
-          const titleBox = byId('status').getBoundingClientRect();
+          const titleBox = doc.querySelector('.language-picker').getBoundingClientRect();
           const common = {width, height, locale, theme, mode: name,
             controls: controls.every(reachable),
             pinCorner: pinBox.left - popupBox.left <= 6 && pinBox.top - popupBox.top <= 4 &&
@@ -395,6 +424,18 @@ test('静阅手动浏览器：六组尺寸始终上下、文本独立滚动且�
               !byId('pin').querySelector('span'),
             icons: icons.length === 3 && icons.every(icon => inside(icon, icon.parentElement) && win.getComputedStyle(icon).display !== 'none' && icon.getBoundingClientRect().width >= 17),
             labels: labels.every(label => inside(label, label.parentElement) && noOverflow(label)),
+            redistributed: !doc.querySelector('.translation-context') &&
+              inside(byId('source-lang'), header) && inside(byId('target-lang'), header) &&
+              inside(byId('status'), doc.querySelector('.footer')) &&
+              inside(byId('translation-provider'), doc.querySelector('.footer')) &&
+              noOverflow(doc.querySelector('.footer')) && labels.length === 0,
+            singleFooterRow: ['status', 'translation-provider', 'speak', name === 'manual' ? 'manual-copy' : name === 'selection' ? 'copy' : 'speak']
+              .map(id => byId(id).getBoundingClientRect())
+              .every(box => Math.abs(box.top + box.height / 2 - (byId('speak').getBoundingClientRect().top + byId('speak').getBoundingClientRect().height / 2)) <= 1),
+            centeredStatus: Math.abs((byId('status').getBoundingClientRect().left + byId('status').getBoundingClientRect().right) / 2 -
+              (doc.querySelector('.footer').getBoundingClientRect().left + doc.querySelector('.footer').getBoundingClientRect().right) / 2) <= 1 &&
+              byId('translation-provider').getBoundingClientRect().right <= byId('status').getBoundingClientRect().left &&
+              byId('status').getBoundingClientRect().right <= byId('speak').getBoundingClientRect().left,
             noOverflow: noOverflow(header) && noOverflow(doc.querySelector('.header-actions'))};
           const panel = byId('popup-menu'); panel.hidden = false;
           common.menu = reachable(byId('close')) && [...panel.querySelectorAll('button')].every(reachable) && noOverflow(panel);
@@ -439,7 +480,7 @@ test('静阅手动浏览器：六组尺寸始终上下、文本独立滚动且�
     }
     assert.equal(measurements.navigation.length, 72)
     for (const item of measurements.navigation) {
-      for (const key of ['controls', 'pinCorner', 'icons', 'labels', 'noOverflow', 'menu', 'hidden']) assert.equal(item[key], true, `${key}：${JSON.stringify(item)}`)
+      for (const key of ['controls', 'pinCorner', 'icons', 'labels', 'redistributed', 'singleFooterRow', 'centeredStatus', 'noOverflow', 'menu', 'hidden']) assert.equal(item[key], true, `${key}：${JSON.stringify(item)}`)
     }
     assert.equal(measurements.measuring.length, 8)
     for (const item of measurements.measuring) {

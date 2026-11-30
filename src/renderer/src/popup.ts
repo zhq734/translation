@@ -33,6 +33,7 @@ import {
   resolveNaturalHeightWithWorkspaceOverflow
 } from '../../shared/popupAutoSize'
 import { bindPopupMenu } from './popupMenu'
+import { bindPopupTooltips } from './popupTooltip'
 import { createThrottledScheduler } from '../../shared/throttledScheduler'
 import {
   parsePronunciationWord,
@@ -149,6 +150,10 @@ const closeBtn = document.getElementById('close') as HTMLButtonElement
 const popupMenu = bindPopupMenu(
   document.getElementById('popup-menu-toggle') as HTMLButtonElement,
   document.getElementById('popup-menu') as HTMLElement
+)
+const popupTooltips = bindPopupTooltips(
+  document.getElementById('popup') as HTMLElement,
+  document.getElementById('popup-tooltip') as HTMLElement
 )
 
 let lastTranslation = ''
@@ -1804,8 +1809,7 @@ function renderMode(): void {
   historyViewEl.hidden = !historyOpen
   historyBtn.setAttribute('aria-pressed', String(historyOpen))
   manualModeBtn.setAttribute('aria-pressed', String(manual))
-  manualModeBtn.title = manual ? t('popup.switchToSelection') : t('popup.manualMode')
-  manualModeBtn.setAttribute('aria-label', manualModeBtn.title)
+  manualModeBtn.setAttribute('aria-label', manual ? t('popup.switchToSelection') : t('popup.manualMode'))
   copyBtn.hidden = manual || !lastTranslation
   manualCopyBtn.hidden = !manual || !manualState.translation || manualState.loading || Boolean(manualState.error) || manualState.stale
   translationProviderEl.disabled = false
@@ -2306,6 +2310,7 @@ function handleSelectionOpen(): void {
  */
 function handlePopupHidden(): void {
   popupMenu.close()
+  popupTooltips.hide()
   stopPronunciationPlayback()
   closePronunciation()
   stopSpeech()
@@ -2631,6 +2636,7 @@ function syncSettings(settings: Settings): void {
  * @author zhenghq
  */
 function handleLocaleChanged(): void {
+  popupTooltips.hide()
   const sourceValue = sourceLangEl.value
   const targetValue = targetLangEl.value
   const providerValue = translationProviderEl.value
@@ -2693,8 +2699,7 @@ function copyTranslation(): void {
 function renderPinnedState(value: boolean): void {
   pinned = value
   pinBtn.setAttribute('aria-pressed', String(value))
-  pinBtn.title = value ? t('popup.unpinWindow') : t('popup.pin')
-  pinBtn.setAttribute('aria-label', pinBtn.title)
+  pinBtn.setAttribute('aria-label', value ? t('popup.unpinWindow') : t('popup.pin'))
 }
 
 /**
@@ -2722,7 +2727,7 @@ function openSettings(): void { window.api.openSettings() }
 function openWebReader(): void { window.api.openWebReader() }
 
 /**
- * 根据平台能力刷新文档翻译入口的禁用状态和提示。
+ * 根据平台能力刷新文档翻译入口的禁用状态和自定义提示名称。
  * @returns 无返回值。
  * @author zhenghq
  */
@@ -2731,14 +2736,12 @@ function renderDocumentTranslationCapability(): void {
   documentTranslationBtn.disabled = !supported
   if (supported) {
     const label = t('popup.openDocumentTranslation')
-    documentTranslationBtn.title = label
     documentTranslationBtn.setAttribute('aria-label', label)
     return
   }
   const reason = documentTranslationCapability?.reason === 'windows-7-unsupported'
     ? t('document.error.windows7Unsupported')
     : t('settings.document.unsupported')
-  documentTranslationBtn.title = reason
   documentTranslationBtn.setAttribute('aria-label', reason)
 }
 

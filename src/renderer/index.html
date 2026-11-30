@@ -15,7 +15,7 @@
   </head>
   <body>
     <div id="popup">
-      <button id="pin" class="header-action-button" type="button" data-i18n-attr="title:popup.pin;aria-label:popup.pin" title="Pin window" aria-label="Pin window" aria-pressed="false">
+      <button id="pin" data-tooltip class="header-action-button" type="button" data-i18n-attr="aria-label:popup.pin" aria-label="Pin window" aria-pressed="false">
         <svg class="header-action-icon pin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <path d="M12 17v5" />
           <path d="M5 17h14" />
@@ -25,35 +25,37 @@
       <div class="drag-handle" data-i18n-attr="title:popup.dragHandle.title;aria-label:popup.dragHandle.ariaLabel" title="Drag window" aria-label="Drag translation window"></div>
       <header class="header">
         <div class="header-top">
-          <span id="status" class="popup-title" role="status" aria-live="polite"></span>
+          <div class="language-picker" data-i18n-attr="aria-label:popup.languageToolbar" aria-label="Translation language toolbar">
+            <select id="source-lang" data-i18n-attr="title:menu.sourceLanguage;aria-label:menu.sourceLanguage" title="Source Language" aria-label="Source Language"></select>
+            <span class="language-arrow" aria-hidden="true">→</span>
+            <select id="target-lang" data-i18n-attr="title:menu.targetLanguage;aria-label:menu.targetLanguage" title="Target Language" aria-label="Target Language"></select>
+          </div>
           <div class="header-actions">
-            <button id="manual-mode" class="header-action-button mode-action" type="button" data-i18n-attr="title:popup.manualMode;aria-label:popup.manualMode" title="Toggle manual translation" aria-label="Toggle manual translation" aria-pressed="false">
+            <button id="manual-mode" data-tooltip class="header-action-button mode-action" type="button" data-i18n-attr="aria-label:popup.manualMode" aria-label="Toggle manual translation" aria-pressed="false">
               <svg class="header-action-icon manual-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <rect x="2.5" y="5" width="19" height="14" rx="2.5" />
                 <path d="M6 9h.01M9.5 9h.01M13 9h.01M16.5 9h.01M6 12.5h.01M9.5 12.5h.01M13 12.5h.01M16.5 12.5h.01M8 16h8" />
               </svg>
-              <span data-i18n="popup.manualTranslation">Manual translation</span>
             </button>
-            <button id="open-history" class="header-action-button mode-action" type="button" data-i18n-attr="title:popup.openHistory;aria-label:popup.openHistory" title="Translation history" aria-label="Translation history" aria-pressed="false">
+            <button id="open-history" data-tooltip class="header-action-button mode-action" type="button" data-i18n-attr="aria-label:popup.openHistory" aria-label="Translation history" aria-pressed="false">
               <svg class="header-action-icon history-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path d="M4 12a8 8 0 1 0 2.35-5.65L4 8.7" />
                 <path d="M4 4v4.7h4.7M12 7.5V12l3 2" />
               </svg>
-              <span data-i18n="popup.openHistory">Translation history</span>
             </button>
             <div class="popup-menu-anchor">
-              <button id="popup-menu-toggle" class="header-action-button" type="button" aria-expanded="false" aria-controls="popup-menu" data-i18n-attr="title:popup.statusActions;aria-label:popup.statusActions" title="Translation status and actions" aria-label="Translation status and actions">
+              <button id="popup-menu-toggle" data-tooltip class="header-action-button" type="button" aria-expanded="false" aria-controls="popup-menu" data-i18n-attr="aria-label:popup.statusActions" aria-label="Translation status and actions">
                 <svg class="header-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg>
               </button>
               <div id="popup-menu" class="popup-menu" role="group" aria-labelledby="popup-menu-toggle" hidden>
-                <button id="open-web-reader" class="header-action-button" type="button" data-i18n-attr="title:popup.openWebReader;aria-label:popup.openWebReader" title="Open web translation" aria-label="Open web translation">
+                <button id="open-web-reader" data-tooltip class="header-action-button" type="button" data-i18n-attr="aria-label:popup.openWebReader" aria-label="Open web translation">
                   <svg class="header-action-icon web-reader-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                     <circle cx="12" cy="12" r="9" />
                     <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
                   </svg>
                   <span data-i18n="popup.openWebReader">Open web translation</span>
                 </button>
-                <button id="open-document-translation" class="header-action-button" type="button" data-i18n-attr="title:popup.openDocumentTranslation;aria-label:popup.openDocumentTranslation" title="Open document translation" aria-label="Open document translation">
+                <button id="open-document-translation" data-tooltip class="header-action-button" type="button" data-i18n-attr="aria-label:popup.openDocumentTranslation" aria-label="Open document translation">
                   <svg class="header-action-icon document-translation-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                     <path d="M6 2.5h7.5L18.5 7.5v14h-12.5Z" />
                     <path d="M13.5 2.5v5.5h5" />
@@ -62,7 +64,7 @@
                   </svg>
                   <span data-i18n="popup.openDocumentTranslation">Open document translation</span>
                 </button>
-                <button id="open-settings" class="header-action-button" type="button" data-i18n-attr="title:popup.openSettings;aria-label:popup.openSettings" title="Open settings" aria-label="Open settings">
+                <button id="open-settings" data-tooltip class="header-action-button" type="button" data-i18n-attr="aria-label:popup.openSettings" aria-label="Open settings">
                   <svg class="header-action-icon settings-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                     <circle cx="12" cy="12" r="3" />
                     <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.63 15 1.7 1.7 0 0 0 3.09 14H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.63h.01A1.7 1.7 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.64a1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.37 9v.01A1.7 1.7 0 0 0 20.91 10H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15Z" />
@@ -72,20 +74,9 @@
               </div>
             </div>
           </div>
-          <button id="close" data-i18n-attr="title:common.close;aria-label:common.close" title="Close" aria-label="Close">×</button>
+          <button id="close" data-tooltip data-i18n-attr="aria-label:common.close" aria-label="Close">×</button>
         </div>
       </header>
-      <div class="translation-context">
-        <div class="language-picker" data-i18n-attr="aria-label:popup.languageToolbar" aria-label="Translation language toolbar">
-          <select id="source-lang" data-i18n-attr="title:menu.sourceLanguage;aria-label:menu.sourceLanguage" title="Source Language" aria-label="Source Language"></select>
-          <span class="language-arrow" aria-hidden="true">→</span>
-          <select id="target-lang" data-i18n-attr="title:menu.targetLanguage;aria-label:menu.targetLanguage" title="Target Language" aria-label="Target Language"></select>
-        </div>
-        <div class="provider-bar">
-          <label class="provider-label" for="translation-provider" data-i18n="popup.translationApi">Translation API</label>
-          <select id="translation-provider" data-i18n-attr="aria-label:popup.translationApi;title:popup.chooseProvider" aria-label="Translation API" title="Choose preferred translation API"></select>
-        </div>
-      </div>
       <section id="selection-view" class="selection-view" data-i18n-attr="aria-label:popup.selectionResult" aria-label="Selection translation result">
         <div class="translation-section translation-section-source">
           <div id="source-section-head" class="section-head">
@@ -156,25 +147,31 @@
         <div id="pronunciation-variants" class="pronunciation-variants" aria-live="polite"></div>
       </section>
       <div class="footer popup-status-actions" data-i18n-attr="aria-label:popup.statusActions" aria-label="Translation status and actions">
-        <button id="speak" class="header-action-button" type="button" data-i18n-attr="title:popup.speakUnavailable;aria-label:popup.speakUnavailable" title="No translation to read aloud" aria-label="No translation to read aloud" aria-pressed="false" disabled>
-          <svg class="header-action-icon speak-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path class="speak-play-icon" d="M4 9v6h4l5 4V5L8 9H4Z" />
-            <path class="speak-play-icon" d="M16 9.5a4 4 0 0 1 0 5" />
-            <path class="speak-play-icon" d="M18.5 7a7.5 7.5 0 0 1 0 10" />
-            <path class="speak-stop-icon" d="M7 7h10v10H7z" hidden />
-          </svg>
-          <span class="toolbar-action-label" id="speak-label" data-i18n="popup.speechRead">Read translation aloud</span>
-        </button>
-        <div class="footer-spacer"></div>
-        <button id="copy" class="toolbar-action" type="button" data-i18n-attr="title:popup.copy;aria-label:popup.copy" title="Copy" aria-label="Copy" hidden>
-          <svg class="header-action-icon copy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <rect x="9" y="9" width="11" height="11" rx="2" />
-            <path d="M5 15V5a2 2 0 0 1 2-2h10" />
-          </svg>
-          <span class="toolbar-action-label" data-i18n="popup.copy">Copy</span>
-        </button>
-        <button id="manual-copy" class="toolbar-action toolbar-action-primary" type="button" data-i18n="popup.copyTranslation" hidden disabled>Copy translation</button>
+        <div class="provider-bar">
+          <select id="translation-provider" data-i18n-attr="aria-label:popup.translationApi;title:popup.chooseProvider" aria-label="Translation API" title="Choose preferred translation API"></select>
+        </div>
+        <span id="status" class="footer-status" role="status" aria-live="polite"></span>
+        <div class="footer-actions">
+          <button id="speak" class="header-action-button" type="button" data-i18n-attr="title:popup.speakUnavailable;aria-label:popup.speakUnavailable" title="No translation to read aloud" aria-label="No translation to read aloud" aria-pressed="false" disabled>
+            <svg class="header-action-icon speak-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path class="speak-play-icon" d="M4 9v6h4l5 4V5L8 9H4Z" />
+              <path class="speak-play-icon" d="M16 9.5a4 4 0 0 1 0 5" />
+              <path class="speak-play-icon" d="M18.5 7a7.5 7.5 0 0 1 0 10" />
+              <path class="speak-stop-icon" d="M7 7h10v10H7z" hidden />
+            </svg>
+            <span class="toolbar-action-label" id="speak-label" data-i18n="popup.speechRead">Read translation aloud</span>
+          </button>
+          <button id="copy" class="toolbar-action" type="button" data-i18n-attr="title:popup.copy;aria-label:popup.copy" title="Copy" aria-label="Copy" hidden>
+            <svg class="header-action-icon copy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <rect x="9" y="9" width="11" height="11" rx="2" />
+              <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+            </svg>
+            <span class="toolbar-action-label" data-i18n="popup.copy">Copy</span>
+          </button>
+          <button id="manual-copy" class="toolbar-action toolbar-action-primary" type="button" data-i18n="popup.copyTranslation" hidden disabled>Copy translation</button>
+        </div>
       </div>
+      <div id="popup-tooltip" class="popup-tooltip" role="tooltip" hidden></div>
       <div id="popup-resize-handle" role="button" tabindex="0" data-i18n-attr="title:popup.resizeHandle;aria-label:popup.resizeHandle" title="Resize translation window" aria-label="Resize translation window"></div>
     </div>
     <script type="module" src="./src/popup.ts"></script>
