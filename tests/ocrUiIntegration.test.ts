@@ -442,8 +442,12 @@ test('OCR 框选提示应与截图动作提示共用反色胶囊样式', () => {
 test('截图工具栏应避让 OCR 识别内容区域', () => {
   assert.match(selectionRenderer, /function avoidOcrToolbarPanelOverlap\(/u)
   assert.match(selectionRenderer, /avoidOcrToolbarPanelOverlap\(\)/u)
-  assert.match(selectionRenderer, /toolbarRight <= panelRect\.left/u)
-  assert.match(selectionRenderer, /toolbarBottom <= panelRect\.top/u)
+  // 布局已提取至纯函数，继续验证真实调用链和水平、垂直避让，而非绑定旧局部变量名。@author zhenghq
+  const layout = readFileSync('src/renderer/src/screenshotToolbarLayout.ts', 'utf8')
+  assert.match(selectionRenderer, /resolveScreenshotToolbarPosition\(\{/u)
+  assert.match(selectionRenderer, /panel: panelRect \?/u)
+  assert.match(layout, /clamped\.x \+ toolbar\.width <= panel\.x/u)
+  assert.match(layout, /clamped\.y \+ toolbar\.height <= panel\.y/u)
 })
 
 /**

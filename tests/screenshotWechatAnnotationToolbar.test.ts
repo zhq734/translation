@@ -57,7 +57,8 @@ test('微信风格工具栏应采用三段结构与 36px 图标按钮', () => {
     /\.ocr-toolbar button\s*\{[^}]*width:\s*36px;[^}]*height:\s*36px/su,
     '工具栏按钮应为 36px'
   )
-  assert.match(selectionCss, /\.ocr-toolbar\s*\{[^}]*flex-wrap:\s*wrap/su)
+  assert.match(selectionCss, /\.ocr-toolbar-island\s*\{[^}]*flex-wrap:\s*wrap/su)
+  assert.match(selectionCss, /@media \(max-width: 600px\)[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\)/u)
   assert.match(
     selectionCss,
     /\.ocr-toolbar-group\s*\+\s*\.ocr-toolbar-group\s*\{[^}]*border-left/su

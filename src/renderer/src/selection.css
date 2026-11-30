@@ -190,6 +190,7 @@ body {
 /* 快捷 OCR 只保留截图背景与选区边框，截图工作台的提示、工具和结果区域全部隐藏。 */
 :root[data-ocr-quick-mode='true'] #ocr-tip,
 :root[data-ocr-quick-mode='true'] #ocr-toolbar,
+:root[data-ocr-quick-mode='true'] #ocr-selection-size,
 :root[data-ocr-quick-mode='true'] .ocr-resize-handle,
 :root[data-ocr-quick-mode='true'] .ocr-annotation-canvas,
 :root[data-ocr-quick-mode='true'] .ocr-annotation-preview,
@@ -313,6 +314,33 @@ body {
   display: none;
 }
 
+/* 尺寸由 T3 定位到选区外，不拦截拖动或缩放。@author zhenghq */
+.ocr-selection-size {
+  position: fixed;
+  z-index: 7;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  padding: 5px 10px;
+  border: 1px solid var(--capture-toolbar-border);
+  border-radius: var(--radius-control);
+  background: var(--capture-toolbar-size-bg);
+  color: var(--capture-toolbar-size-text);
+  box-shadow: var(--capture-toolbar-shadow);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.ocr-selection-size[hidden] {
+  display: none;
+}
+
 .ocr-resize-handle {
   position: absolute;
   width: 10px;
@@ -372,18 +400,73 @@ body {
 
 .ocr-toolbar {
   position: fixed;
-  display: flex;
-  flex-wrap: wrap;
-  /* 工具栏是浮动内容：换行后按实际内容收缩，避免 fixed 元素沿用整行可用宽度。 */
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, max-content);
+  /* 根容器只负责定位和测量，各工具岛独立承载背景；正常高度不裁剪弹层。@author zhenghq */
   width: max-content;
   gap: 8px;
   z-index: 7;
-  padding: 6px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-window);
-  background: var(--panel-bg);
-  box-shadow: var(--shadow-overlay);
+  align-items: start;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   max-width: calc(100vw - 16px);
+  overflow: visible;
+  font-family: var(--font-family-sans);
+  color: var(--text-primary);
+}
+
+.ocr-toolbar-island {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 5px;
+  border: 1px solid var(--capture-toolbar-border);
+  border-radius: var(--capture-toolbar-radius);
+  background: var(--capture-toolbar-bg);
+  box-shadow: var(--capture-toolbar-shadow);
+  overflow: visible;
+}
+
+.ocr-toolbar-drawing {
+  order: 0;
+}
+
+.ocr-toolbar-actions {
+  order: 1;
+  margin-left: auto;
+}
+
+/* 二级栏按内容收紧，控件行与色板分层排布，二者均参与边缘定位测量。@author zhenghq */
+.ocr-toolbar > [data-group='annotation-style'] {
+  position: relative;
+  order: 3;
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: fit-content;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 复用运行时 pressed 状态；不支持 :has 的旧 Chromium 仍可使用独立二级栏。@author zhenghq */
+@supports selector(:has(*)) {
+  .ocr-toolbar:not(:has([data-annotation-tool][aria-pressed='true'])) > [data-group='annotation-style'] {
+    display: none;
+  }
 }
 
 .ocr-toolbar-group {
@@ -411,72 +494,121 @@ body {
   height: 36px;
   border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: var(--panel-bg);
+  background: transparent;
   color: var(--text-primary);
   cursor: pointer;
   padding: 0;
-  transition: background 120ms ease, transform 120ms ease;
+  transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
 }
 
-.ocr-toolbar button:hover {
-  background: var(--surface-hover);
+/* 旧 DOM 保留基础尺寸，新岛按共享契约统一紧凑触控区。@author zhenghq */
+.ocr-toolbar-island button,
+.ocr-toolbar > [data-group='annotation-style'] button {
+  width: var(--capture-toolbar-button-size);
+  height: var(--capture-toolbar-button-size);
+  flex: 0 0 auto;
+  border-radius: var(--radius-pill);
 }
 
-.ocr-toolbar button:active {
+.ocr-toolbar button:hover:not(:disabled) {
+  background: var(--capture-toolbar-hover);
+}
+
+.ocr-toolbar button:active:not(:disabled) {
   transform: scale(0.94);
 }
 
 .ocr-toolbar button:disabled {
-  cursor: default;
-  opacity: 0.55;
+  cursor: not-allowed;
+  color: var(--capture-toolbar-disabled);
+  opacity: 0.45;
 }
 
 .ocr-toolbar button:focus-visible {
-  outline: 2px solid var(--button-bg);
+  outline: 2px solid var(--capture-toolbar-focus);
   outline-offset: 2px;
 }
 
 .ocr-toolbar button svg {
   display: block;
+  width: var(--icon-size-md);
+  height: var(--icon-size-md);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
 }
 
 .ocr-toolbar button[aria-pressed='true'] {
-  border-color: var(--button-bg);
-  background: var(--accent-soft);
-  color: var(--button-bg);
+  border-color: var(--capture-toolbar-pressed-text);
+  background: var(--capture-toolbar-pressed-bg);
+  color: var(--capture-toolbar-pressed-text);
+}
+
+/* 避免 flex 规则覆盖原生 hidden，所有上下文控件继续由既有运行时控制。@author zhenghq */
+.ocr-toolbar [hidden] {
+  display: none !important;
 }
 
 .ocr-style-panel {
   position: relative;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border: 1px solid var(--capture-toolbar-border);
+  border-radius: var(--radius-panel);
+  background: var(--capture-toolbar-bg);
+  box-shadow: var(--capture-toolbar-shadow);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
-.ocr-style-panel input[type='range'] {
-  width: 84px;
+.ocr-toolbar input[type='range'] {
+  width: 76px;
+  max-width: 100%;
+  min-width: 0;
+  height: var(--capture-toolbar-button-size);
   accent-color: var(--button-bg);
 }
 
+.ocr-toolbar input:focus-visible {
+  outline: 2px solid var(--capture-toolbar-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+
+/* 颜色面板独立于控件行，使用紧凑等宽网格展示预置色与自定义颜色。@author zhenghq */
 .ocr-color-panel {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
+  position: relative;
   z-index: 8;
   display: grid;
   grid-template-columns: repeat(4, 20px);
   gap: 5px;
   padding: 7px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--capture-toolbar-border);
   border-radius: var(--radius-panel);
-  background: var(--panel-bg);
-  box-shadow: var(--shadow-overlay);
+  background: var(--capture-toolbar-bg);
+  box-shadow: var(--capture-toolbar-shadow);
+}
+
+/* 色板在颜色按钮下方独立展开，不横向推挤滑块，并保持屏内可测量。@author zhenghq */
+.ocr-toolbar > [data-group='annotation-style'] .ocr-color-panel {
+  position: relative;
+  align-self: flex-start;
+  box-sizing: border-box;
+  max-width: 100%;
+  top: auto;
+  left: auto;
 }
 
 .ocr-color-panel[hidden] {
   display: none;
 }
 
-.ocr-toolbar .ocr-color-swatch {
+#ocr-color-panel .ocr-color-swatch {
   display: block;
   width: 20px;
   height: 20px;
@@ -489,10 +621,14 @@ body {
   padding: 0;
 }
 
+.ocr-toolbar .ocr-color-swatch:hover:not(:disabled) {
+  background: var(--swatch-color);
+}
+
 .ocr-toolbar .ocr-color-swatch:hover,
 .ocr-toolbar .ocr-color-swatch:focus-visible,
-.ocr-color-toggle:hover,
-.ocr-color-toggle:focus-visible {
+#ocr-color-toggle:hover,
+#ocr-color-toggle:focus-visible {
   outline: 2px solid var(--button-bg);
   outline-offset: 1px;
 }
@@ -515,14 +651,49 @@ body {
 }
 
 #ocr-recognize {
-  border-color: var(--button-bg);
-  background: var(--button-bg);
-  color: var(--text-on-accent);
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-primary);
 }
 
 #ocr-recognize:hover:not(:disabled) {
-  border-color: var(--button-bg-hover);
-  background: var(--button-bg-hover);
+  background: var(--capture-toolbar-hover);
+}
+
+#ocr-copy-image {
+  border-color: var(--capture-toolbar-primary-bg);
+  border-radius: 50%;
+  background: var(--capture-toolbar-primary-bg);
+  color: var(--capture-toolbar-primary-text);
+}
+
+#ocr-copy-image:hover:not(:disabled) {
+  border-color: var(--capture-toolbar-primary-hover);
+  background: var(--capture-toolbar-primary-hover);
+}
+
+#ocr-copy-image:disabled {
+  color: var(--capture-toolbar-primary-text);
+}
+
+@media (max-width: 600px) {
+  .ocr-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px), (max-height: 480px) {
+  .ocr-toolbar-island {
+    border-radius: var(--radius-panel);
+  }
+
+  .ocr-toolbar > [data-group='annotation-style'] {
+    gap: 4px;
+  }
+
+  .ocr-toolbar input[type='range'] {
+    width: 64px;
+  }
 }
 
 .ocr-text-input {

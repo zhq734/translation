@@ -100,18 +100,18 @@ test('颜色选择卡片应正确定位并显示预置色块', () => {
   const stylePanelStart = selectionHtml.indexOf('class="ocr-style-panel"')
   const colorToggleStart = selectionHtml.indexOf('id="ocr-color-toggle"', stylePanelStart)
   const colorPanelStart = selectionHtml.indexOf('id="ocr-color-panel"', colorToggleStart)
-  const stylePanelEnd = selectionHtml.indexOf('</div>', colorPanelStart)
+  const stylePanelEnd = selectionHtml.indexOf('</div>', colorToggleStart)
   assert.ok(stylePanelStart > -1 && colorToggleStart > stylePanelStart && colorPanelStart > colorToggleStart)
-  assert.ok(stylePanelEnd > colorPanelStart, '颜色面板应位于独立定位容器内')
+  assert.ok(stylePanelEnd < colorPanelStart, '颜色面板应位于控件行之后，避免横向挤压滑块')
 
   const swatches = selectionHtml.match(/class="ocr-color-swatch"[^>]*style="--swatch-color:\s*#[0-9a-f]{6}"/giu) ?? []
   assert.equal(swatches.length, 6, '六个预置色块都应声明自身颜色')
   assert.match(
     selectionCss,
-    /\.ocr-toolbar \.ocr-color-swatch\s*\{[^}]*width:\s*20px;[^}]*height:\s*20px;[^}]*background:\s*var\(--swatch-color\)/su
+    /#ocr-color-panel \.ocr-color-swatch\s*\{[^}]*width:\s*20px;[^}]*height:\s*20px;[^}]*background:\s*var\(--swatch-color\)/su
   )
   assert.match(selectionCss, /\.ocr-style-panel\s*\{[^}]*position:\s*relative/su)
-  assert.match(selectionCss, /\.ocr-color-panel\s*\{[^}]*top:\s*calc\(100%\s*\+\s*6px\);[^}]*left:\s*0/su)
+  assert.match(selectionCss, /\.ocr-color-panel\s*\{[^}]*position:\s*relative;[^}]*grid-template-columns:\s*repeat\(4, 20px\)/su)
 })
 
 /**
@@ -197,7 +197,8 @@ test('标注样式应使用主题变量而非硬编码颜色', () => {
   const annotationSource = selectionCss.slice(annotationStart)
   assert.doesNotMatch(annotationSource, /#[0-9a-fA-F]{3,8}\b/u)
   // 工具栏在窄屏下允许换行，保证按钮全部可见
-  assert.match(selectionCss, /\.ocr-toolbar\s*\{[^}]*flex-wrap:\s*wrap/su)
+  assert.match(selectionCss, /\.ocr-toolbar-island\s*\{[^}]*flex-wrap:\s*wrap/su)
+  assert.match(selectionCss, /@media \(max-width: 600px\)[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\)/u)
   // 预览层位于正式标注层之上，且都不拦截选区指针事件之外的元素
   assert.match(selectionCss, /\.ocr-annotation-preview\s*\{[^}]*z-index/su)
 })

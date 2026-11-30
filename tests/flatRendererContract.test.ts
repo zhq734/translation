@@ -49,9 +49,12 @@ test('Toast 应以内容自适应尺寸和语义图标表达成功、警告与�
   assert.match(toastCss, /prefers-reduced-motion:\s*reduce/u)
 })
 
-test('截图关键交互应具备语义名称、共享浮层和降低动态效果规则', () => {
+/** 验证截图工具岛保留语义名称、共享主题与降低动态效果规则；无参数、无返回值。@author zhenghq */
+test('截图关键交互应具备语义名称、分组浮层和降低动态效果规则', () => {
   assert.match(selection, /id="ocr-selection-box"[^>]*>/u)
-  assert.match(selection, /id="ocr-toolbar"[^>]+class="ocr-toolbar flat-overlay"/u)
+  assert.match(selection, /id="ocr-toolbar"[^>]+class="ocr-toolbar"/u)
+  assert.match(selection, /class="ocr-toolbar-island ocr-toolbar-drawing"/u)
+  assert.match(selection, /class="ocr-toolbar-island ocr-toolbar-actions"/u)
   assert.match(selection, /id="ocr-tip"[^>]+role="status"/u)
   const css = readFileSync('src/renderer/src/selection.css', 'utf8')
   assert.match(css, /\.ocr-toolbar\s*\{[\s\S]*max-width:\s*calc\(100vw - 16px\)/u)

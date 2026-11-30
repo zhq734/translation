@@ -24,6 +24,11 @@ import { startLocaleRuntime } from './locale'
 import { applyWin7CompatibilityAttribute } from './runtimeCompatibility'
 import { resolveScreenshotOcrPanelAutoSize } from './screenshotOcrPanelSize'
 import {
+  clampScreenshotFloatingPosition,
+  resolveScreenshotSelectionSizePosition,
+  resolveScreenshotToolbarPosition
+} from './screenshotToolbarLayout'
+import {
   createScreenshotWindowSelectionState,
   reduceScreenshotWindowSelectionState,
   type ScreenshotWindowSelectionState,
@@ -62,6 +67,7 @@ const ocrAnnotationResizeHandles = Array.from(
   document.querySelectorAll<HTMLElement>('[data-annotation-handle]')
 )
 const ocrSelectionBox = document.getElementById('ocr-selection-box') as HTMLElement
+const ocrSelectionSize = document.getElementById('ocr-selection-size') as HTMLElement | null
 const ocrSpotlightMask = document.getElementById('ocr-spotlight-mask') as HTMLElement
 const ocrWindowCandidate = document.getElementById('ocr-window-candidate') as HTMLElement
 const ocrWindowLabel = document.getElementById('ocr-window-label') as HTMLElement
@@ -70,6 +76,7 @@ const ocrReselectConfirmation = document.getElementById('ocr-reselect-confirmati
 const ocrReselectYes = document.getElementById('ocr-reselect-yes') as HTMLButtonElement
 const ocrReselectNo = document.getElementById('ocr-reselect-no') as HTMLButtonElement
 const ocrToolbar = document.getElementById('ocr-toolbar') as HTMLElement
+const ocrAnnotationStyle = document.querySelector('[data-group="annotation-style"]') as HTMLElement
 const ocrRecognizeButton = document.getElementById('ocr-recognize') as HTMLButtonElement
 const ocrTranslateButton = document.getElementById('ocr-translate') as HTMLButtonElement
 const ocrCopyImageButton = document.getElementById('ocr-copy-image') as HTMLButtonElement
@@ -173,6 +180,8 @@ let ocrSnapshotState: 'loading' | 'ready' | 'error' = 'loading'
  * 快捷 OCR 只需主进程内存中的原图即可裁剪识别，不必等待 Renderer 完成整屏预览解码。
  */
 let ocrSnapshotAvailable = false
+/** 原始快照对应的逻辑区域；与主进程导出裁剪使用同一个比例来源。 */
+let ocrSnapshotBounds: Pick<OcrSelectionBounds, 'width' | 'height'> | null = null
 // OCR 侧栏用户手动调整的尺寸；为 null 时按默认自适应尺寸布局。
 let ocrPanelUserSize: { width: number; height: number } | null = null
 let ocrPanelPinned = false
@@ -351,46 +360,44 @@ function renderOcrToolbar(): void {
     ocrToolbar.hidden = true
     return
   }
-  const size = getOverlaySize()
-  const toolbarWidth = ocrToolbar.offsetWidth || 128
-  const toolbarHeight = ocrToolbar.offsetHeight || 36
-  const x = ocrToolbarUserPosition
-    ? Number.parseFloat(ocrToolbar.style.left) || 8
-    : clamp(currentRect.x + currentRect.width - toolbarWidth, 8, Math.max(8, size.width - toolbarWidth - 8))
-  const belowY = currentRect.y + currentRect.height + 8
-  const aboveY = currentRect.y - toolbarHeight - 8
-  const y = ocrToolbarUserPosition
-    ? Number.parseFloat(ocrToolbar.style.top) || 8
-    : belowY + toolbarHeight <= size.height
-    ? belowY
-    : clamp(aboveY, 8, Math.max(8, size.height - toolbarHeight - 8))
-  ocrToolbar.style.left = `${Math.round(x)}px`
-  ocrToolbar.style.top = `${Math.round(y)}px`
+  // hidden 元素没有布局尺寸，必须先参与布局再实测；同一帧内定位不会显示中间坐标。
   ocrToolbar.hidden = false
-  syncOcrToolbarLayout()
   layoutOcrPanel()
-  avoidOcrToolbarPanelOverlap()
+  syncOcrToolbarLayout()
 }
 
 /**
  * 根据工具栏当前实际尺寸重新校正浮动位置。
- * 样式控件显隐或窄屏换行会改变工具栏宽高，必须基于新尺寸重新夹紧，
- * 否则 fixed 工具栏会保留旧位置，在右侧形成大块空白。
+ * 样式控件显隐或窄屏换行会改变宽高，重测后重新锚定、翻转并避让面板。
  * @returns 无返回值。
  * @author zhenghq
  */
 function syncOcrToolbarLayout(): void {
   if (quickOcrAutoTranslate || !currentRect || ocrToolbar.hidden) return
   const size = getOverlaySize()
-  const toolbarRect = ocrToolbar.getBoundingClientRect()
-  const toolbarWidth = toolbarRect.width || ocrToolbar.offsetWidth || 128
-  const toolbarHeight = toolbarRect.height || ocrToolbar.offsetHeight || 36
-  const maxLeft = Math.max(8, size.width - toolbarWidth - 8)
-  const maxTop = Math.max(8, size.height - toolbarHeight - 8)
-  const currentLeft = Number.parseFloat(ocrToolbar.style.left) || toolbarRect.left
-  const currentTop = Number.parseFloat(ocrToolbar.style.top) || toolbarRect.top
-  ocrToolbar.style.left = `${Math.round(clamp(currentLeft, 8, maxLeft))}px`
-  ocrToolbar.style.top = `${Math.round(clamp(currentTop, 8, maxTop))}px`
+  // 只在工具栏本体高于屏幕时提供滚动，正常屏幕保持弹层可溢出显示。
+  ocrToolbar.style.maxHeight = ''
+  ocrToolbar.style.overflowY = ''
+  let toolbarRect = ocrToolbar.getBoundingClientRect()
+  const availableHeight = Math.max(1, size.height - 16)
+  if (toolbarRect.height > availableHeight) {
+    ocrToolbar.style.maxHeight = `${availableHeight}px`
+    ocrToolbar.style.overflowY = 'auto'
+    toolbarRect = ocrToolbar.getBoundingClientRect()
+  }
+  const panelRect = ocrPanel.hidden ? null : ocrPanel.getBoundingClientRect()
+  const position = resolveScreenshotToolbarPosition({
+    selection: currentRect,
+    toolbar: toolbarRect,
+    viewport: size,
+    manualPosition: ocrToolbarUserPosition ? {
+      x: Number.parseFloat(ocrToolbar.style.left) || 0,
+      y: Number.parseFloat(ocrToolbar.style.top) || 0
+    } : undefined,
+    panel: panelRect ? { x: panelRect.left, y: panelRect.top, width: panelRect.width, height: panelRect.height } : undefined
+  })
+  ocrToolbar.style.left = `${position.x}px`
+  ocrToolbar.style.top = `${position.y}px`
 }
 
 /**
@@ -400,32 +407,7 @@ function syncOcrToolbarLayout(): void {
  */
 function avoidOcrToolbarPanelOverlap(): void {
   if (quickOcrAutoTranslate || ocrToolbarUserPosition || ocrToolbar.hidden || ocrPanel.hidden) return
-  const size = getOverlaySize()
-  const toolbarRect = ocrToolbar.getBoundingClientRect()
-  const panelRect = ocrPanel.getBoundingClientRect()
-  const overlaps = toolbarRect.left < panelRect.right && toolbarRect.right > panelRect.left &&
-    toolbarRect.top < panelRect.bottom && toolbarRect.bottom > panelRect.top
-  if (!overlaps) return
-
-  const toolbarWidth = toolbarRect.width || ocrToolbar.offsetWidth || 128
-  const toolbarHeight = toolbarRect.height || ocrToolbar.offsetHeight || 36
-  const candidates = [
-    { x: toolbarRect.left, y: panelRect.top - toolbarHeight - 8 },
-    { x: toolbarRect.left, y: panelRect.bottom + 8 },
-    { x: panelRect.left - toolbarWidth - 8, y: toolbarRect.top },
-    { x: panelRect.right + 8, y: toolbarRect.top }
-  ]
-  const candidate = candidates.find(({ x, y }) => {
-    const left = clamp(x, 8, Math.max(8, size.width - toolbarWidth - 8))
-    const top = clamp(y, 8, Math.max(8, size.height - toolbarHeight - 8))
-    const toolbarRight = left + toolbarWidth
-    const toolbarBottom = top + toolbarHeight
-    return toolbarRight <= panelRect.left || left >= panelRect.right ||
-      toolbarBottom <= panelRect.top || top >= panelRect.bottom
-  })
-  if (!candidate) return
-  ocrToolbar.style.left = `${Math.round(clamp(candidate.x, 8, Math.max(8, size.width - toolbarWidth - 8)))}px`
-  ocrToolbar.style.top = `${Math.round(clamp(candidate.y, 8, Math.max(8, size.height - toolbarHeight - 8)))}px`
+  syncOcrToolbarLayout()
 }
 
 /** 开始拖动截图标注工具栏，按钮本身仍保留点击行为。@param event 鼠标事件。@returns 无返回值。@author zhenghq */
@@ -443,8 +425,12 @@ function handleOcrToolbarDragMove(event: MouseEvent): void {
   if (!ocrToolbarDragState) return
   const size = getOverlaySize()
   const rect = ocrToolbar.getBoundingClientRect()
-  ocrToolbar.style.left = `${Math.round(clamp(ocrToolbarDragState.initial.x + event.clientX - ocrToolbarDragState.start.x, 8, Math.max(8, size.width - rect.width - 8)))}px`
-  ocrToolbar.style.top = `${Math.round(clamp(ocrToolbarDragState.initial.y + event.clientY - ocrToolbarDragState.start.y, 8, Math.max(8, size.height - rect.height - 8)))}px`
+  const position = clampScreenshotFloatingPosition({
+    x: ocrToolbarDragState.initial.x + event.clientX - ocrToolbarDragState.start.x,
+    y: ocrToolbarDragState.initial.y + event.clientY - ocrToolbarDragState.start.y
+  }, rect, size)
+  ocrToolbar.style.left = `${position.x}px`
+  ocrToolbar.style.top = `${position.y}px`
 }
 
 /** 结束截图工具栏拖动。@returns 无返回值。@author zhenghq */
@@ -1282,7 +1268,7 @@ function redrawAnnotationPreview(): void {
 }
 
 /**
- * 更新标注工具按钮、样式控件与历史按钮状态。
+ * 更新标注工具按钮、样式控件与历史按钮状态，无可见控件时隐藏整个二级栏。
  * @returns 无返回值。
  * @author zhenghq
  */
@@ -1303,11 +1289,17 @@ function updateAnnotationUi(): void {
   ocrFillOpacity.hidden = !rectangleStyleVisible
   ocrCornerRadius.hidden = !rectangleStyleVisible
   ocrColorToggle.hidden = tool === 'mosaic' || tool === 'blur' || tool === 'spotlight'
+  if (!tool || ocrColorToggle.hidden) ocrColorPanel.hidden = true
+  ocrColorToggle.setAttribute('aria-expanded', String(!ocrColorPanel.hidden))
   ocrFontSize.hidden = tool !== 'text'
   ocrTextBold.hidden = tool !== 'text'
   ocrMosaicBrush.hidden = tool !== 'mosaic'
   ocrMosaicIntensity.hidden = tool !== 'mosaic'
   ocrBlurRadius.hidden = tool !== 'blur'
+  // 只检查控件行，避免隐藏色板里的色块或 datalist 让空容器仍保留底板。
+  ocrAnnotationStyle.hidden = !tool || !ocrAnnotationStyle.querySelector(
+    '.ocr-style-panel > button:not([hidden]), .ocr-style-panel > input:not([hidden])'
+  )
   ocrUndoButton.disabled = !annotationController.canUndo
   ocrRedoButton.disabled = !annotationController.canRedo
   ocrClearAnnotationsButton.disabled = annotationController.annotations.length === 0
@@ -1431,12 +1423,14 @@ function handleAnnotationToolClick(event: Event): void {
 }
 
 /**
- * 切换颜色面板显示。
+ * 切换颜色面板显示并重新测量工具栏，保持展开后的位置处于屏内。
  * @returns 无返回值。
  * @author zhenghq
  */
 function toggleColorPanel(): void {
   ocrColorPanel.hidden = !ocrColorPanel.hidden
+  ocrColorToggle.setAttribute('aria-expanded', String(!ocrColorPanel.hidden))
+  syncOcrToolbarLayout()
 }
 
 /**
@@ -1653,6 +1647,7 @@ function resetAnnotationSession(): void {
   textMoveState = null
   annotationTransformActive = false
   ocrColorPanel.hidden = true
+  ocrColorToggle.setAttribute('aria-expanded', 'false')
   ocrTextInput.hidden = true
   syncAnnotationCanvas()
   const ctx = getCommittedAnnotationContext()
@@ -1885,6 +1880,7 @@ function renderSelectionRect(rect: OcrSelectionBounds | null): void {
     ocrSelectionBox.hidden = true
     ocrSelectionBox.style.pointerEvents = quickOcrAutoTranslate ? 'none' : 'auto'
     currentRect = null
+    renderOcrSelectionSize()
     renderWindowSpotlight()
     updateResizeHandlePositions()
     updateAnnotationSelectionBox()
@@ -1892,6 +1888,7 @@ function renderSelectionRect(rect: OcrSelectionBounds | null): void {
     return
   }
   currentRect = rect
+  renderOcrSelectionSize()
   renderWindowSpotlight()
   ocrSelectionBox.hidden = false
   ocrSelectionBox.style.pointerEvents = quickOcrAutoTranslate ? 'none' : 'auto'
@@ -1907,6 +1904,48 @@ function renderSelectionRect(rect: OcrSelectionBounds | null): void {
   syncAnnotationCanvas()
   redrawAnnotations()
   redrawAnnotationPreview()
+}
+
+/**
+ * 按原始快照与导出裁剪相同的比例刷新实际像素尺寸，并将提示定位到选区左上。
+ * 无选区、快捷 OCR、快照未就绪或会话退出时清空提示，避免复用窗口残留。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function renderOcrSelectionSize(): void {
+  if (!ocrSelectionSize) return
+  if (!ocrMode || quickOcrAutoTranslate || !currentRect || !hasOcrSnapshotImage()) {
+    ocrSelectionSize.hidden = true
+    ocrSelectionSize.textContent = ''
+    return
+  }
+  const viewport = getOverlaySize()
+  const snapshotBounds = ocrSnapshotBounds ?? viewport
+  const scale = computeExportScale(snapshotBounds, {
+    width: ocrSnapshot.width,
+    height: ocrSnapshot.height
+  })
+  // 导出 IPC 先取整 DIP 坐标并裁到快照逻辑边界，再按实际像素比例换算。
+  const x = Math.round(currentRect.x)
+  const y = Math.round(currentRect.y)
+  const width = Math.min(Math.round(currentRect.width), snapshotBounds.width - x)
+  const height = Math.min(Math.round(currentRect.height), snapshotBounds.height - y)
+  const croppedSize = {
+    width: Math.min(Math.max(1, Math.round(width * scale.scaleX)), ocrSnapshot.width - Math.round(x * scale.scaleX)),
+    height: Math.min(Math.max(1, Math.round(height * scale.scaleY)), ocrSnapshot.height - Math.round(y * scale.scaleY))
+  }
+  if (croppedSize.width <= 0 || croppedSize.height <= 0) {
+    ocrSelectionSize.hidden = true
+    ocrSelectionSize.textContent = ''
+    return
+  }
+  // 复制与保存均走合成画布，提示尺寸也遵循相同的导出像素上限。
+  const canvasSize = computeExportCanvasSize(currentRect, computeExportScale(currentRect, croppedSize))
+  ocrSelectionSize.textContent = `${canvasSize.width} × ${canvasSize.height}`
+  ocrSelectionSize.hidden = false
+  const position = resolveScreenshotSelectionSizePosition(currentRect, ocrSelectionSize.getBoundingClientRect(), viewport)
+  ocrSelectionSize.style.left = `${position.x}px`
+  ocrSelectionSize.style.top = `${position.y}px`
 }
 
 /**
@@ -2055,6 +2094,8 @@ function applyOcrSnapshot(payload: OcrSelectionSnapshotPayload): void {
   }
   const loadToken = ++ocrSnapshotLoadToken
   ocrSnapshotState = 'loading'
+  ocrSnapshotBounds = { width: payload.bounds.width, height: payload.bounds.height }
+  renderOcrSelectionSize()
   ocrSnapshotAvailable = true
   snapshotSampler = null
   updateOcrImageActionAvailability()
@@ -2121,6 +2162,7 @@ function handleOcrSnapshotLoad(): void {
   // 导致编码图与原始像素两条路径都无法就绪。改为直接校验画布是否已有像素。
   if (ocrSnapshot.width <= 0 || ocrSnapshot.height <= 0) return
   ocrSnapshotState = 'ready'
+  renderOcrSelectionSize()
   updateOcrImageActionAvailability()
   renderOcrTip()
   if (ocrMode && currentRect) {
@@ -2141,6 +2183,7 @@ function handleOcrSnapshotError(): void {
       Number(ocrSnapshot.dataset.loadToken) !== ocrSnapshotLoadToken) return
   ocrSnapshotSourcePending = false
   ocrSnapshotState = 'error'
+  renderOcrSelectionSize()
   updateOcrImageActionAvailability()
   renderOcrTip()
   window.api.showScreenshotToast({
@@ -2205,6 +2248,8 @@ function resetOcrSessionUi(): void {
   ocrSnapshotLoadToken += 1
   dragState = null
   currentRect = null
+  ocrSnapshotBounds = null
+  renderOcrSelectionSize()
   quickOcrAutoTranslate = false
   pendingQuickOcrSubmit = false
   screenshotRecognizePending = false

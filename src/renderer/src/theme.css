@@ -64,6 +64,22 @@
   --toast-border: var(--popup-border);
   --capture-accent: var(--button-bg);
   --focus-outline: var(--button-bg);
+  /* 截图工作台语义层：随五预设及明暗层叠，旧 Chromium 无混色能力时仍有不透明表面。@author zhenghq */
+  --capture-toolbar-bg: var(--panel-bg);
+  --capture-toolbar-border: var(--border-control);
+  --capture-toolbar-shadow: 0 2px 6px var(--panel-shadow), 0 8px 24px var(--selection-button-shadow);
+  --capture-toolbar-radius: 22px;
+  --capture-toolbar-button-size: 32px;
+  --capture-toolbar-hover: var(--surface-hover);
+  --capture-toolbar-pressed-bg: var(--accent-soft);
+  --capture-toolbar-pressed-text: var(--button-bg);
+  --capture-toolbar-primary-bg: var(--button-bg);
+  --capture-toolbar-primary-hover: var(--button-bg-hover);
+  --capture-toolbar-primary-text: var(--text-on-accent);
+  --capture-toolbar-focus: var(--focus-outline);
+  --capture-toolbar-disabled: var(--text-muted);
+  --capture-toolbar-size-bg: var(--hint-pill-bg);
+  --capture-toolbar-size-text: var(--hint-pill-text);
   /* 保留渐变接口，但普通动作使用同色端点，不再以渐变承载正文。@author zhenghq */
   --accent-start: var(--button-bg);
   --accent-end: var(--button-bg);

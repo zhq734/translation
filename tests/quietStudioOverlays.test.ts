@@ -58,7 +58,7 @@ test('Quiet Studio 浮层保留全部业务绑定和初始化顺序', () => {
 })
 
 /**
- * 验证工具分组与选中反馈，不改变固定定位、工具尺寸和画布命中；无参数、无返回值。
+ * 验证透明定位容器、独立工具岛与选中反馈，保留测量及画布命中；无参数、无返回值。
  * @author zhenghq
  */
 test('Quiet Studio 截图工具使用中性分组和清晰选中态并保留测量契约', () => {
@@ -66,18 +66,23 @@ test('Quiet Studio 截图工具使用中性分组和清晰选中态并保留测�
   const toolbar = rule(css, '.ocr-toolbar')
   assert.match(toolbar, /position:\s*fixed/u)
   assert.match(toolbar, /width:\s*max-content/u)
-  assert.match(toolbar, /flex-wrap:\s*wrap/u)
+  assert.match(toolbar, /display:\s*grid/u)
+  assert.match(css, /@media \(max-width: 600px\)[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\)/u)
   assert.match(toolbar, /gap:\s*8px/u)
-  assert.match(toolbar, /padding:\s*6px/u)
-  assert.match(toolbar, /border-radius:\s*var\(--radius-window\)/u)
-  assert.match(toolbar, /background:\s*var\(--panel-bg\)/u)
+  assert.match(toolbar, /padding:\s*0/u)
+  assert.match(toolbar, /background:\s*transparent/u)
+  const island = rule(css, '.ocr-toolbar-island')
+  assert.match(island, /background:\s*var\(--capture-toolbar-bg\)/u)
+  assert.match(island, /border-radius:\s*var\(--capture-toolbar-radius\)/u)
   const button = rule(css, '.ocr-toolbar button')
   assert.match(button, /width:\s*36px/u)
   assert.match(button, /height:\s*36px/u)
   assert.match(button, /border:\s*1px solid transparent/u)
+  assert.match(rule(css, '.ocr-toolbar-island button'), /width:\s*var\(--capture-toolbar-button-size\)/u)
   assert.match(rule(css, '.ocr-toolbar-group + .ocr-toolbar-group'), /border-left:\s*1px solid var\(--border-subtle\)/u)
-  assert.match(rule(css, ".ocr-toolbar button[aria-pressed='true']"), /background:\s*var\(--accent-soft\)/u)
-  assert.match(rule(css, '#ocr-recognize'), /background:\s*var\(--button-bg\)/u)
+  assert.match(rule(css, ".ocr-toolbar button[aria-pressed='true']"), /background:\s*var\(--capture-toolbar-pressed-bg\)/u)
+  assert.match(rule(css, '#ocr-recognize'), /background:\s*transparent/u)
+  assert.match(rule(css, '#ocr-copy-image'), /background:\s*var\(--capture-toolbar-primary-bg\)/u)
   assert.match(rule(css, '.ocr-snapshot'), /position:\s*fixed;\s*inset:\s*0;\s*width:\s*100%;\s*height:\s*100%;\s*pointer-events:\s*none/u)
   assert.match(rule(css, '.ocr-selection-box'), /border:\s*2px solid var\(--button-bg\)/u)
   assert.match(rule(css, '.ocr-resize-handle'), /width:\s*10px;\s*height:\s*10px/u)
