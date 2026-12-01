@@ -50,8 +50,9 @@ test('静阅导航：图标入口常驻，次级菜单初始隐藏且沿用既�
     'ocr-source', 'ocr-source-label', 'ocr-engine-badge', 'ocr-copy', 'ocr-source-text',
     'result', 'manual-view', 'manual-clear', 'manual-source',
     'manual-hint', 'manual-count', 'manual-submit', 'manual-stale', 'manual-result',
+    'manual-source-actions', 'manual-source-end', 'manual-provider-slot', 'manual-result-actions',
     'history-view', 'history-clear-unfavorited', 'history-search', 'history-list', 'history-empty',
-    'speak', 'speak-label', 'source-lang', 'target-lang', 'copy', 'manual-copy', 'pin'
+    'speak', 'speak-label', 'source-lang', 'target-lang', 'copy', 'pin'
   ]
   const ids = Array.from(html.matchAll(/\bid="([^"]+)"/gu), (match) => match[1])
   assert.equal(new Set(ids).size, ids.length, '不得重复已有 ID')
@@ -70,7 +71,7 @@ test('静阅导航：图标入口常驻，次级菜单初始隐藏且沿用既�
     assert.doesNotMatch(button, /\btitle=/u)
     assert.equal(menu.includes(`id="${id}"`), false)
   }
-  for (const id of ['copy', 'pin', 'speak', 'manual-copy']) {
+  for (const id of ['copy', 'pin', 'speak']) {
     assert.equal(menu.includes(`id="${id}"`), false)
     assert.match(html, new RegExp(`id="${id}"`, 'u'))
   }
@@ -78,12 +79,12 @@ test('静阅导航：图标入口常驻，次级菜单初始隐藏且沿用既�
 })
 
 /** 验证语言选择、划词译文操作与底栏状态分区；无参数、无返回值。@author zhenghq */
-test('静阅信息分布：顶部选择语言，划词在译文栏切换 API，底栏提示状态并可恢复操作', () => {
+test('静阅信息分布：顶部选择语言，划词和手动在译文栏切换 API，OCR 保留底栏操作', () => {
   const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
   const footer = html.slice(html.indexOf('class="footer '), html.indexOf('id="popup-resize-handle"'))
   const resultHead = html.slice(html.indexOf('id="selection-result-head"'), html.indexOf('id="result"'))
   for (const id of ['source-lang', 'target-lang']) assert.ok(header.includes(`id="${id}"`))
-  for (const id of ['footer-provider-slot', 'status', 'footer-actions', 'manual-copy']) {
+  for (const id of ['footer-provider-slot', 'status', 'footer-actions']) {
     assert.ok(footer.includes(`id="${id}"`), `${id} 必须放在底栏`)
   }
   for (const id of ['translation-provider', 'speak', 'copy']) {
@@ -147,7 +148,7 @@ test('静阅导航：手动、历史与划词模式始终使用同一组可见�
 test('静阅历史：矮窗口保留自然列表高度且只有一层滚动', () => {
   const compact = css.slice(css.indexOf('#popup.compact-height #manual-hint'))
   assert.match(compact, /\.compact-height \.history-view\s*\{[^}]*overflow-y: auto;/u)
-  assert.match(compact, /\.compact-height \.history-header,\s*#popup\.compact-height \.history-list\s*\{[^}]*flex: 0 0 auto;/u)
+  assert.match(compact, /\.compact-height \.history-list\s*\{[^}]*flex: 0 0 auto;/u)
   assert.match(compact, /\.compact-height \.history-list\s*\{[^}]*overflow: visible;/u)
 })
 
@@ -209,17 +210,22 @@ test('静阅历史浏览器：520×320、360×320 可阅读和操作，普通窗
       byId('copy').hidden = true;
       previewDocument.getElementById('selection-view').hidden = true;
       previewDocument.getElementById('history-view').hidden = false;
-      previewDocument.getElementById('status').textContent = 'Translation history';
+      byId('popup').classList.add('history-open');
+      for (const id of ['language-picker', 'popup-menu-anchor']) byId(id).hidden = true;
+      for (const id of ['history-title', 'history-menu-anchor']) byId(id).hidden = false;
+      byId('history-clear-unfavorited').disabled = false;
+      byId('history-menu-toggle').addEventListener('click', () => { byId('history-menu').hidden = !byId('history-menu').hidden; });
       for (const id of ['source-lang', 'target-lang', 'translation-provider']) {
         previewDocument.getElementById(id).innerHTML = '<option>English</option>';
       }
-      previewDocument.getElementById('history-list').innerHTML = Array.from({length: 5}, (_unused, index) =>
+      previewDocument.getElementById('history-list').innerHTML = '<section class="history-day"><h3 class="history-day-label">Today</h3>' + Array.from({length: 10}, (_unused, index) =>
         '<article class="history-item" role="listitem">' +
-        '<div class="history-item-heading"><span class="history-origin">Manual</span><span>English → 简体中文</span><time class="history-time">12:30</time></div>' +
-        '<div class="history-source">A quiet place to read. ' + index + '</div>' +
-        '<div class="history-translation">安静的双语阅读空间。</div>' +
-        '<div class="history-actions"><button class="history-action history-favorite">Star</button><button class="history-action">Translate again</button><button class="history-action history-delete">Delete</button></div></article>'
-      ).join('');
+        '<button class="history-summary"><span class="history-preview"><span class="history-translation">安静的双语阅读空间。</span>' +
+        '<span class="history-source">A quiet place to read. ' + index + '</span></span>' +
+        '<span class="history-meta"><span class="history-origin">Manual</span><time class="history-time">12:30</time></span></button>' +
+        '<button class="history-icon-button history-favorite" aria-label="Star">☆</button>' +
+        (index === 0 ? '<div class="history-details"><p class="history-detail-text">A quiet place to read.</p><div class="history-actions"><button class="history-action">Copy</button><button class="history-action">Translate again</button><button class="history-action history-delete">Delete</button></div></div>' : '') + '</article>'
+      ).join('') + '</section>';
       const results = [];
       for (const [width, height] of [[520, 320], [360, 320], [640, 480]]) {
         frame.style.width = width + 'px'; frame.style.height = height + 'px';
@@ -229,24 +235,36 @@ test('静阅历史浏览器：520×320、360×320 可阅读和操作，普通窗
         const view = previewDocument.getElementById('history-view'), list = previewDocument.getElementById('history-list');
         view.scrollTop = 0; list.scrollTop = 0;
         const scroll = height <= 400 ? view : list;
-        const controls = [previewDocument.getElementById('history-clear-unfavorited'), previewDocument.getElementById('history-search'), ...list.querySelectorAll('button')];
-        const readable = [...list.querySelectorAll('.history-source, .history-translation')].every(text => {
+        const controls = [byId('history-unstarred'), byId('history-starred'), byId('history-search'), ...list.querySelectorAll('button')];
+        const header = previewDocument.querySelector('.header-top');
+        const title = byId('history-title').getBoundingClientRect(), pin = byId('pin').getBoundingClientRect();
+        const topbar = header.contains(byId('history-title')) && title.height > 0 &&
+          title.top < view.getBoundingClientRect().top && header.scrollWidth <= header.clientWidth &&
+          (pin.right <= title.left || pin.bottom <= title.top) && !byId('source-lang').getClientRects().length;
+        const readable = [...list.querySelectorAll('.history-source, .history-translation, .history-detail-text')].every(text => {
           text.scrollIntoView({block: 'nearest'});
           const box = text.getBoundingClientRect(), bounds = view.getBoundingClientRect();
           return box.height > 0 && box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1 &&
             box.left >= bounds.left && box.right <= bounds.right;
         });
-        const reachable = controls.every(control => {
+        const isReachable = (control, container = view) => {
           control.focus(); control.scrollIntoView({block: 'nearest'});
-          const box = control.getBoundingClientRect(), bounds = view.getBoundingClientRect();
+          const box = control.getBoundingClientRect(), bounds = container.getBoundingClientRect();
           return previewDocument.activeElement === control && box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1 &&
-            previewDocument.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === control;
-        });
+            control.contains(previewDocument.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        };
+        const menuReachable = isReachable(byId('history-menu-toggle'), header);
+        const keyboardReachable = isReachable(byId('manual-mode'), header) && isReachable(byId('open-history'), header) &&
+          byId('manual-mode').getBoundingClientRect().right <= byId('open-history').getBoundingClientRect().left;
+        byId('history-menu-toggle').click();
+        const clearReachable = isReachable(byId('history-clear-unfavorited'), byId('popup'));
+        byId('history-menu-toggle').click();
+        const reachable = menuReachable && clearReachable && controls.every(control => isReachable(control));
         results.push({width, height, viewport: frame.contentWindow.innerWidth, viewHeight: view.clientHeight,
           listHeight: list.clientHeight, listScrollHeight: list.scrollHeight,
           viewOverflow: frame.contentWindow.getComputedStyle(view).overflowY,
           listOverflow: frame.contentWindow.getComputedStyle(list).overflowY,
-          scrolled: scroll.scrollTop > 0, readable, reachable});
+          scrolled: scroll.scrollTop > 0, readable, reachable, topbar, keyboardReachable});
       }
       return results;
     `)
@@ -255,6 +273,8 @@ test('静阅历史浏览器：520×320、360×320 可阅读和操作，普通窗
     console.log('历史窗口实测：', JSON.stringify(measurements))
     for (const item of measurements) {
       assert.equal(item.viewport, item.width)
+      assert.equal(item.topbar, true, '历史标题必须在顶栏且不能与图钉或语言选择重叠')
+      assert.equal(item.keyboardReachable, true, '手动翻译键盘按钮必须可聚焦、可点击且位于历史按钮左侧')
       assert.ok(item.viewHeight >= 80, `历史工作区过矮：${JSON.stringify(item)}`)
       assert.ok(item.listHeight >= 100, `历史列表被挤扁：${JSON.stringify(item)}`)
       if (item.height <= 400) {
@@ -338,7 +358,7 @@ test('静阅弹窗浏览器：手动六组尺寸上下布局，划词工具栏�
       source.value = sourceText; target.textContent = targetText;
       byId('manual-count').textContent = sourceText.length + ' / 5000';
       byId('manual-submit').disabled = false;
-      byId('manual-copy').disabled = false;
+      byId('manual-clear').disabled = false;
       byId('speak').disabled = false;
       byId('original').textContent = sourceText;
       byId('result').textContent = targetText;
@@ -348,9 +368,16 @@ test('静阅弹窗浏览器：手动六组尺寸上下布局，划词工具栏�
       /** 应用与渲染器一致的显示状态，不重建页面；参数为模式，无返回值。@author zhenghq */
       function mode(name) {
         const selection = name === 'selection', ocr = name === 'ocr';
+        const manual = name === 'manual', history = name === 'history';
         for (const item of ['manual', 'selection', 'history']) byId(item + '-view').hidden = item !== (ocr ? 'selection' : name);
-        byId(selection ? 'selection-provider-slot' : 'footer-provider-slot').append(byId('popup-provider-bar'));
-        byId(selection ? 'selection-result-actions' : 'footer-actions').prepend(byId('speak'), byId('copy'));
+        popup.classList.toggle('history-open', history);
+        for (const id of ['language-picker', 'popup-menu-anchor']) byId(id).hidden = history;
+        for (const id of ['history-title', 'history-menu-anchor']) byId(id).hidden = !history;
+        byId(manual ? 'manual-provider-slot' : selection ? 'selection-provider-slot' : 'footer-provider-slot').append(byId('popup-provider-bar'));
+        byId(manual ? 'manual-result-actions' : selection ? 'selection-result-actions' : 'footer-actions').prepend(byId('speak'), byId('copy'));
+        byId(manual ? 'manual-source-actions' : 'selection-source-group').prepend(byId('read-original'), byId('copy-original'));
+        if (manual) byId('manual-source-end').prepend(byId('favorite-selection'));
+        else byId('selection-source-actions').append(byId('favorite-selection'));
         byId('selection-source-actions').hidden = !selection;
         byId('selection-result-actions').hidden = !selection;
         byId('source-section-head').hidden = ocr;
@@ -360,8 +387,8 @@ test('静阅弹窗浏览器：手动六组尺寸上下布局，划词工具栏�
         byId('ocr-copy').hidden = !ocr;
         byId('manual-mode').setAttribute('aria-pressed', String(name === 'manual'));
         byId('open-history').setAttribute('aria-pressed', String(name === 'history'));
-        byId('manual-copy').hidden = name !== 'manual';
-        byId('copy').hidden = !selection && !ocr;
+        for (const id of ['speak', 'copy', 'favorite-selection']) byId(id).disabled = false;
+        byId('copy').hidden = history;
       }
       /** 判断矩形完整包含关系；参数为元素及容器，返回布尔值。@author zhenghq */
       function inside(element, container) {
@@ -413,7 +440,7 @@ test('静阅弹窗浏览器：手动六组尺寸上下布局，划词工具栏�
           mode('manual');
           for (const stale of [false, true]) {
             byId('manual-stale').hidden = !stale;
-            byId('manual-copy').hidden = stale;
+            for (const id of ['speak', 'copy', 'favorite-selection']) byId(id).disabled = stale;
             const view = byId('manual-view');
             view.scrollTop = 0; source.scrollTop = 0; target.scrollTop = 0;
             const sourceBox = source.parentElement.getBoundingClientRect(), targetBox = target.parentElement.getBoundingClientRect();
@@ -427,12 +454,23 @@ test('静阅弹窗浏览器：手动六组尺寸上下布局，划词工具栏�
             const targetIndependent = target.scrollTop > 0 && source.scrollTop === sourcePosition && view.scrollTop === 0;
             const outer = [doc.documentElement, doc.body, popup, ...doc.querySelectorAll('.manual-source-section, .manual-result-section, .manual-source-footer, .header-top, .footer-actions, .footer')];
             const overflow = outer.filter(element => !noOverflow(element)).map(element => element.id || element.className || element.tagName);
+            const left = byId('manual-source-actions').getBoundingClientRect(), right = byId('manual-source-end').getBoundingClientRect();
+            const api = byId('translation-provider').getBoundingClientRect(), actions = byId('manual-result-actions').getBoundingClientRect();
+            const iconOnly = ['read-original', 'copy-original', 'manual-clear', 'favorite-selection', 'speak', 'copy'].every(id => {
+              const button = byId(id), box = button.getBoundingClientRect();
+              return box.width >= 28 && Math.abs(box.width - box.height) <= 1 &&
+                [...button.querySelectorAll('span')].every(label => win.getComputedStyle(label).display === 'none');
+            });
             manual.push({width, height, locale, theme, stale, viewport: win.innerWidth,
               sourceLines, targetLines, overflow, sourceHeight: source.clientHeight, targetHeight: target.clientHeight,
               heights: Object.fromEntries(['.header', '.footer-actions', '.manual-view', '.manual-source-header', '.manual-source-footer', '.manual-result-header', '.footer'].map(selector => [selector, doc.querySelector(selector).getBoundingClientRect().height])),
               sourceScroll: source.scrollTop > 0, targetScroll: target.scrollTop > 0,
               textInside: inside(source, source.parentElement) && inside(target, target.parentElement),
-              controls: ['manual-source', 'manual-clear', 'manual-submit', 'manual-result', ...(stale ? [] : ['manual-copy'])].every(id => reachableAfterScroll(byId(id))),
+              controls: ['manual-source', 'read-original', 'copy-original', 'manual-clear', 'favorite-selection', 'manual-submit',
+                'translation-provider', 'speak', 'copy', 'manual-result'].every(id => reachableAfterScroll(byId(id))),
+              iconOnly, positioned: left.right <= right.left + 1 && api.right <= actions.left + 1 &&
+                Math.abs(left.top + left.height / 2 - (right.top + right.height / 2)) <= 1 &&
+                Math.abs(api.top + api.height / 2 - (actions.top + actions.height / 2)) <= 1,
               stacked: sourceBox.bottom <= targetBox.top && Math.abs(sourceBox.left - targetBox.left) < 1 && Math.abs(sourceBox.width - targetBox.width) < 1,
               sourceIndependent, targetIndependent,
               workspaceScroll: view.scrollHeight > view.clientHeight,
@@ -444,17 +482,16 @@ test('静阅弹窗浏览器：手动六组尺寸上下布局，划词工具栏�
           frame.style.width = width + 'px'; frame.style.height = height + 'px';
           popup.classList.toggle('compact-height', height <= 400);
           mode(name);
-          const selection = name === 'selection';
+          const selection = name === 'selection', history = name === 'history';
           const footer = doc.querySelector('.footer');
           const status = byId('status');
           const provider = byId('translation-provider');
-          const footerControls = selection ? [status] : [status, provider, byId('speak'), ...(name === 'manual' ? [byId('manual-copy')] : [])];
-          const controls = ['pin', 'manual-mode', 'open-history', 'popup-menu-toggle', 'close', 'source-lang', 'target-lang', 'translation-provider'].map(byId);
-          const icons = [...doc.querySelectorAll('.header-actions .header-action-icon')].filter(icon => !icon.closest('#popup-menu'));
+          const controls = ['pin', 'manual-mode', 'open-history', 'close', ...(history ? ['history-menu-toggle'] : ['popup-menu-toggle', 'source-lang', 'target-lang'])].map(byId);
+          const icons = [...doc.querySelectorAll('.header-actions .header-action-icon')].filter(icon => !icon.closest('[hidden]'));
           const labels = [...doc.querySelectorAll('.mode-action > span')];
           const header = doc.querySelector('.header-top');
           const pinBox = byId('pin').getBoundingClientRect(), popupBox = popup.getBoundingClientRect();
-          const titleBox = doc.querySelector('.language-picker').getBoundingClientRect();
+          const titleBox = byId(history ? 'history-title' : 'language-picker').getBoundingClientRect();
           const common = {width, height, locale, theme, mode: name,
             controls: controls.every(reachable),
             pinCorner: pinBox.left - popupBox.left <= 6 && pinBox.top - popupBox.top <= 4 &&
@@ -463,19 +500,17 @@ test('静阅弹窗浏览器：手动六组尺寸上下布局，划词工具栏�
               !byId('pin').querySelector('span'),
             icons: icons.length === 3 && icons.every(icon => inside(icon, icon.parentElement) && win.getComputedStyle(icon).display !== 'none' && icon.getBoundingClientRect().width >= 17),
             labels: labels.every(label => inside(label, label.parentElement) && noOverflow(label)),
-            redistributed: !doc.querySelector('.translation-context') &&
+            redistributed: !doc.querySelector('.translation-context') && labels.length === 0 && (history ?
+              inside(byId('history-title'), header) && !byId('language-picker').getClientRects().length &&
+              byId('manual-mode').getBoundingClientRect().right <= byId('open-history').getBoundingClientRect().left :
               inside(byId('source-lang'), header) && inside(byId('target-lang'), header) &&
-              inside(status, footer) && inside(provider, selection ? byId('selection-result-head') : footer) &&
-              noOverflow(footer) && labels.length === 0,
-            singleFooterRow: footerControls.map(element => element.getBoundingClientRect()).every(box =>
-              Math.abs(box.top + box.height / 2 - (status.getBoundingClientRect().top + status.getBoundingClientRect().height / 2)) <= 1),
-            centeredStatus: Math.abs((status.getBoundingClientRect().left + status.getBoundingClientRect().right) / 2 -
+              inside(status, footer) && inside(provider, byId(selection ? 'selection-result-head' : 'manual-result-header')) && noOverflow(footer)),
+            footer: history ? win.getComputedStyle(footer).display === 'none' :
+              Math.abs((status.getBoundingClientRect().left + status.getBoundingClientRect().right) / 2 -
               (footer.getBoundingClientRect().left + footer.getBoundingClientRect().right) / 2) <= 1 &&
-              (selection ? byId('footer-provider-slot').children.length === 0 :
-                provider.getBoundingClientRect().right <= status.getBoundingClientRect().left &&
-                status.getBoundingClientRect().right <= byId('speak').getBoundingClientRect().left),
+              ['footer-provider-slot', 'footer-actions'].every(id => byId(id).children.length === 0),
             noOverflow: noOverflow(header) && noOverflow(doc.querySelector('.header-actions'))};
-          const panel = byId('popup-menu'); panel.hidden = false;
+          const panel = byId(history ? 'history-menu' : 'popup-menu'); panel.hidden = false;
           common.menu = reachable(byId('close')) && [...panel.querySelectorAll('button')].every(reachable) && noOverflow(panel);
           panel.hidden = true;
           common.hidden = win.getComputedStyle(panel).display === 'none' &&
@@ -571,12 +606,12 @@ test('静阅弹窗浏览器：手动六组尺寸上下布局，划词工具栏�
       assert.equal(item.viewport, item.width, detail)
       assert.deepEqual(item.overflow, [], detail)
       assert.ok(item.sourceLines >= 1 && item.targetLines >= 1, `原文译文至少一行：${detail}`)
-      for (const key of ['sourceScroll', 'targetScroll', 'sourceIndependent', 'targetIndependent', 'textInside', 'controls', 'internalScroll', 'stacked', 'noHorizontalOverflow']) assert.equal(item[key], true, `${key}：${detail}`)
+      for (const key of ['sourceScroll', 'targetScroll', 'sourceIndependent', 'targetIndependent', 'textInside', 'controls', 'iconOnly', 'positioned', 'internalScroll', 'stacked', 'noHorizontalOverflow']) assert.equal(item[key], true, `${key}：${detail}`)
       if (item.height === 320) assert.equal(item.workspaceScroll, true, `矮窗通过工作区滚动保留可读文本：${detail}`)
     }
     assert.equal(measurements.navigation.length, 72)
     for (const item of measurements.navigation) {
-      for (const key of ['controls', 'pinCorner', 'icons', 'labels', 'redistributed', 'singleFooterRow', 'centeredStatus', 'noOverflow', 'menu', 'hidden']) assert.equal(item[key], true, `${key}：${JSON.stringify(item)}`)
+      for (const key of ['controls', 'pinCorner', 'icons', 'labels', 'redistributed', 'footer', 'noOverflow', 'menu', 'hidden']) assert.equal(item[key], true, `${key}：${JSON.stringify(item)}`)
     }
     assert.equal(measurements.toolbars.length, 8)
     for (const item of measurements.toolbars) {
@@ -721,6 +756,6 @@ test('静阅自适应：窗口 resize 落地后工作区仍溢出应再次触发
   assert.match(renderer, /function readVisibleWorkspaceOverflow\(\): number \{/u)
   assert.match(
     renderer,
-    /window\.addEventListener\('resize', \(\) => \{\s*syncCompactHeightClass\(window\.innerHeight\)[\s\S]{0,200}if \(readVisibleWorkspaceOverflow\(\) > 0\) requestAutoResize\(\)/u
+    /window\.addEventListener\('resize', \(\) => \{[^}]*syncCompactHeightClass\(window\.innerHeight\)[^}]*if \(readVisibleWorkspaceOverflow\(\) > 0\) requestAutoResize\(\)/u
   )
 })

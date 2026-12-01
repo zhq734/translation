@@ -23,6 +23,16 @@ test('翻译弹窗应提供统一历史入口、搜索、收藏、重译、删�
   assert.match(popupSource, /retranslateHistoryEntry/u)
 })
 
+/** 校验标题与历史菜单集中在顶栏，历史列表继续由标题命名；无参数、无返回值。@author zhenghq */
+test('历史标题与清空入口必须在顶栏，而不是历史工作区', () => {
+  const header = popupHtml.match(/<header class="header">([\s\S]*?)<\/header>/u)?.[1] ?? ''
+  const history = popupHtml.slice(popupHtml.indexOf('<section id="history-view"'))
+  assert.match(header, /<h2 id="history-title"[^>]* hidden>/u)
+  assert.match(header, /id="history-clear-unfavorited"/u)
+  assert.match(history, /<section[^>]*aria-labelledby="history-title"/u)
+  assert.doesNotMatch(history, /id="(?:history-title|history-menu-toggle)"/u)
+})
+
 test('统一历史 API 必须只暴露文本元数据并支持重新翻译', () => {
   assert.match(types, /interface TranslationHistoryEntry/u)
   assert.match(types, /listTranslationHistory\(\): Promise<TranslationHistoryEntry\[\]>/u)
@@ -94,12 +104,15 @@ test('历史面板打开期间必须暂停自动隐藏，关闭或切换视图�
   assert.match(selectionOpen, /setPronunciationInteraction\(false\)/u)
 })
 
-test('历史操作失败时必须被捕获且保留当前列表', () => {
+/** 校验确认后才发起删除以及 IPC 错误反馈；无参数、无返回值。@author zhenghq */
+test('历史删除和清空只由确认按钮提交，IPC 错误必须被捕获', () => {
   const handleHistoryAction = popupSource.match(/async function handleHistoryAction\([\s\S]*?\n\}/u)?.[0] ?? ''
-  const clearHandler = popupSource.match(/historyClearUnfavoritedBtn\.addEventListener\('click', async \(\) => \{[\s\S]*?\n\}\)/u)?.[0] ?? ''
+  const writeHistory = popupSource.match(/async function writeHistory\([\s\S]*?\n\}/u)?.[0] ?? ''
 
   assert.match(handleHistoryAction, /try\s*\{[\s\S]*catch\s*\{/u)
   assert.match(handleHistoryAction, /flashStatus\(/u)
-  assert.match(clearHandler, /try\s*\{[\s\S]*catch\s*\{/u)
-  assert.match(clearHandler, /flashStatus\(/u)
+  assert.match(handleHistoryAction, /if \(action === 'delete'\) \{\s*askHistoryRemoval\(/u)
+  assert.match(popupSource, /historyMenuEl\.addEventListener\('click',[\s\S]*?askHistoryRemoval\(\{ action: 'clear' \}/u)
+  assert.match(popupSource, /historyConfirmRemove\.addEventListener\('click',[\s\S]*?if \(request\) void writeHistory\(request\)/u)
+  assert.match(writeHistory, /try\s*\{[\s\S]*catch\s*\{[^}]*flashStatus\(/u)
 })

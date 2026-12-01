@@ -52,6 +52,9 @@ function harness(origin: 'manual' | 'selection' | 'ocr' = 'manual', text = 'hell
   const context = createContext({
     ...manualBehavior, ...progressiveReveal,
     mode: origin === 'manual' ? 'manual' : 'selection',
+    historyOpen: false,
+    pronunciationPlayback: { activeTarget: () => null },
+    stopPronunciationPlayback: () => {},
     currentSelectionOrigin: origin === 'manual' ? 'selection' : origin,
     currentSettings: { ...settings },
     manualState: { ...manualBehavior.createManualTranslationState(), draft: text },
@@ -107,7 +110,7 @@ function harness(origin: 'manual' | 'selection' | 'ocr' = 'manual', text = 'hell
   const endIndex = renderer.indexOf('/**\n * 界面语言切换后')
   assert.ok(startIndex >= 0 && endIndex > startIndex)
   const extra = ast.statements.filter((statement) => {
-    if (ts.isFunctionDeclaration(statement)) return ['handleTranslateDelta', 'copyTranslation'].includes(statement.name?.text ?? '')
+    if (ts.isFunctionDeclaration(statement)) return ['handleTranslateDelta', 'copyTranslation', 'getCurrentTranslation'].includes(statement.name?.text ?? '')
     const text = statement.getText(ast)
     return text.startsWith('window.api.onResult(')
       || /^(sourceLangEl|targetLangEl|translationProviderEl|manualSourceEl)\.addEventListener\('(change|input|pointerdown|focusin|focusout)'/u.test(text)

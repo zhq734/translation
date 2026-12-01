@@ -17,16 +17,19 @@ const main = readMainSource()
 const popup = readFileSync('src/main/popup.ts', 'utf8')
 const types = readFileSync('src/shared/types.ts', 'utf8')
 
-test('悬浮窗应包含手动翻译入口、输入区、计数、提交和复制控件', () => {
+/** 验证手动翻译保留输入相关控件，并共享唯一的译文复制控件；无参数、无返回值。@author zhenghq */
+test('悬浮窗应包含手动翻译入口、输入区、计数、提交和共享复制控件', () => {
   assert.match(html, /id="manual-mode"[^>]*aria-pressed=/u)
   assert.match(html, /textarea[^>]*id="manual-source"[^>]*maxlength="5000"/u)
-  assert.match(html, /id="manual-clear"/u)
+  assert.match(html, /id="manual-clear"[^>]*data-tooltip[^>]*aria-label:popup\.clearManualSource/u)
   assert.match(html, /id="manual-count"[^>]*aria-live=/u)
   assert.match(html, /id="manual-submit"/u)
   assert.match(html, /id="manual-result"[^>]*aria-live=/u)
-  assert.match(html, /id="manual-copy"/u)
+  assert.match(html, /id="manual-result-actions"/u)
+  assert.equal(Array.from(html.matchAll(/id="copy"/gu)).length, 1)
 })
 
+/** 验证手动提交和共用的译文复制保护；无参数、无返回值。@author zhenghq */
 test('Renderer 应支持手动模式快捷提交、显式提交和安全复制', () => {
   // 裸 Enter 直接提交，⌘/Ctrl + Enter 组合键同时保留。
   assert.match(renderer, /function handleManualSourceKeydown\(event: KeyboardEvent\): void/u)
@@ -40,9 +43,9 @@ test('Renderer 应支持手动模式快捷提交、显式提交和安全复制',
   assert.match(renderer, /manualState\.loading/u)
   assert.match(
     renderer,
-    /if \(!manualState\.translation \|\| manualState\.loading \|\| manualState\.error \|\| manualState\.stale\) return/u
+    /function getCurrentTranslation\(\): string \{\s*if \(historyOpen\) return ''\s*if \(mode === 'manual'\) \{\s*if \(\s*!manualState\.translation\s*\|\| manualState\.loading\s*\|\| Boolean\(manualState\.error\)\s*\|\| manualState\.stale\s*\) return ''/u
   )
-  assert.match(renderer, /window\.api\.copy\(manualState\.translation\)/u)
+  assert.match(renderer, /function copyTranslation\(\): void \{\s*const translation = getCurrentTranslation\(\)\s*if \(!translation\) return\s*window\.api\.copy\(translation\)/u)
 })
 
 test('手动输入框右键应读取剪贴板、替换选区并自动发起翻译', () => {

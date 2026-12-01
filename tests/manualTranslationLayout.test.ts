@@ -38,12 +38,15 @@ test('手动翻译：两区保留可读高度，矮窗可滚动至输入和操�
   }
 })
 
-/** 验证翻译随输入区滚动、复制留在固定底栏，避免矮窗裁切操作；无参数、无返回值。@author zhenghq */
-test('手动翻译：翻译操作随原文排列，复制操作不进入工作区滚动容器', () => {
+/** 验证原译文工具栏各就各位，窄窗可将原文操作分组换行；无参数、无返回值。@author zhenghq */
+test('手动翻译：原文下方分组排列，译文上方保留引擎和操作，底栏仅提示状态', () => {
   const manualSection = html.match(/<section id="manual-view"[\s\S]*?<\/section>/u)?.[0] ?? ''
-  assert.match(manualSection, /id="manual-source"[\s\S]*?id="manual-submit"[\s\S]*?class="manual-result-section"/u)
-  assert.doesNotMatch(manualSection, /id="manual-copy"/u)
-  assert.match(html, /class="footer(?:\s[^"]*)?"[\s\S]*?id="manual-copy"/u)
+  assert.match(manualSection, /id="manual-source"[\s\S]*?id="manual-source-footer"[^>]*\bsource-toolbar\b[\s\S]*?id="manual-source-actions"[\s\S]*?id="manual-clear"[\s\S]*?id="manual-source-end"[\s\S]*?id="manual-count"[\s\S]*?id="manual-submit"/u)
+  assert.match(manualSection, /class="manual-result-section"[^>]*role="region"[^>]*aria-label:popup\.translationResult[\s\S]*?id="manual-result-header"[\s\S]*?id="manual-provider-slot"[^>]*\bresult-provider-slot\b[\s\S]*?id="manual-result-actions"[^>]*\bresult-toolbar\b[\s\S]*?id="manual-result"/u)
+  assert.doesNotMatch(html, /id="manual-copy"/u)
+  assert.match(html, /id="footer-actions"[^>]*>\s*<\/div>/u)
+  assert.match(rules('.manual-source-footer').at(-1) ?? '', /flex-wrap:\s*wrap;/u)
+  assert.match(rules('#manual-source-end')[0], /margin-inline-start:\s*auto;/u)
   assert.match(rules('.footer')[0], /flex:\s*0 0 auto;/u)
   assert.match(rules('.header')[0], /flex:\s*0 0 auto;/u)
 })

@@ -57,14 +57,18 @@ test('划词与手动翻译界面应订阅增量事件并使用打字机揭示',
   assert.match(css, /streaming-cursor/u)
 })
 
+/** 验证复制和朗读从同一个最终译文入口取值；无参数、无返回值。@author zhenghq */
 test('复制与朗读必须使用完整最终译文而不是动画中间态', () => {
   const popup = readFileSync('src/renderer/src/popup.ts', 'utf8')
-  const copyStart = popup.indexOf('function copyTranslation')
-  const copyEnd = popup.indexOf('/**', copyStart + 10)
-  const copySource = popup.slice(copyStart, copyEnd)
-  assert.ok(copyStart >= 0)
-  assert.match(copySource, /lastTranslation|manualState\.translation/u)
-  assert.doesNotMatch(copySource, /visibleLength|streamText/u)
+  const source = popup.match(/function getCurrentTranslation\(\)[\s\S]*?\n\}/u)?.[0] ?? ''
+  assert.match(source, /return manualState\.translation/u)
+  assert.match(source, /return lastTranslation/u)
+  assert.doesNotMatch(source, /visibleLength|streamText|textContent/u)
+  for (const name of ['copyTranslation', 'toggleSpeech']) {
+    const action = popup.match(new RegExp(`function ${name}\\(\\)[\\s\\S]*?\\n\\}`, 'u'))?.[0] ?? ''
+    assert.match(action, /const translation = getCurrentTranslation\(\)/u)
+    assert.doesNotMatch(action, /visibleLength|streamText|textContent/u)
+  }
 })
 
 test('手动翻译最终结果到达后应继续揭示剩余流式文本而不是停在中间态', () => {
@@ -165,6 +169,7 @@ test('失败保留分支应按已展示片段所属请求序号校验', () => {
   assert.match(branch, /payload\.requestId === selectionRevealRequestId/u)
 })
 
+/** 验证失败提示与清空入口，并确保只停止手动译文动画；无参数、无返回值。@author zhenghq */
 test('手动翻译失败与清空原文时应同步状态并停止旧动画', () => {
   const popup = readFileSync('src/renderer/src/popup.ts', 'utf8')
   const manualBranch = popup.slice(popup.indexOf("if (payload.origin === 'manual') {"))
@@ -172,9 +177,9 @@ test('手动翻译失败与清空原文时应同步状态并停止旧动画', ()
   const manual = manualBranch.slice(0, manualEnd)
   assert.match(manual, /manualStatus = t\('popup\.translationFailed'\)/u)
 
-  const clearStart = popup.indexOf('manualClearBtn.addEventListener')
-  const clear = popup.slice(clearStart, clearStart + 400)
-  assert.match(clear, /stopProgressiveReveal\(\)/u)
+  assert.match(popup, /manualClearBtn\.addEventListener\('click', clearManualSession\)/u)
+  const clear = popup.match(/function clearManualSession\(\)[\s\S]*?\n\}/u)?.[0] ?? ''
+  assert.match(clear, /if \(revealTarget === 'manual'\) stopProgressiveReveal\(\)/u)
   assert.match(clear, /manualReveal = createProgressiveRevealState\(\)/u)
 })
 

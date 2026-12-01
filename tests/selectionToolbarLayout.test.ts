@@ -37,9 +37,9 @@ test('划词布局：原文下方左右分组，译文标题栏左侧 API、右�
 
   const footer = html.slice(html.indexOf('class="footer '), html.indexOf('id="popup-tooltip"'))
   assert.match(footer, /id="footer-provider-slot"[^>]*>\s*<\/div>/u)
-  assert.match(footer, /id="footer-actions"[^>]*>\s*<button id="manual-copy"/u)
+  assert.match(footer, /id="footer-actions"[^>]*>\s*<\/div>/u)
   assert.match(footer, /id="status"[^>]*role="status"[^>]*aria-live="polite"/u)
-  assert.deepEqual(buttonIds(footer), ['manual-copy'])
+  assert.deepEqual(buttonIds(footer), [])
 })
 
 /** 验证全部图标按钮的名称、提示、键盘入口和状态属性；无参数、无返回值。@author zhenghq */
@@ -66,16 +66,16 @@ test('划词布局：图标可通过键盘获得本地化提示，播放、收�
   }
   assert.match(button('toggle-translation'), /aria-controls="result"[^>]*aria-expanded="true"/u)
   assert.match(button('speak'), /id="speak-label"/u)
-  assert.match(css, /#selection-result-actions \.toolbar-action-label\s*\{\s*display: none;/u)
+  assert.match(css, /\.result-toolbar \.toolbar-action-label\s*\{\s*display: none;/u)
   assert.match(css, /#read-original\[aria-pressed='true'\] \.source-speech-play-icon\s*\{\s*display: none;/u)
 })
 
 /** 验证按钮不参与宽度压缩，且译文隐藏不影响标题栏；无参数、无返回值。@author zhenghq */
 test('划词布局：容器可换行、操作组不压缩，折叠只让译文正文退出布局', () => {
   assert.match(css, /#selection-source-actions\s*\{[^}]*justify-content: space-between;[^}]*flex-wrap: wrap;/u)
-  assert.match(css, /#selection-result-actions(?:,\s*#favorite-selection)?\s*\{[^}]*margin-inline-start: auto;/u)
+  assert.match(css, /\.result-toolbar,\s*#selection-source-actions > #favorite-selection\s*\{[^}]*margin-inline-start: auto;/u)
   assert.match(css, /\.selection-action-group\s*\{[^}]*flex: 0 0 auto;/u)
-  assert.match(css, /#selection-provider-slot\s*\{[^}]*min-width: 0;/u)
+  assert.match(css, /\.result-provider-slot\s*\{[^}]*min-width: 0;/u)
   assert.match(css, /\.translation-section-target:has\(> #result\[hidden\]\)\s*\{[^}]*min-height: 0;/u)
 })
 

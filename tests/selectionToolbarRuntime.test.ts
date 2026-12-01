@@ -119,6 +119,8 @@ class DocumentMock extends Node {
   defaultView = new EventTarget()
   /** 创建文档元素；参数为标签，返回新节点。@author zhenghq */
   createElement(tag: string) { return new Node('', tag, this) }
+  /** 创建命名空间元素；参数为命名空间和标签，返回新节点。@author zhenghq */
+  createElementNS(_namespace: string, tag: string) { return this.createElement(tag) }
   /** 创建文本节点；参数为文本，返回新节点。@author zhenghq */
   createTextNode(text: string) { const node = this.createElement('#text'); node.textContent = text; return node }
   /** 创建临时文档片段；无参数，返回片段节点。@author zhenghq */
@@ -148,8 +150,8 @@ function emptyPronunciation(word: string): PronunciationResult {
   return { status: 'unavailable', word, language: 'en', source: 'dictionaryapi', variants: [] }
 }
 
-/** 加载完整 renderer 到契约 DOM 与可控 IPC；无参数，返回操控入口和请求记录。@author zhenghq */
-async function fixture() {
+/** 加载完整 renderer 到契约 DOM 与可控 IPC；参数为窗口高度，返回操控入口和请求记录。@author zhenghq */
+async function fixture(height = 240) {
   const document = new DocumentMock()
   document.append(document.documentElement)
   document.documentElement.append(document.body)
@@ -163,9 +165,16 @@ async function fixture() {
     }
   }
   put('', 'popup')
-  put('popup', 'selection-view manual-view history-view footer popup-tooltip popup-resize-handle popup-menu pronunciation-card')
-  put('popup', 'source-lang target-lang', 'select')
-  put('popup', 'pin open-web-reader open-document-translation open-settings close popup-menu-toggle manual-mode open-history', 'button')
+  put('popup', 'selection-view manual-view history-view footer popup-tooltip popup-resize-handle pronunciation-card header')
+  put('header', 'language-picker history-title popup-menu-anchor history-menu-anchor')
+  put('popup-menu-anchor', 'popup-menu')
+  put('popup-menu-anchor', 'popup-menu-toggle', 'button')
+  put('history-menu-anchor', 'history-menu')
+  put('history-menu-anchor', 'history-menu-toggle', 'button')
+  put('language-picker', 'source-lang target-lang', 'select')
+  put('popup-menu', 'open-web-reader open-document-translation open-settings', 'button')
+  put('header', 'manual-mode open-history close', 'button')
+  put('popup', 'pin', 'button')
   put('selection-view', 'source-section-head original selection-source-actions ocr-source target-section')
   put('selection-source-actions', 'read-original copy-original clear-selection favorite-selection', 'button')
   put('ocr-source', 'ocr-source-label ocr-source-text ocr-engine-badge ocr-copy')
@@ -185,9 +194,22 @@ async function fixture() {
   put('selection-provider-slot', 'popup-provider-bar')
   put('popup-provider-bar', 'translation-provider', 'select')
   put('footer', 'footer-provider-slot footer-actions status')
-  put('footer-actions', 'manual-copy', 'button')
   put('manual-view', 'manual-source manual-count manual-result manual-stale manual-clear manual-submit')
-  put('history-view', 'history-list history-search history-empty history-clear-unfavorited')
+  put('manual-view', 'manual-source-footer manual-result-header')
+  put('manual-source-footer', 'manual-source-actions manual-source-end')
+  nodes['manual-source-actions'].append(nodes['manual-clear'])
+  nodes['manual-source-end'].append(nodes['manual-count'], nodes['manual-submit'])
+  put('manual-result-header', 'manual-provider-slot manual-result-actions')
+  put('selection-source-actions', 'selection-source-group')
+  nodes['selection-source-group'].append(nodes['read-original'], nodes['copy-original'], nodes['clear-selection'])
+  nodes['selection-source-actions'].append(nodes['favorite-selection'])
+  put('history-view', 'history-list history-search history-empty history-status history-confirm')
+  put('history-view', 'history-unstarred history-starred', 'button')
+  put('history-unstarred', 'history-unstarred-count')
+  put('history-starred', 'history-starred-count')
+  put('history-menu', 'history-clear-unfavorited', 'button')
+  put('history-confirm', 'history-confirm-message')
+  put('history-confirm', 'history-confirm-cancel history-confirm-remove', 'button')
   put('pronunciation-card', 'pronunciation-word pronunciation-variants pronunciation-close')
   const callbacks: Record<string, Array<(value?: any) => void>> = {}
   const timers = new Map<number, () => void>()
@@ -212,8 +234,8 @@ async function fixture() {
     setTranslationHistoryFavorite: async (id: string, value: boolean) => {
       favoriteWrites.push([id, value]); records = records.map((entry) => entry.id === id ? { ...entry, favorite: value } : entry); return records
     },
-    deleteTranslationHistory: async () => { historyDeletes++; return records },
-    clearUnfavoritedTranslationHistory: async () => { historyDeletes++; return records },
+    deleteTranslationHistory: async (id: string) => { historyDeletes++; records = records.filter((entry) => entry.id !== id); return records },
+    clearUnfavoritedTranslationHistory: async () => { historyDeletes++; records = records.filter((entry) => entry.favorite); return records },
     clearSelectionTranslation: async () => 20,
     retranslate: async (...args: unknown[]) => { retranslateCalls.push(args) },
     translateManual: async (_request: { text: string }) => {}
@@ -227,7 +249,7 @@ async function fixture() {
       if (name.startsWith('on')) return (callback: (value?: unknown) => void) => { (callbacks[name] ??= []).push(callback); return () => {} }
       return target[name as keyof typeof target]
     } }),
-    innerWidth: 420, innerHeight: 240, setTimeout: setTimer, clearTimeout: clearTimer, setInterval: setTimer, clearInterval: clearTimer,
+    innerWidth: 420, innerHeight: height, setTimeout: setTimer, clearTimeout: clearTimer, setInterval: setTimer, clearInterval: clearTimer,
     matchMedia: () => new EventTarget(),
     getSelection: () => null,
     speechSynthesis: Object.assign(new EventTarget(), {
@@ -254,13 +276,150 @@ async function fixture() {
     loading: (requestId: number, extra: Partial<TranslatePayload> = {}) => push('onResult', { requestId, origin: 'selection', original: 'hello', ok: true, loading: true, ...extra }),
     result: (requestId: number, extra: Partial<TranslatePayload> & { historyId?: string } = {}) => push('onResult', { requestId, origin: 'selection', original: 'hello', translation: '你好', ok: true, progressive: false, sourceLang: 'en', targetLang: 'zh-CN', ...extra }),
     delta: (requestId: number, delta: string, origin: TranslateDeltaPayload['origin'] = 'selection') => push('onTranslateDelta', { requestId, delta, origin, sequence: 0, final: false }),
-    toggleFromHistory: (id: string) => {
-      const favorite = nodes['history-list'].children.find((item) => item.dataset.historyId === id)?.querySelector('.history-favorite')
-      assert.ok(favorite, id)
-      nodes['history-list'].emit('click', favorite)
+    clickHistory: (id: string, selector: string) => {
+      const button = nodes['history-list'].querySelectorAll('.history-item').find((item) => item.dataset.historyId === id)?.querySelector(selector)
+      assert.ok(button, `${id} ${selector}`)
+      nodes['history-list'].emit('click', button)
     }
   }
 }
+
+/** 验证历史页两个导航入口的独立含义及草稿复用；无参数、无返回值。@author zhenghq */
+test('历史顶栏：键盘按钮始终打开手动翻译，历史按钮返回原视图', async () => {
+  const h = await fixture(), n = h.nodes
+  let focused = 0, opened = 0
+  n['manual-source'].addEventListener('focus', () => { focused++ })
+  h.api.openManualTranslate = () => { opened++; h.push('onManualTranslateOpen') }
+
+  n['open-history'].click()
+  assert.equal(n['manual-mode'].hidden, false)
+  assert.equal(n['manual-mode'].getAttribute('aria-pressed'), 'false')
+  n['open-history'].click()
+  assert.equal(n['selection-view'].hidden, false)
+  n['open-history'].click()
+  n['manual-mode'].click()
+  assert.equal(n['history-view'].hidden, true)
+  assert.equal(n['manual-view'].hidden, false)
+  n['manual-source'].value = '保留草稿'
+  n['manual-source'].emit('input')
+
+  n['open-history'].click()
+  assert.equal(n['manual-mode'].getAttribute('aria-pressed'), 'false')
+  n['open-history'].click()
+  assert.equal(n['manual-view'].hidden, false)
+  n['open-history'].click()
+  n['manual-mode'].click()
+  assert.equal(n['manual-view'].hidden, false)
+  assert.equal(n['manual-source'].value, '保留草稿')
+  assert.equal(focused, 2)
+  assert.equal(opened, 2)
+  n['manual-mode'].click()
+  assert.equal(n['selection-view'].hidden, false)
+})
+
+/** 验证手动原译文控件复用、有效译文门槛、精确收藏和清空隔离；无参数、无返回值。@author zhenghq */
+test('手动工具栏：使用草稿朗读和复制，只允许对当前有效译文操作', async () => {
+  const h = await fixture(), n = h.nodes
+  h.result(9, { historyId: 'same-text-other' })
+  await flush()
+  h.push('onManualTranslateOpen')
+  assert.deepEqual(n['manual-source-actions'].children.map((node) => node.id), ['read-original', 'copy-original', 'manual-clear'])
+  assert.deepEqual(n['manual-result-actions'].children.map((node) => node.id), ['speak', 'copy'])
+  assert.deepEqual(n['manual-source-end'].children.map((node) => node.id), ['favorite-selection', 'manual-count', 'manual-submit'])
+  assert.equal(n['popup-provider-bar'].parentElement?.id, 'manual-provider-slot')
+  for (const id of ['read-original', 'copy-original', 'manual-clear', 'favorite-selection', 'copy', 'speak']) {
+    assert.equal(n[id].disabled, true, `${id} 空态禁用`)
+  }
+  n['manual-source'].value = 'hello'
+  n['manual-source'].emit('input')
+  n['copy-original'].click()
+  n['read-original'].click()
+  assert.deepEqual(h.copies, ['hello'])
+  assert.deepEqual(h.speeches, ['hello'])
+  h.api.translateManual = async () => {
+    h.loading(10, { origin: 'manual' })
+    assert.equal(n.speak.disabled, true)
+    assert.equal(n.copy.disabled, true)
+    assert.equal(n['favorite-selection'].disabled, true)
+    h.result(10, { origin: 'manual', translation: '手动译文', historyId: 'exact' })
+  }
+  n['manual-submit'].click()
+  await flush()
+  n.copy.click()
+  n.speak.click()
+  n['favorite-selection'].click()
+  await flush()
+  assert.deepEqual(h.copies, ['hello', '手动译文'])
+  assert.deepEqual(h.speeches, ['hello', '手动译文'])
+  assert.deepEqual(h.favoriteWrites, [['exact', true]])
+  assert.equal(n['favorite-selection'].getAttribute('aria-pressed'), 'true')
+
+  n['open-history'].click()
+  await flush()
+  n['history-starred'].click()
+  h.clickHistory('exact', '.history-favorite')
+  await flush()
+  n['open-history'].click()
+  assert.equal(n['favorite-selection'].getAttribute('aria-pressed'), 'false')
+  n['manual-source'].value = '修改原文'
+  n['manual-source'].emit('input')
+  for (const id of ['favorite-selection', 'copy', 'speak']) assert.equal(n[id].disabled, true, `${id} 过期禁用`)
+  n['read-original'].click()
+  n['manual-clear'].click()
+  assert.equal(n['manual-source'].value, '')
+  assert.equal(n['read-original'].getAttribute('aria-pressed'), 'false')
+  assert.equal(h.deletes(), 0)
+  h.push('onSelectionMode')
+  assert.equal(n['favorite-selection'].getAttribute('aria-pressed'), 'true', '划词自身的收藏状态仍保留')
+  assert.equal(n.result.textContent, '你好')
+})
+
+/** 验证清空后丢弃迟到的成功、流式片段和请求异常，并允许下一次翻译；无参数、无返回值。@author zhenghq */
+test('手动清空隔离未完成的请求，之后仍可翻译并复制无历史记录的结果', async () => {
+  const h = await fixture(), n = h.nodes
+  h.push('onManualTranslateOpen')
+  n['manual-source'].value = 'hello'
+  n['manual-source'].emit('input')
+  const request = deferred<void>()
+  h.api.translateManual = () => {
+    h.loading(10, { origin: 'manual' })
+    return request.promise
+  }
+  n['manual-submit'].click()
+  n['manual-clear'].click()
+  const empty = n['manual-result'].textContent
+  h.delta(10, '迟到片段', 'manual')
+  h.result(10, { origin: 'manual', translation: '迟到译文', historyId: 'exact' })
+  n['manual-source'].value = 'hello'
+  n['manual-source'].emit('input')
+  assert.equal(n['manual-submit'].disabled, true, '旧请求未退出时不能提交相同文本')
+  request.reject(new Error('迟到异常'))
+  await flush()
+  assert.equal(n['manual-result'].textContent, empty)
+  assert.equal(n.status.textContent, '')
+  for (const id of ['copy', 'speak', 'favorite-selection']) assert.equal(n[id].disabled, true)
+  assert.equal(h.deletes(), 0)
+
+  assert.equal(n['manual-source'].value, 'hello', '迟到的失败不能清空新草稿')
+  assert.equal(n['manual-submit'].disabled, false)
+  h.api.translateManual = async () => {
+    h.loading(11, { origin: 'manual' })
+    h.result(11, { origin: 'manual', ok: false, error: '翻译失败', historyId: 'exact' })
+  }
+  n['manual-submit'].click()
+  await flush()
+  for (const id of ['copy', 'speak', 'favorite-selection']) assert.equal(n[id].disabled, true)
+
+  h.api.translateManual = async () => {
+    h.loading(12, { origin: 'manual' })
+    h.result(12, { origin: 'manual', translation: '新译文' })
+  }
+  n['manual-submit'].click()
+  await flush()
+  assert.equal(n['favorite-selection'].disabled, true)
+  n.copy.click()
+  assert.deepEqual(h.copies, ['新译文'])
+})
 
 test('原文复制、原译文朗读与折叠：空态常驻，折叠不影响完整内容操作', async () => {
   const h = await fixture(), n = h.nodes
@@ -404,8 +563,9 @@ test('收藏精确使用 historyId，历史页双向同步；没有历史记录�
   assert.equal(n['favorite-selection'].getAttribute('aria-pressed'), 'true')
   n['open-history'].click()
   await flush()
-  assert.equal(n['history-list'].children.find((item) => item.dataset.historyId === 'exact')?.querySelector('.history-favorite')?.getAttribute('aria-pressed'), 'true')
-  h.toggleFromHistory('exact')
+  n['history-starred'].click()
+  assert.equal(n['history-list'].querySelectorAll('.history-item').find((item) => item.dataset.historyId === 'exact')?.querySelector('.history-favorite')?.getAttribute('aria-pressed'), 'true')
+  h.clickHistory('exact', '.history-favorite')
   await flush()
   n['open-history'].click()
   assert.equal(n['favorite-selection'].getAttribute('aria-pressed'), 'false')
@@ -452,7 +612,7 @@ test('历史页旧写入响应不能回填清空后新会话的历史列表', as
   await flush()
   const write = deferred<TranslationHistoryEntry[]>()
   h.api.setTranslationHistoryFavorite = () => write.promise
-  h.toggleFromHistory('exact')
+  h.clickHistory('exact', '.history-favorite')
   n['open-history'].click()
   n['clear-selection'].click()
   await flush()
@@ -464,9 +624,141 @@ test('历史页旧写入响应不能回填清空后新会话的历史列表', as
   await flush()
   write.resolve([historyEntry('exact', true)])
   await flush()
-  assert.deepEqual(n['history-list'].children.map((entry) => entry.dataset.historyId), ['exact', 'new'])
+  assert.deepEqual(n['history-list'].querySelectorAll('.history-item').map((entry) => entry.dataset.historyId), ['exact', 'new'])
   n['open-history'].click()
   assert.equal(n['favorite-selection'].getAttribute('aria-pressed'), 'false')
+})
+
+/** 验证顶栏随历史视图切换，退出后保留语言和原翻译模式；无参数，返回测试完成的 Promise。@author zhenghq */
+test('历史顶栏显示标题和历史菜单，退出后恢复语言选择', async () => {
+  const h = await fixture(), n = h.nodes
+  /** 检查翻译专用控件的显隐；参数为是否打开历史，无返回值。@author zhenghq */
+  function assertHeader(history: boolean): void {
+    for (const id of ['source-lang', 'target-lang', 'popup-menu-toggle']) {
+      assert.equal(n[id].closestHidden(), history, id)
+    }
+    assert.equal(n['history-title'].closestHidden(), !history)
+    assert.equal(n['history-menu-toggle'].closestHidden(), !history)
+    assert.equal(n['manual-mode'].closestHidden(), false)
+    assert.equal(n['open-history'].closestHidden(), false)
+  }
+  const languages = [n['source-lang'].value, n['target-lang'].value]
+  assertHeader(false)
+  n['open-history'].click()
+  await flush()
+  assertHeader(true)
+  n['open-history'].click()
+  assertHeader(false)
+  assert.equal(n['selection-view'].hidden, false)
+  h.push('onManualTranslateOpen')
+  n['manual-source'].value = '手动翻译草稿'
+  n['manual-source'].emit('input')
+  n['open-history'].click()
+  assertHeader(true)
+  n['open-history'].click()
+  assertHeader(false)
+  assert.equal(n['manual-view'].hidden, false)
+  assert.equal(n['manual-source'].value, '手动翻译草稿')
+  assert.deepEqual([n['source-lang'].value, n['target-lang'].value], languages)
+})
+
+/** 验证打开历史时采用实际窗口高度并保留列表滚动；无参数，返回测试完成的 Promise。@author zhenghq */
+test('历史按实际窗口高度布局并按分类恢复滚动', async () => {
+  const h = await fixture(480), n = h.nodes
+  // 模拟上一轮测量预计窗口会缩小，但实际窗口尚未变化。
+  n.popup.classList.add('compact-height')
+  n['open-history'].click()
+  await flush()
+  assert.equal(n.popup.classList.contains('compact-height'), false)
+  const list = n['history-list']
+  list.scrollTop = 160
+  n['history-starred'].click()
+  assert.equal(list.scrollTop, 0)
+  list.scrollTop = 75
+  n['history-unstarred'].click()
+  assert.equal(list.scrollTop, 160)
+  n['open-history'].click()
+  n['open-history'].click()
+  await flush()
+  assert.equal(list.scrollTop, 160)
+  n['history-starred'].click()
+  assert.equal(list.scrollTop, 75)
+})
+
+/** 验证历史分类互斥，并保留数量、搜索和展开状态；无参数，返回测试完成的 Promise。@author zhenghq */
+test('历史只显示当前分类，收藏即时移动，独立保留搜索及展开状态', async () => {
+  const h = await fixture(), n = h.nodes
+  const list = n['history-list'], search = n['history-search']
+  const unstarred = n['history-unstarred'], starred = n['history-starred']
+  n['open-history'].click()
+  await flush()
+  assert.equal(unstarred.getAttribute('aria-pressed'), 'true')
+  assert.equal(n['history-unstarred-count'].textContent, '1')
+  assert.equal(n['history-starred-count'].textContent, '1')
+  assert.deepEqual(list.querySelectorAll('.history-item').map((entry) => entry.dataset.historyId), ['exact'])
+  search.value = '划词'
+  search.emit('input')
+  assert.equal(list.querySelectorAll('.history-item').length, 1)
+  h.clickHistory('exact', '.history-summary')
+  assert.equal(list.querySelector('.history-details')?.hidden, false)
+  starred.click()
+  assert.equal(search.value, '')
+  assert.deepEqual(list.querySelectorAll('.history-item').map((entry) => entry.dataset.historyId), ['same-text-other'])
+  search.value = '无匹配'
+  search.emit('input')
+  assert.equal(list.querySelectorAll('.history-item').length, 0)
+  assert.equal(n['history-empty'].textContent, '没有匹配的翻译')
+  unstarred.click()
+  assert.equal(search.value, '划词')
+  assert.equal(list.querySelector('.history-details')?.hidden, false)
+  n['open-history'].click()
+  n['open-history'].click()
+  await flush()
+  assert.equal(search.value, '划词')
+  assert.equal(list.querySelector('.history-details')?.hidden, false)
+  h.clickHistory('exact', '.history-favorite')
+  await flush()
+  assert.equal(list.querySelectorAll('.history-item').length, 0)
+  assert.equal(n['history-starred-count'].textContent, '2')
+  starred.click()
+  assert.equal(search.value, '无匹配')
+  search.value = ''
+  search.emit('input')
+  assert.equal(list.querySelectorAll('.history-item').length, 2)
+})
+
+/** 验证详情操作、清空范围和确认取消；无参数，返回测试完成的 Promise。@author zhenghq */
+test('历史详情可复制，删除与清空均需确认且不会误删收藏', async () => {
+  const h = await fixture(), n = h.nodes
+  n['open-history'].click()
+  await flush()
+  assert.equal(n['history-list'].querySelector('.history-details')?.hidden, true)
+  h.clickHistory('exact', '.history-summary')
+  h.clickHistory('exact', '.history-copy')
+  assert.deepEqual(h.copies, ['你好'])
+  h.clickHistory('exact', '.history-delete')
+  assert.equal(n['history-confirm'].hidden, false)
+  assert.equal(h.deletes(), 0)
+  n['history-confirm-cancel'].click()
+  assert.equal(n['history-confirm'].hidden, true)
+  assert.equal(h.deletes(), 0)
+  n['history-menu-toggle'].click()
+  n['history-menu'].emit('click', n['history-clear-unfavorited'])
+  assert.match(n['history-confirm-message'].textContent, /1 条未收藏/u)
+  let focusReturned = false
+  n['history-menu-toggle'].addEventListener('focus', () => { focusReturned = true })
+  n['history-confirm-cancel'].click()
+  assert.equal(focusReturned, true)
+  n['history-menu-toggle'].click()
+  n['history-menu'].emit('click', n['history-clear-unfavorited'])
+  n['history-confirm-remove'].click()
+  await flush()
+  assert.equal(h.deletes(), 1)
+  assert.deepEqual(h.records().map((entry) => entry.id), ['same-text-other'])
+  assert.equal(n['history-list'].querySelectorAll('.history-item').length, 0)
+  n['history-starred'].click()
+  assert.equal(n['history-menu-toggle'].closestHidden(), true)
+  assert.equal(n['history-list'].querySelectorAll('.history-item').length, 1)
 })
 
 /** 验证渐进揭示严格以最终译文收尾；无参数，返回测试完成的 Promise。@author zhenghq */
@@ -484,7 +776,7 @@ test('清空后恢复的流式请求收到最终译文后忽略同序号迟到�
   assert.equal(n.result.textContent, '正确译文')
 })
 
-test('重译复用队列、主进程请求未完成时不重入，且手动/OCR/历史保留底栏与会话', async () => {
+test('重译未完成时不重入，切换手动/OCR/历史时共享操作移入对应区域并保留会话', async () => {
   const h = await fixture(), n = h.nodes
   h.result(10)
   const gate = deferred<void>()
@@ -515,9 +807,9 @@ test('重译复用队列、主进程请求未完成时不重入，且手动/OCR/
       assert.equal(n['result-section-label'].hidden, false)
       assert.equal(n['ocr-copy'].hidden, false)
     }
-    assert.equal(n['popup-provider-bar'].parentElement, n['footer-provider-slot'], mode)
-    assert.equal(n.speak.parentElement, n['footer-actions'], mode)
-    assert.equal(n.copy.parentElement, n['footer-actions'], mode)
+    assert.equal(n['popup-provider-bar'].parentElement?.id, mode === 'manual' ? 'manual-provider-slot' : 'footer-provider-slot', mode)
+    assert.equal(n.speak.parentElement?.id, mode === 'manual' ? 'manual-result-actions' : 'footer-actions', mode)
+    assert.equal(n.copy.parentElement?.id, mode === 'manual' ? 'manual-result-actions' : 'footer-actions', mode)
     assert.equal(n['selection-source-actions'].hidden, true, mode)
   }
   h.push('onManualTranslateOpen')

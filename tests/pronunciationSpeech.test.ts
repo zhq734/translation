@@ -74,12 +74,15 @@ test('Renderer 应在语音自然结束、模式切换和原文变化时清理�
   assert.match(renderer, /lastOriginal !== payload\.original[\s\S]{0,180}(?:closePronunciation|stopPronunciationPlayback)/u)
 })
 
-test('原文朗读应严格使用 detectedLang ?? sourceLang，不读取译文目标语言', () => {
+/** 验证原文朗读在两种模式下均不读取译文目标语言；无参数、无返回值。@author zhenghq */
+test('原文朗读优先使用当前原文的检测语言，不读取译文目标语言', () => {
   const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const sourcePlayback = renderer.match(/function toggleSourcePlayback\(\)[\s\S]*?\n\}/u)?.[0] ?? ''
 
   assert.match(renderer, /selectionOriginalSpeechLanguage\s*=\s*payload\.detectedLang\s*\?\?\s*payload\.sourceLang/u)
-  assert.match(renderer, /function toggleSourcePlayback\(\)[\s\S]{0,500}const language = selectionOriginalSpeechLanguage/u)
-  assert.doesNotMatch(renderer, /function toggleSourcePlayback\(\)[\s\S]{0,500}(?:selectionSpeechLanguage|targetLangEl\.value)/u)
+  assert.match(renderer, /manualSourceLangCode\s*=\s*payload\.detectedLang\s*\?\?\s*payload\.sourceLang/u)
+  assert.match(sourcePlayback, /mode === 'manual'\s*\? \(getCurrentTranslation\(\) && manualSourceLangCode\) \|\| sourceLangEl\.value\s*:\s*selectionOriginalSpeechLanguage/u)
+  assert.doesNotMatch(sourcePlayback, /(?:selectionSpeechLanguage|manualSpeechLanguage|targetLangEl\.value)/u)
 })
 
 test('原文整段朗读应与译文共用 Edge 优先、系统语音兜底的播放策略', () => {

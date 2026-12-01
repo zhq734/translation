@@ -27,13 +27,13 @@ import type {
   TranslationHistoryEntry
 } from '../../shared/types'
 import { MANUAL_TRANSLATION_MAX_CHARS } from '../../shared/types'
-import { filterTranslationHistory } from '../../shared/translationHistory'
 import {
   POPUP_AUTO_SIZE_LIMITS,
   isCompactPopupHeight,
   resolveNaturalHeightWithWorkspaceOverflow
 } from '../../shared/popupAutoSize'
 import { bindPopupMenu } from './popupMenu'
+import { createPopupHistoryRows, searchPopupHistory } from './popupHistoryList'
 import { bindPopupTooltips } from './popupTooltip'
 import { createThrottledScheduler } from '../../shared/throttledScheduler'
 import {
@@ -103,16 +103,36 @@ function t(key: string, params?: Record<string, string | number>): string {
   return localeRuntime.translator.t(key, params)
 }
 
+const languagePickerEl = document.getElementById('language-picker') as HTMLElement
+const popupMenuAnchor = document.getElementById('popup-menu-anchor') as HTMLElement
 const sourceLangEl = document.getElementById('source-lang') as HTMLSelectElement
 const targetLangEl = document.getElementById('target-lang') as HTMLSelectElement
 const selectionViewEl = document.getElementById('selection-view') as HTMLElement
 const manualViewEl = document.getElementById('manual-view') as HTMLElement
 const historyViewEl = document.getElementById('history-view') as HTMLElement
+const historyTitleEl = document.getElementById('history-title') as HTMLElement
 const historyListEl = document.getElementById('history-list') as HTMLElement
 const historySearchEl = document.getElementById('history-search') as HTMLInputElement
 const historyEmptyEl = document.getElementById('history-empty') as HTMLElement
+const historyStatusEl = document.getElementById('history-status') as HTMLElement
+const historyMenuAnchor = document.getElementById('history-menu-anchor') as HTMLElement
+const historyMenuToggle = document.getElementById('history-menu-toggle') as HTMLButtonElement
+const historyMenuEl = document.getElementById('history-menu') as HTMLElement
+const historyConfirmEl = document.getElementById('history-confirm') as HTMLElement
+const historyConfirmMessage = document.getElementById('history-confirm-message') as HTMLElement
+const historyConfirmCancel = document.getElementById('history-confirm-cancel') as HTMLButtonElement
+const historyConfirmRemove = document.getElementById('history-confirm-remove') as HTMLButtonElement
+const historyCategories = {
+  unstarred: document.getElementById('history-unstarred') as HTMLButtonElement,
+  starred: document.getElementById('history-starred') as HTMLButtonElement
+}
+const historyCounts = {
+  unstarred: document.getElementById('history-unstarred-count') as HTMLElement,
+  starred: document.getElementById('history-starred-count') as HTMLElement
+}
 const historyClearUnfavoritedBtn = document.getElementById('history-clear-unfavorited') as HTMLButtonElement
 const historyBtn = document.getElementById('open-history') as HTMLButtonElement
+const historyMenu = bindPopupMenu(historyMenuToggle, historyMenuEl)
 const sourceSectionHeadEl = document.getElementById('source-section-head') as HTMLElement
 const resultEl = document.getElementById('result') as HTMLElement
 const originalEl = document.getElementById('original') as HTMLElement
@@ -120,6 +140,7 @@ const readOriginalBtn = document.getElementById('read-original') as HTMLButtonEl
 const sourcePlayIcons = readOriginalBtn.querySelectorAll('.source-speech-play-icon')
 const sourceStopIcon = readOriginalBtn.querySelector('.source-speech-stop-icon') as SVGElement
 const selectionSourceActionsEl = document.getElementById('selection-source-actions') as HTMLElement
+const selectionSourceGroupEl = document.getElementById('selection-source-group') as HTMLElement
 const copyOriginalBtn = document.getElementById('copy-original') as HTMLButtonElement
 const clearSelectionBtn = document.getElementById('clear-selection') as HTMLButtonElement
 const favoriteSelectionBtn = document.getElementById('favorite-selection') as HTMLButtonElement
@@ -141,13 +162,16 @@ const pronunciationCloseBtn = document.getElementById('pronunciation-close') as 
 const statusEl = document.getElementById('status') as HTMLElement
 const translationProviderEl = document.getElementById('translation-provider') as HTMLSelectElement
 const copyBtn = document.getElementById('copy') as HTMLButtonElement
-const manualCopyBtn = document.getElementById('manual-copy') as HTMLButtonElement
 const manualModeBtn = document.getElementById('manual-mode') as HTMLButtonElement
 const speakBtn = document.getElementById('speak') as HTMLButtonElement
 const speakPlayIcons = speakBtn.querySelectorAll('.speak-play-icon')
 const speakStopIcon = speakBtn.querySelector('.speak-stop-icon') as SVGElement
 const speakLabelEl = document.getElementById('speak-label') as HTMLElement
 const manualSourceEl = document.getElementById('manual-source') as HTMLTextAreaElement
+const manualSourceActionsEl = document.getElementById('manual-source-actions') as HTMLElement
+const manualSourceEndEl = document.getElementById('manual-source-end') as HTMLElement
+const manualProviderSlotEl = document.getElementById('manual-provider-slot') as HTMLElement
+const manualResultActionsEl = document.getElementById('manual-result-actions') as HTMLElement
 const manualClearBtn = document.getElementById('manual-clear') as HTMLButtonElement
 const manualCountEl = document.getElementById('manual-count') as HTMLElement
 const manualSubmitBtn = document.getElementById('manual-submit') as HTMLButtonElement
@@ -186,7 +210,7 @@ let selectionLoading = false
 let translationCollapsed = false
 let selectionToolbarRetranslation: object | null = null
 /** 收藏关联属于单次成功结果；即使后续翻译返回同一个 ID，也不会复用旧关联对象。 */
-interface SelectionHistoryLink {
+interface TranslationHistoryLink {
   id: string
   entry: TranslationHistoryEntry | null
   busy: 'loading' | 'writing' | null
@@ -208,6 +232,16 @@ let historyOpen = false
 let translationHistory: TranslationHistoryEntry[] = []
 /** 历史列表请求序号，用于丢弃迟到的旧响应。 */
 let historyLoadSequence = 0
+type HistoryCategory = keyof typeof historyCategories
+type HistoryRemoval = { action: 'clear' } | { action: 'delete'; id: string }
+type HistoryWrite = HistoryRemoval | { action: 'favorite'; id: string }
+const historyCategoryState: Record<HistoryCategory, { query: string; expandedId: string | null; scrollTop: number }> = {
+  unstarred: { query: '', expandedId: null, scrollTop: 0 },
+  starred: { query: '', expandedId: null, scrollTop: 0 }
+}
+let historyCategory: HistoryCategory = 'unstarred'
+let historyConfirmation: { request: HistoryRemoval; trigger: HTMLButtonElement } | null = null
+let historyWriting = false
 let manualState: ManualTranslationState = createManualTranslationState()
 let selectionSpeechLanguage = ''
 let manualSpeechLanguage = ''
@@ -554,20 +588,22 @@ function renderTranslationProviderResult(
  * @author zhenghq
  */
 function flashStatus(message: string, durationMs = 1400): void {
-  statusEl.textContent = message
+  const target = historyOpen ? historyStatusEl : statusEl
+  target.textContent = message
   if (statusTimer) clearTimeout(statusTimer)
   statusTimer = setTimeout(() => {
-    statusEl.textContent = mode === 'manual' ? manualStatus : selectionStatus
+    target.textContent = target === historyStatusEl ? '' : mode === 'manual' ? manualStatus : selectionStatus
     statusTimer = null
   }, durationMs)
 }
 
 /**
- * 获取当前模式下可以朗读的有效译文。
- * @returns 有效译文；当前没有可朗读内容时返回空字符串。
+ * 获取当前模式下可复制或朗读的有效译文。
+ * @returns 有效译文；当前没有可操作内容时返回空字符串。
  * @author zhenghq
  */
 function getCurrentTranslation(): string {
+  if (historyOpen) return ''
   if (mode === 'manual') {
     if (
       !manualState.translation
@@ -578,6 +614,12 @@ function getCurrentTranslation(): string {
     return manualState.translation
   }
   return lastTranslation
+}
+
+/** 返回当前视图的完整可操作原文；无参数，历史和 OCR 视图返回空字符串。@author zhenghq */
+function getCurrentOriginal(): string {
+  if (historyOpen) return ''
+  return mode === 'manual' ? manualState.draft : canUseSourcePronunciation() ? lastOriginal : ''
 }
 
 /**
@@ -604,7 +646,7 @@ function syncSpeechButton(): void {
   const disabled = !translation && !speaking
   speakBtn.disabled = disabled
   speakBtn.setAttribute('aria-pressed', String(pronunciationPlayback.activeTarget() === 'translation'))
-  // 保留底栏文字，详细状态由复用的弹窗 Tooltip 读取 aria-label 展示。
+  // OCR 底栏保留文字；图标工具栏的提示从 aria-label 读取。
   speakLabelEl.textContent = speaking ? t('popup.speechStop') : t('popup.speechRead')
   const label = speaking
     ? t('popup.speechStop')
@@ -627,7 +669,7 @@ function syncSpeechButton(): void {
  * @author zhenghq
  */
 function syncSourceSpeechButton(): void {
-  const available = canUseSourcePronunciation() && Boolean(lastOriginal.trim())
+  const available = Boolean(getCurrentOriginal().trim())
   const active = pronunciationPlayback.activeTarget() === 'source'
   readOriginalBtn.disabled = !available
   readOriginalBtn.setAttribute('aria-pressed', String(active))
@@ -643,15 +685,26 @@ function isSelectionToolbarVisible(): boolean {
 }
 
 /** 将既有控件移动到当前模式的约定插槽，并刷新折叠布局；无参数、无返回值。@author zhenghq */
-function placeSelectionToolbar(): void {
+function placeTranslationToolbars(): void {
   const selection = isSelectionToolbarVisible()
-  const providerSlot = selection ? selectionProviderSlotEl : footerProviderSlotEl
+  const manual = mode === 'manual' && !historyOpen
+  const providerSlot = manual ? manualProviderSlotEl : selection ? selectionProviderSlotEl : footerProviderSlotEl
   if (providerBarEl.parentElement !== providerSlot) providerSlot.append(providerBarEl)
-  const actions = selection ? selectionResultActionsEl : footerActionsEl
+  const actions = manual ? manualResultActionsEl : selection ? selectionResultActionsEl : footerActionsEl
   if (speakBtn.parentElement !== actions) {
-    const anchor = selection ? retranslateSelectionBtn : manualCopyBtn
+    const anchor = selection ? retranslateSelectionBtn : null
     actions.insertBefore(speakBtn, anchor)
     actions.insertBefore(copyBtn, anchor)
+  }
+  const sourceGroup = manual ? manualSourceActionsEl : selectionSourceGroupEl
+  if (readOriginalBtn.parentElement !== sourceGroup) {
+    const anchor = manual ? manualClearBtn : clearSelectionBtn
+    sourceGroup.insertBefore(readOriginalBtn, anchor)
+    sourceGroup.insertBefore(copyOriginalBtn, anchor)
+  }
+  const favoriteSlot = manual ? manualSourceEndEl : selectionSourceActionsEl
+  if (favoriteSelectionBtn.parentElement !== favoriteSlot) {
+    favoriteSlot.insertBefore(favoriteSelectionBtn, manual ? manualCountEl : null)
   }
   selectionSourceActionsEl.hidden = !selection
   selectionProviderSlotEl.hidden = !selection
@@ -660,17 +713,21 @@ function placeSelectionToolbar(): void {
   resultEl.hidden = selection && translationCollapsed
 }
 
-/** 同步全部划词操作的可用性和动态名称；无参数、无返回值。@author zhenghq */
+/** 同步划词和手动工具栏的可用性和动态名称；无参数、无返回值。@author zhenghq */
 function syncSelectionToolbar(): void {
   const selection = isSelectionToolbarVisible()
-  const visible = mode === 'selection'
+  const manual = mode === 'manual' && !historyOpen
+  const visible = mode === 'selection' && !historyOpen
   const hasOriginal = Boolean(lastOriginal.trim())
-  const starred = Boolean(selectionHistoryLink?.entry?.favorite)
+  const link = manual ? manualHistoryLink : selectionHistoryLink
+  const canFavorite = (selection || (manual && Boolean(getCurrentTranslation()))) && Boolean(link?.entry)
+  const starred = canFavorite && Boolean(link?.entry?.favorite)
   syncSourceSpeechButton()
-  copyOriginalBtn.disabled = !selection || !hasOriginal
+  copyOriginalBtn.disabled = !getCurrentOriginal().trim()
   clearSelectionBtn.disabled = !selection || Boolean(selectionClearPending)
     || (!hasOriginal && !resultEl.textContent)
-  favoriteSelectionBtn.disabled = !selection || !selectionHistoryLink?.entry || Boolean(selectionHistoryLink.busy)
+  favoriteSelectionBtn.disabled = !canFavorite || Boolean(link?.busy) || historyWriting
+    || selectionHistoryLink?.busy === 'writing' || manualHistoryLink?.busy === 'writing'
   favoriteSelectionBtn.setAttribute('aria-pressed', String(starred))
   favoriteSelectionBtn.setAttribute('aria-label', t(starred ? 'popup.unfavoriteSelection' : 'popup.favoriteSelection'))
   retranslateSelectionBtn.disabled = !selection || !hasOriginal || selectionLoading
@@ -678,10 +735,11 @@ function syncSelectionToolbar(): void {
   toggleTranslationBtn.disabled = !selection || !resultEl.textContent
   toggleTranslationBtn.setAttribute('aria-expanded', String(!translationCollapsed))
   toggleTranslationBtn.setAttribute('aria-label', t(translationCollapsed ? 'popup.expandTranslation' : 'popup.collapseTranslation'))
-  // 手动区使用独立的复制按钮；划词工具栏则在空态保持原有位置。
-  if (selection) copyBtn.hidden = false
+  // 划词和手动在空态保留操作位置，OCR 延续原来的底栏显隐。
+  if (manual || selection) copyBtn.hidden = false
   else copyBtn.hidden = !visible || !lastTranslation
-  copyBtn.disabled = !lastTranslation
+  copyBtn.disabled = !getCurrentTranslation()
+  copyBtn.setAttribute('aria-label', t(manual ? 'popup.copyTranslation' : 'popup.copy'))
 }
 
 /** 折叠或展开译文正文并重新测量弹窗；无参数、无返回值。@author zhenghq */
@@ -689,7 +747,7 @@ function toggleSelectionTranslation(): void {
   if (toggleTranslationBtn.disabled) return
   translationCollapsed = !translationCollapsed
   if (translationCollapsed && pronunciationCard.context === 'translation') closePronunciation()
-  placeSelectionToolbar()
+  placeTranslationToolbars()
   syncSelectionToolbar()
   requestAutoResize()
 }
@@ -745,7 +803,7 @@ function setPronunciationInteraction(active: boolean): void {
 }
 
 /**
- * 判断当前模式是否允许展示原文音标和原文朗读。
+ * 判断当前模式是否支持划词正文的音标交互和专用工具栏；无参数。
  * @returns 划词模式且不是 OCR 原文时返回 true。
  * @author zhenghq
  */
@@ -1303,13 +1361,15 @@ async function startTextPlayback(
  * @author zhenghq
  */
 function toggleSourcePlayback(): void {
-  const text = lastOriginal.trim()
-  if (!text || !canUseSourcePronunciation()) return
+  const text = getCurrentOriginal().trim()
+  if (!text) return
   const toggle = pronunciationPlayback.toggle('source')
   if (toggle.action === 'stop') return
   const lease = toggle.lease
   if (!lease) return
-  const language = selectionOriginalSpeechLanguage
+  const language = mode === 'manual'
+    ? (getCurrentTranslation() && manualSourceLangCode) || sourceLangEl.value
+    : selectionOriginalSpeechLanguage
   syncSourceSpeechButton()
   void startTextPlayback(text, language, 'source', lease)
 }
@@ -1654,7 +1714,7 @@ function renderSelection(payload: TranslatePayload): void {
     }
     lastOriginal = payload.original ?? ''
   }
-  placeSelectionToolbar()
+  placeTranslationToolbars()
   if (payload.origin === 'ocr') {
     const ocrText = payload.ocrText ?? payload.ocrRawText
     if (ocrText) lastOcrText = ocrText
@@ -1874,13 +1934,7 @@ function renderRevealText(target: 'selection' | 'manual'): void {
     element.textContent = text
   }
   element.classList.toggle('streaming-cursor', state.visibleLength < state.fullText.length)
-  if (target === 'selection') {
-    syncSpeechButton()
-  } else {
-    manualCopyBtn.hidden = !state.fullText || manualState.loading || Boolean(manualState.error) || manualState.stale
-    manualCopyBtn.disabled = manualCopyBtn.hidden
-    syncSpeechButton()
-  }
+  syncSpeechButton()
   requestAutoResize()
 }
 
@@ -1890,16 +1944,11 @@ function renderRevealText(target: 'selection' | 'manual'): void {
  * @author zhenghq
  */
 function renderManualState(): void {
-  const manualTranslationValid = Boolean(
-    manualState.translation
-    && !manualState.loading
-    && !manualState.error
-    && !manualState.stale
-  )
   if (manualSourceEl.value !== manualState.draft) manualSourceEl.value = manualState.draft
   manualCountEl.textContent = `${manualState.draft.length} / ${MANUAL_TRANSLATION_MAX_CHARS}`
   manualClearBtn.disabled = !manualState.draft && !manualState.translation && !manualState.error
-  manualSubmitBtn.disabled = !canSubmitManualTranslation(manualState, localeRuntime.translator)
+  manualSubmitBtn.disabled = Boolean(activeManualSubmission)
+    || !canSubmitManualTranslation(manualState, localeRuntime.translator)
   manualSubmitBtn.textContent = manualState.loading ? t('popup.translating') : t('popup.translate')
   manualResultEl.className = 'manual-result'
   if (manualState.loading) {
@@ -1931,32 +1980,30 @@ function renderManualState(): void {
     manualResultEl.textContent = t('popup.translationPlaceholder')
   }
   manualStaleEl.hidden = !manualState.stale
-  manualCopyBtn.hidden = mode !== 'manual'
-    || !manualState.translation
-    || manualState.loading
-    || Boolean(manualState.error)
-    || manualState.stale
-  manualCopyBtn.disabled = manualCopyBtn.hidden
   syncSpeechButton()
   requestAutoResize()
 }
 
 /**
- * 根据当前模式切换两套视图，并保持两种模式的会话状态。
+ * 根据当前模式切换顶栏及内容视图，保留原翻译会话状态；无参数。
  * @returns 无返回值。
  * @author zhenghq
  */
 function renderMode(): void {
   popupMenu.close()
-  placeSelectionToolbar()
+  placeTranslationToolbars()
   const manual = mode === 'manual'
   manualViewEl.hidden = historyOpen || !manual
   selectionViewEl.hidden = historyOpen || manual
   historyViewEl.hidden = !historyOpen
+  languagePickerEl.hidden = historyOpen
+  popupMenuAnchor.hidden = historyOpen
+  historyTitleEl.hidden = !historyOpen
+  historyMenuAnchor.hidden = !historyOpen || historyCategory === 'starred'
+  popupRootEl.classList.toggle('history-open', historyOpen)
   historyBtn.setAttribute('aria-pressed', String(historyOpen))
-  manualModeBtn.setAttribute('aria-pressed', String(manual))
-  manualModeBtn.setAttribute('aria-label', manual ? t('popup.switchToSelection') : t('popup.manualMode'))
-  manualCopyBtn.hidden = !manual || !manualState.translation || manualState.loading || Boolean(manualState.error) || manualState.stale
+  manualModeBtn.setAttribute('aria-pressed', String(manual && !historyOpen))
+  manualModeBtn.setAttribute('aria-label', t(historyOpen ? 'popup.manualTranslation' : manual ? 'popup.switchToSelection' : 'popup.manualMode'))
   translationProviderEl.disabled = false
   statusEl.textContent = manual ? manualStatus : selectionStatus
   renderTranslationProviderResult(
@@ -1968,89 +2015,105 @@ function renderMode(): void {
   requestAutoResize()
 }
 
-/**
- * 将一条历史记录渲染为安全的文本节点与操作按钮。
- * @param entry 待展示的历史记录。
- * @returns 历史条目元素。
- * @author zhenghq
- */
-function createHistoryItem(entry: TranslationHistoryEntry): HTMLElement {
-  const item = document.createElement('article')
-  item.className = 'history-item'
-  item.setAttribute('role', 'listitem')
-  item.dataset.historyId = entry.id
-
-  const heading = document.createElement('div')
-  heading.className = 'history-item-heading'
-  const origin = document.createElement('span')
-  origin.className = 'history-origin'
-  origin.textContent = t(
-    entry.origin === 'ocr'
-      ? 'popup.historyOriginOcr'
-      : entry.origin === 'manual'
-        ? 'popup.historyOriginManual'
-        : 'popup.historyOriginSelection'
-  )
-  const direction = document.createElement('span')
-  direction.className = 'history-direction'
-  direction.textContent = `${entry.sourceLang} → ${entry.targetLang}`
-  const time = document.createElement('time')
-  time.className = 'history-time'
-  time.dateTime = new Date(entry.createdAt).toISOString()
-  time.textContent = new Intl.DateTimeFormat(localeRuntime.locale, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  }).format(entry.createdAt)
-  heading.append(origin, direction, time)
-
-  const source = document.createElement('p')
-  source.className = 'history-source'
-  source.textContent = entry.sourceText
-  const translated = document.createElement('p')
-  translated.className = 'history-translation'
-  translated.textContent = entry.translatedText
-
-  const actions = document.createElement('div')
-  actions.className = 'history-actions'
-  const favorite = document.createElement('button')
-  favorite.type = 'button'
-  favorite.className = 'history-action history-favorite'
-  favorite.dataset.action = 'favorite'
-  favorite.dataset.historyId = entry.id
-  favorite.setAttribute('aria-pressed', String(entry.favorite))
-  favorite.textContent = entry.favorite
-    ? t('popup.historyUnfavorite')
-    : t('popup.historyFavorite')
-  const retranslate = document.createElement('button')
-  retranslate.type = 'button'
-  retranslate.className = 'history-action'
-  retranslate.dataset.action = 'retranslate'
-  retranslate.dataset.historyId = entry.id
-  retranslate.textContent = t('popup.historyRetranslate')
-  const remove = document.createElement('button')
-  remove.type = 'button'
-  remove.className = 'history-action history-delete'
-  remove.dataset.action = 'delete'
-  remove.dataset.historyId = entry.id
-  remove.textContent = t('popup.historyDelete')
-  actions.append(favorite, retranslate, remove)
-  item.append(heading, source, translated, actions)
-  return item
+/** 获取当前历史滚动容器；无参数，返回常规列表或矮窗工作区。@author zhenghq */
+function historyScroller(): HTMLElement {
+  return popupRootEl.classList.contains('compact-height') ? historyViewEl : historyListEl
 }
 
-/**
- * 按当前搜索词重绘历史列表与空状态。
- * @returns 无返回值。
- * @author zhenghq
- */
-function renderHistoryList(): void {
-  const visible = filterTranslationHistory(translationHistory, historySearchEl.value)
-  historyListEl.replaceChildren(...visible.map(createHistoryItem))
+/** 保存当前分类的滚动位置；无参数、无返回值。@author zhenghq */
+function saveHistoryScroll(): void {
+  historyCategoryState[historyCategory].scrollTop = historyScroller().scrollTop
+}
+
+/** 还原列表中原有的键盘焦点；参数为动作、记录 ID 和原位置，无返回值。@author zhenghq */
+function restoreHistoryRowFocus(action: string | undefined, id: string | undefined, index: number): void {
+  const buttons = Array.from(historyListEl.querySelectorAll<HTMLButtonElement>('button'))
+  const summaries = buttons.filter((button) => button.dataset.action === 'expand')
+  const fallback = summaries[Math.min(index, summaries.length - 1)] ?? historyCategories[historyCategory]
+  const matched = buttons.find((button) => button.dataset.historyId === id && button.dataset.action === action)
+  const target = matched ?? fallback
+  target.focus({ preventScroll: true })
+}
+
+/** 按分类和搜索条件重绘历史；参数控制是否保留当前滚动，无返回值。@author zhenghq */
+function renderHistoryList(preserveScroll = true): void {
+  if (preserveScroll) saveHistoryScroll()
+  const state = historyCategoryState[historyCategory]
+  const starredCount = translationHistory.filter((entry) => entry.favorite).length
+  const unstarredCount = translationHistory.length - starredCount
+  const starred = historyCategory === 'starred'
+  historyCounts.unstarred.textContent = String(unstarredCount)
+  historyCounts.starred.textContent = String(starredCount)
+  historyCategories.unstarred.setAttribute('aria-pressed', String(!starred))
+  historyCategories.starred.setAttribute('aria-pressed', String(starred))
+  historyMenuAnchor.hidden = starred
+  historyClearUnfavoritedBtn.disabled = unstarredCount === 0
+  historySearchEl.placeholder = t(starred ? 'popup.historySearchStarred' : 'popup.historySearchUnstarred')
+  historySearchEl.setAttribute('aria-label', historySearchEl.placeholder)
+  if (historySearchEl.value !== state.query) historySearchEl.value = state.query
+
+  const active = document.activeElement as HTMLButtonElement | null
+  const focusInList = active && historyListEl.contains(active)
+  const index = focusInList ? Array.from(historyListEl.querySelectorAll<HTMLElement>('.history-item'))
+    .findIndex((row) => row.dataset.historyId === active.dataset.historyId) : -1
+  const categoryEntries = translationHistory.filter((entry) => entry.favorite === starred)
+  if (state.expandedId && !categoryEntries.some((entry) => entry.id === state.expandedId)) state.expandedId = null
+  const visible = searchPopupHistory(categoryEntries, state.query, localeRuntime.translator)
+  historyListEl.replaceChildren(createPopupHistoryRows(visible, state.expandedId, localeRuntime.translator))
+  historyListEl.hidden = visible.length === 0
   historyEmptyEl.hidden = visible.length > 0
-  historyClearUnfavoritedBtn.disabled = !translationHistory.some((entry) => !entry.favorite)
-  requestAutoResize()
+  historyEmptyEl.textContent = t(state.query.trim() ? 'popup.historyNoMatches'
+    : starred ? 'popup.historyEmptyStarred' : 'popup.historyEmptyUnstarred')
+  renderHistoryConfirmation()
+  historyScroller().scrollTop = state.scrollTop
+  if (index >= 0) restoreHistoryRowFocus(active?.dataset.action, active?.dataset.historyId, index)
+}
+
+/** 显示当前删除确认文案；无参数、无返回值。@author zhenghq */
+function renderHistoryConfirmation(): void {
+  const request = historyConfirmation?.request
+  historyConfirmEl.hidden = !request
+  if (!request) return
+  historyConfirmMessage.textContent = request.action === 'clear'
+    ? t('popup.historyConfirmClear', { count: translationHistory.filter((entry) => !entry.favorite).length })
+    : t('popup.historyConfirmDelete')
+}
+
+/** 打开删除确认并聚焦取消按钮；参数为删除请求和触发按钮，无返回值。@author zhenghq */
+function askHistoryRemoval(request: HistoryRemoval, trigger: HTMLButtonElement): void {
+  if (historyWriting) return
+  historyConfirmation = { request, trigger }
+  renderHistoryConfirmation()
+  historyConfirmCancel.focus()
+}
+
+/** 清除删除确认；参数控制是否归还焦点，无返回值。@author zhenghq */
+function cancelHistoryRemoval(restoreFocus = false): void {
+  const trigger = historyConfirmation?.trigger
+  historyConfirmation = null
+  renderHistoryConfirmation()
+  if (!restoreFocus || !trigger) return
+  if (trigger === historyMenuToggle || historyViewEl.contains(trigger)) trigger.focus()
+  else restoreHistoryRowFocus(trigger.dataset.action, trigger.dataset.historyId, 0)
+}
+
+/** 切换历史分类；参数为目标分类，无返回值。@author zhenghq */
+function selectHistoryCategory(category: HistoryCategory): void {
+  if (historyCategory === category) return
+  saveHistoryScroll()
+  historyMenu.close()
+  cancelHistoryRemoval()
+  historyCategory = category
+  renderHistoryList(false)
+}
+
+/** 更新当前分类的搜索词并从顶部显示结果；无参数、无返回值。@author zhenghq */
+function updateHistorySearch(): void {
+  const state = historyCategoryState[historyCategory]
+  state.query = historySearchEl.value
+  state.scrollTop = 0
+  cancelHistoryRemoval()
+  renderHistoryList(false)
 }
 
 /**
@@ -2060,53 +2123,54 @@ function renderHistoryList(): void {
  */
 async function loadTranslationHistory(): Promise<void> {
   const sequence = ++historyLoadSequence
-  const link = selectionHistoryLink
+  const links = [selectionHistoryLink, manualHistoryLink]
   try {
     const entries = await window.api.listTranslationHistory()
     if (sequence !== historyLoadSequence) return
-    applyHistorySnapshot(entries, link)
+    applyHistorySnapshot(entries)
   } catch {
     if (sequence !== historyLoadSequence) return
-    if (historyOpen) renderHistoryList()
+    if (historyOpen) flashStatus(t('popup.historyActionFailed'))
   } finally {
-    if (sequence === historyLoadSequence && link === selectionHistoryLink && link?.busy === 'loading') {
-      link.busy = null
+    if (sequence === historyLoadSequence) {
+      for (const link of links) if (link?.busy === 'loading') link.busy = null
       syncSelectionToolbar()
     }
   }
 }
 
-/** 应用历史快照；参数为历史列表与请求发起时的划词关联，无返回值。@author zhenghq */
-function applyHistorySnapshot(entries: TranslationHistoryEntry[], link: SelectionHistoryLink | null): void {
-  // 旧会话返回的快照也不能替换历史列表，否则重新打开历史会出现不同的收藏状态。
-  if (link !== selectionHistoryLink) return
+/** 应用通过会话检查的历史快照；参数为最新记录列表，无返回值。@author zhenghq */
+function applyHistorySnapshot(entries: TranslationHistoryEntry[]): void {
   translationHistory = entries
-  if (link) {
+  for (const link of [selectionHistoryLink, manualHistoryLink]) {
+    if (!link) continue
     link.entry = entries.find((entry) => entry.id === link.id) ?? null
     if (link.busy === 'loading') link.busy = null
-    syncSelectionToolbar()
   }
+  syncSelectionToolbar()
   if (historyOpen) renderHistoryList()
 }
 
 /** 收藏当前成功译文的精确历史记录；无参数，返回写入完成的 Promise。@author zhenghq */
-async function toggleSelectionFavorite(): Promise<void> {
-  const link = selectionHistoryLink
-  if (favoriteSelectionBtn.disabled || !link?.entry) return
+async function toggleTranslationFavorite(): Promise<void> {
+  const selectionLink = selectionHistoryLink
+  const manualLink = manualHistoryLink
+  const link = mode === 'manual' ? manualLink : selectionLink
+  if (historyOpen || favoriteSelectionBtn.disabled || !link?.entry) return
   link.busy = 'writing'
   syncSelectionToolbar()
   try {
     const entries = await window.api.setTranslationHistoryFavorite(link.id, !link.entry.favorite)
-    if (link !== selectionHistoryLink) return
+    if (selectionLink !== selectionHistoryLink || manualLink !== manualHistoryLink) return
     historyLoadSequence += 1
-    applyHistorySnapshot(entries, link)
+    applyHistorySnapshot(entries)
   } catch {
-    if (link === selectionHistoryLink) flashStatus(t('popup.favoriteFailed'))
-  } finally {
-    if (link === selectionHistoryLink) {
-      link.busy = null
-      syncSelectionToolbar()
+    if (!historyOpen && link === (mode === 'manual' ? manualHistoryLink : selectionHistoryLink)) {
+      flashStatus(t('popup.favoriteFailed'))
     }
+  } finally {
+    link.busy = null
+    syncSelectionToolbar()
   }
 }
 
@@ -2123,9 +2187,21 @@ function openHistory(): void {
   stopProgressiveReveal()
   historyOpen = true
   setPronunciationInteraction(true)
+  // zhenghq：历史不请求新尺寸，按实际高度选择滚动容器，而不是沿用上一轮测量的目标高度。
+  syncCompactHeightClass(window.innerHeight)
   renderMode()
-  historySearchEl.focus()
+  renderHistoryList(false)
+  historySearchEl.focus({ preventScroll: true })
   void loadTranslationHistory()
+}
+
+/** 离开历史前保存分类位置并清理临时交互；无参数、无返回值。@author zhenghq */
+function exitHistoryView(): void {
+  if (historyOpen) saveHistoryScroll()
+  historyMenu.close()
+  cancelHistoryRemoval()
+  historyStatusEl.textContent = ''
+  historyOpen = false
 }
 
 /**
@@ -2135,59 +2211,69 @@ function openHistory(): void {
  */
 function closeHistory(): void {
   if (!historyOpen) return
-  historyOpen = false
+  exitHistoryView()
   setPronunciationInteraction(false)
-  historySearchEl.value = ''
   renderMode()
+  historyBtn.focus({ preventScroll: true })
 }
 
-/**
- * 执行历史条目上的收藏、重译或删除操作。
- * @param action 操作名称。
- * @param id 历史记录标识。
- * @returns 操作完成后的 Promise。
- * @author zhenghq
- */
-async function handleHistoryAction(action: string, id: string): Promise<void> {
-  const entry = translationHistory.find((item) => item.id === id)
-  if (!entry) return
-  const link = selectionHistoryLink
-  const writesCurrentFavorite = action === 'favorite' && link?.id === id
-  if (writesCurrentFavorite && link.busy === 'writing') return
-  if (writesCurrentFavorite) {
-    link.busy = 'writing'
+/** 执行一次历史写入；参数为收藏或已确认的删除请求，返回操作完成的 Promise。@author zhenghq */
+async function writeHistory(request: HistoryWrite): Promise<void> {
+  const selectionLink = selectionHistoryLink
+  const manualLink = manualHistoryLink
+  if (historyWriting || selectionLink?.busy === 'writing' || manualLink?.busy === 'writing') return
+  const entry = request.action === 'clear' ? null : translationHistory.find((item) => item.id === request.id)
+  if (request.action !== 'clear' && !entry) return
+  historyWriting = true
+  syncSelectionToolbar()
+  try {
+    const entries = await (request.action === 'clear' ? window.api.clearUnfavoritedTranslationHistory()
+      : request.action === 'delete' ? window.api.deleteTranslationHistory(request.id)
+      : window.api.setTranslationHistoryFavorite(request.id, !entry?.favorite))
+    if (selectionLink !== selectionHistoryLink || manualLink !== manualHistoryLink) return
+    historyLoadSequence += 1
+    applyHistorySnapshot(entries)
+    if (historyOpen && request.action === 'favorite') flashStatus(t(entry?.favorite
+      ? 'popup.historyMovedToUnstarred' : 'popup.historyMovedToStarred'))
+  } catch {
+    if (historyOpen) flashStatus(t('popup.historyActionFailed'))
+  } finally {
+    historyWriting = false
     syncSelectionToolbar()
   }
+}
+
+/** 执行历史摘要或详情按钮；参数为被触发的按钮，返回操作完成的 Promise。@author zhenghq */
+async function handleHistoryAction(button: HTMLButtonElement): Promise<void> {
+  const { action, historyId: id } = button.dataset
+  const entry = translationHistory.find((item) => item.id === id)
+  if (!entry) return
+  if (action === 'delete') {
+    askHistoryRemoval({ action, id: entry.id }, button)
+    return
+  }
+  cancelHistoryRemoval()
+  if (action === 'expand') {
+    const state = historyCategoryState[historyCategory]
+    state.expandedId = state.expandedId === id ? null : entry.id
+    renderHistoryList()
+    return
+  }
+  if (action === 'favorite') {
+    await writeHistory({ action, id: entry.id })
+    return
+  }
   try {
-    if (action === 'favorite') {
-      const entries = await window.api.setTranslationHistoryFavorite(id, !entry.favorite)
-      if (link === selectionHistoryLink) historyLoadSequence += 1
-      applyHistorySnapshot(entries, link)
-      return
-    }
-    if (action === 'delete') {
-      const entries = await window.api.deleteTranslationHistory(id)
-      if (link === selectionHistoryLink) historyLoadSequence += 1
-      applyHistorySnapshot(entries, link)
-      return
-    }
-    if (action === 'retranslate') {
-      closeHistory()
+    if (action === 'copy') {
+      window.api.copy(entry.translatedText)
+      flashStatus(t('popup.copied'))
+    } else if (action === 'retranslate') {
       mode = 'selection'
-      renderMode()
-      await window.api.retranslateHistoryEntry(id)
+      closeHistory()
+      await window.api.retranslateHistoryEntry(entry.id)
     }
   } catch {
-    // 主进程不可用时保留当前列表，避免一次失败让历史面板进入不一致状态。
-    if (link === selectionHistoryLink) {
-      renderHistoryList()
-      flashStatus(t('popup.historyActionFailed'))
-    }
-  } finally {
-    if (writesCurrentFavorite && link === selectionHistoryLink) {
-      link.busy = null
-      syncSelectionToolbar()
-    }
+    flashStatus(t('popup.historyActionFailed'))
   }
 }
 
@@ -2352,6 +2438,8 @@ const requestAutoResize = createThrottledScheduler((): void => {
     positionPronunciationCard()
     return
   }
+  // 历史始终在当前窗口内滚动，不因搜索或展开长文改变窗口尺寸。
+  if (historyOpen) return
   const size = measureAutoSize()
   if (size.width !== lastRequestedAutoSize.width || size.height !== lastRequestedAutoSize.height) {
     lastRequestedAutoSize = size
@@ -2445,6 +2533,7 @@ function enterManualMode(): void {
   stopSpeech()
   settleActiveReveal()
   stopProgressiveReveal()
+  if (historyOpen) closeHistory()
   mode = 'manual'
   renderMode()
   window.api.openManualTranslate()
@@ -2461,6 +2550,7 @@ function leaveManualMode(): void {
   stopSpeech()
   settleActiveReveal()
   stopProgressiveReveal()
+  if (historyOpen) closeHistory()
   mode = 'selection'
   renderMode()
 }
@@ -2474,7 +2564,7 @@ function handleManualOpen(): void {
   stopPronunciationPlayback()
   closePronunciation()
   stopSpeech()
-  historyOpen = false
+  exitHistoryView()
   setPronunciationInteraction(false)
   mode = 'manual'
   renderMode()
@@ -2498,7 +2588,7 @@ function handleSelectionOpen(): void {
   stopSpeech()
   settleActiveReveal()
   stopProgressiveReveal()
-  historyOpen = false
+  exitHistoryView()
   setPronunciationInteraction(false)
   mode = 'selection'
   renderMode()
@@ -2514,6 +2604,7 @@ function handleSelectionOpen(): void {
  */
 function handlePopupHidden(): void {
   popupMenu.close()
+  closeHistory()
   popupTooltips.hide()
   stopPronunciationPlayback()
   closePronunciation()
@@ -2543,7 +2634,9 @@ let manualAwaitingResponse = false
 let languageRetranslationDepth = 0
 let ignoredManualRequestThrough = 0
 let ignoredSelectionRequestThrough = 0
-let selectionHistoryLink: SelectionHistoryLink | null = null
+let selectionHistoryLink: TranslationHistoryLink | null = null
+let manualHistoryLink: TranslationHistoryLink | null = null
+let manualClearGeneration = 0
 let selectionClearGeneration = 0
 let clearedSelectionRequestThrough = 0
 let selectionAwaitingLoading = false
@@ -2610,7 +2703,7 @@ async function clearSelectionTranslation(): Promise<void> {
   resultEl.textContent = ''
   resultEl.classList.remove('loading', 'streaming-cursor')
   renderTranslationProviderResult()
-  placeSelectionToolbar()
+  placeTranslationToolbars()
   syncSpeechButton()
   flashStatus(t('popup.selectionCleared'))
   requestAutoResize()
@@ -2635,10 +2728,11 @@ async function clearSelectionTranslation(): Promise<void> {
   }
 }
 
-/** 复制当前划词原文；无参数、无返回值。@author zhenghq */
-function copySelectionOriginal(): void {
-  if (copyOriginalBtn.disabled) return
-  window.api.copy(lastOriginal)
+/** 复制当前视图的完整原文；无参数、无返回值。@author zhenghq */
+function copyCurrentOriginal(): void {
+  const original = getCurrentOriginal()
+  if (!original.trim()) return
+  window.api.copy(original)
   flashStatus(t('popup.copied'))
 }
 
@@ -2803,6 +2897,9 @@ async function submitManualTranslation(): Promise<void> {
     return
   }
   if (activeManualSubmission || manualResultsInvalidated || !canSubmitManualTranslation(manualState, localeRuntime.translator)) return
+  const generation = manualClearGeneration
+  if (pronunciationPlayback.activeTarget() === 'translation') stopPronunciationPlayback()
+  manualHistoryLink = null
   manualSpeechLanguage = ''
   // 新请求必须丢弃上一次的流式累积与打字机状态，避免旧译文被追加到新结果前。
   stopProgressiveReveal()
@@ -2818,7 +2915,7 @@ async function submitManualTranslation(): Promise<void> {
     })
     await activeManualSubmission
   } catch {
-    if (manualResultsInvalidated) return
+    if (manualResultsInvalidated || generation !== manualClearGeneration) return
     manualState = failManualTranslation(
       manualState,
       manualState.requestId,
@@ -2827,9 +2924,33 @@ async function submitManualTranslation(): Promise<void> {
     renderManualState()
   } finally {
     activeManualSubmission = null
-    manualState = { ...manualState, loading: false }
+    if (generation === manualClearGeneration) {
+      manualState = { ...manualState, loading: false }
+    }
     renderManualState()
   }
+}
+
+/** 清空手动会话并废弃在途结果，不触及划词和历史；无参数、无返回值。@author zhenghq */
+function clearManualSession(): void {
+  stopPronunciationPlayback()
+  manualClearGeneration += 1
+  manualAwaitingResponse = false
+  ignoredManualRequestThrough = Math.max(ignoredManualRequestThrough, latestManualResultRequestId)
+  manualHistoryLink = null
+  manualSpeechLanguage = ''
+  manualProvider = undefined
+  manualChannelId = undefined
+  manualSourceLangCode = null
+  manualTargetLangCode = ''
+  manualStatus = ''
+  if (revealTarget === 'manual') stopProgressiveReveal()
+  manualReveal = createProgressiveRevealState()
+  manualState = clearManualTranslation(manualState)
+  renderTranslationProviderResult()
+  statusEl.textContent = ''
+  renderManualState()
+  manualSourceEl.focus()
 }
 
 /**
@@ -3025,6 +3146,7 @@ function handleLocaleChanged(): void {
       : manualStatus
   }
   renderMode()
+  if (historyOpen) renderHistoryList()
   renderPinnedState(pinned)
   renderDocumentTranslationCapability()
 }
@@ -3035,13 +3157,9 @@ function handleLocaleChanged(): void {
  * @author zhenghq
  */
 function copyTranslation(): void {
-  if (mode === 'manual') {
-    if (!manualState.translation || manualState.loading || manualState.error || manualState.stale) return
-    window.api.copy(manualState.translation)
-  } else {
-    if (!lastTranslation) return
-    window.api.copy(lastTranslation)
-  }
+  const translation = getCurrentTranslation()
+  if (!translation) return
+  window.api.copy(translation)
   flashStatus(t('popup.copied'))
 }
 
@@ -3198,6 +3316,7 @@ async function handleManualSourceContextMenu(event: MouseEvent): Promise<void> {
     return
   }
   manualState = updateManualDraft(manualState, insertion.value)
+  stopPronunciationPlayback()
   renderManualState()
   manualSourceEl.focus()
   manualSourceEl.setSelectionRange(insertion.cursor, insertion.cursor)
@@ -3213,7 +3332,9 @@ async function handleManualSourceContextMenu(event: MouseEvent): Promise<void> {
 function handleKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') {
     if (historyOpen) {
-      closeHistory()
+      if (historyConfirmation) cancelHistoryRemoval(true)
+      else closeHistory()
+      event.preventDefault()
       return
     }
     closePopup()
@@ -3228,6 +3349,7 @@ window.api.onResult((payload) => {
       return
     }
     if (payload.requestId !== undefined && payload.requestId <= ignoredManualRequestThrough) return
+    if (!manualState.submittedText) return
     if (payload.original !== undefined && payload.original !== manualState.submittedText) return
     if (payload.requestId !== undefined) {
       if (payload.loading || (!payload.ok && manualAwaitingResponse)) {
@@ -3280,6 +3402,10 @@ window.api.onResult((payload) => {
         error: '',
         translation: payload.translation ?? '',
         stale: manualState.stale || manualState.draft !== manualState.submittedText
+      }
+      if (manualState.translation && payload.historyId) {
+        manualHistoryLink = { id: payload.historyId, entry: null, busy: 'loading' }
+        void loadTranslationHistory()
       }
       manualSpeechLanguage = payload.targetLang ?? targetLangEl.value
       manualProvider = payload.provider
@@ -3399,35 +3525,33 @@ translationProviderEl.addEventListener('pointerdown', beginLanguageInteraction)
 translationProviderEl.addEventListener('focusin', beginLanguageInteraction)
 translationProviderEl.addEventListener('focusout', endLanguageInteraction)
 translationProviderEl.addEventListener('change', handleProviderChange)
-manualModeBtn.addEventListener('click', () => mode === 'manual' ? leaveManualMode() : enterManualMode())
+manualModeBtn.addEventListener('click', () => mode === 'manual' && !historyOpen ? leaveManualMode() : enterManualMode())
 historyBtn.addEventListener('click', () => historyOpen ? closeHistory() : openHistory())
-historySearchEl.addEventListener('input', renderHistoryList)
-historyClearUnfavoritedBtn.addEventListener('click', async () => {
-  const link = selectionHistoryLink
-  try {
-    const entries = await window.api.clearUnfavoritedTranslationHistory()
-    if (link === selectionHistoryLink) historyLoadSequence += 1
-    applyHistorySnapshot(entries, link)
-  } catch {
-    if (link === selectionHistoryLink) {
-      renderHistoryList()
-      flashStatus(t('popup.historyActionFailed'))
-    }
+historyCategories.unstarred.addEventListener('click', () => selectHistoryCategory('unstarred'))
+historyCategories.starred.addEventListener('click', () => selectHistoryCategory('starred'))
+historySearchEl.addEventListener('input', updateHistorySearch)
+historyMenuEl.addEventListener('click', (event) => {
+  if (historyCategory === 'unstarred' && !historyClearUnfavoritedBtn.disabled
+    && historyClearUnfavoritedBtn.contains(event.target as Node)) {
+    askHistoryRemoval({ action: 'clear' }, historyMenuToggle)
   }
+})
+historyConfirmCancel.addEventListener('click', () => cancelHistoryRemoval(true))
+historyConfirmRemove.addEventListener('click', () => {
+  const request = historyConfirmation?.request
+  cancelHistoryRemoval(true)
+  if (request) void writeHistory(request)
 })
 historyListEl.addEventListener('click', (event) => {
   if (!(event.target instanceof Element)) return
-  const button = event.target.closest<HTMLButtonElement>('.history-action')
-  if (!button) return
-  const id = button.dataset.historyId
-  const action = button.dataset.action
-  if (id && action) void handleHistoryAction(action, id)
+  const button = event.target.closest<HTMLButtonElement>('.history-summary, .history-favorite, .history-action')
+  if (button) void handleHistoryAction(button)
 })
 speakBtn.addEventListener('click', () => togglePronunciationPlayback('translation'))
 readOriginalBtn.addEventListener('click', () => togglePronunciationPlayback('source'))
-copyOriginalBtn.addEventListener('click', copySelectionOriginal)
+copyOriginalBtn.addEventListener('click', copyCurrentOriginal)
 clearSelectionBtn.addEventListener('click', () => void clearSelectionTranslation())
-favoriteSelectionBtn.addEventListener('click', () => void toggleSelectionFavorite())
+favoriteSelectionBtn.addEventListener('click', () => void toggleTranslationFavorite())
 retranslateSelectionBtn.addEventListener('click', () => void retranslateSelection())
 toggleTranslationBtn.addEventListener('click', toggleSelectionTranslation)
 pronunciationCloseBtn.addEventListener('click', closePronunciation)
@@ -3452,23 +3576,14 @@ resultEl.addEventListener('click', handleTranslationClick)
 resultEl.addEventListener('dblclick', () => translationClickGate.doubleClick())
 manualSourceEl.addEventListener('input', () => {
   manualState = updateManualDraft(manualState, manualSourceEl.value)
+  stopPronunciationPlayback()
   renderManualState()
 })
-manualClearBtn.addEventListener('click', () => {
-  stopSpeech()
-  manualSpeechLanguage = ''
-  // 清空原文即取消当前会话，停止旧打字机并丢弃其累积状态。
-  stopProgressiveReveal()
-  manualReveal = createProgressiveRevealState()
-  manualState = clearManualTranslation(manualState)
-  renderManualState()
-  manualSourceEl.focus()
-})
+manualClearBtn.addEventListener('click', clearManualSession)
 manualSubmitBtn.addEventListener('click', () => void submitManualTranslation())
 manualSourceEl.addEventListener('keydown', handleManualSourceKeydown)
 manualSourceEl.addEventListener('contextmenu', handleManualSourceContextMenu)
 copyBtn.addEventListener('click', copyTranslation)
-manualCopyBtn.addEventListener('click', copyTranslation)
 ocrCopyBtn.addEventListener('click', () => {
   const text = ocrSourceTextEl.textContent ?? ''
   if (text) window.api.copy(text)
@@ -3494,7 +3609,10 @@ renderPinnedState(false)
 renderMode()
 syncCompactHeightClass(window.innerHeight)
 window.addEventListener('resize', () => {
+  const previousHistoryScroller = historyOpen ? historyScroller() : null
+  const scrollTop = previousHistoryScroller?.scrollTop ?? 0
   syncCompactHeightClass(window.innerHeight)
+  if (previousHistoryScroller && previousHistoryScroller !== historyScroller()) historyScroller().scrollTop = scrollTop
   // 窗口落地后工作区仍溢出（屏幕边缘裁剪、字体度量差异等真实环境因素）时，
   // 再触发一次自适应测量自愈；测量收敛后尺寸不变即自然停止，不会循环放大。
   if (readVisibleWorkspaceOverflow() > 0) requestAutoResize()
