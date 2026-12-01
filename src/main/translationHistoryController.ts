@@ -36,13 +36,21 @@ export interface TranslationHistoryController {
   clearNonFavorites(): Promise<number>
   /** 按标识查找历史记录。 */
   find(id: string): Promise<TranslationHistoryEntry | null>
-  /** 记录一次成功翻译，失败时只上报告警。 */
+  /**
+   * 记录一次成功翻译，失败时只上报告警。
+   * @param text 原文。
+   * @param output 成功翻译结果。
+   * @param pair 实际源语言和目标语言。
+   * @param origin 历史来源。
+   * @returns 已持久化的稳定记录；无效输入或存储失败时返回 null。
+   * @author zhenghq
+   */
   record(
     text: string,
     output: TranslationHistoryOutput,
     pair: { sourceLang: string; targetLang: string },
     origin: TranslationOrigin
-  ): Promise<void>
+  ): Promise<TranslationHistoryEntry | null>
 }
 
 /**
@@ -77,9 +85,19 @@ export function createTranslationHistoryController(
       const entries = await getStore().list()
       return entries.find((entry) => entry.id === id) ?? null
     },
+    /**
+     * 持久化成功翻译并返回精确记录，存储异常不影响译文展示。
+     * @param text 原文。
+     * @param output 译文与提供商。
+     * @param pair 实际语言对。
+     * @param origin 历史来源。
+     * @returns 已持久化记录；无效输入或存储失败时返回 null。
+     * @author zhenghq
+     */
     async record(text, output, pair, origin) {
+      if (!text.trim() || !output.translation?.trim()) return null
       try {
-        await getStore().record({
+        return await getStore().record({
           sourceText: text,
           translatedText: output.translation ?? '',
           sourceLang: pair.sourceLang,
@@ -92,6 +110,7 @@ export function createTranslationHistoryController(
         dependencies.reportWarning(
           `[translation-history] write failed: ${error instanceof Error ? error.message : String(error)}`
         )
+        return null
       }
     }
   }

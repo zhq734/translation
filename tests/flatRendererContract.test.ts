@@ -12,8 +12,7 @@ const toast = readFileSync('src/renderer/toast.html', 'utf8')
 const toastSource = readFileSync('src/renderer/src/toast.ts', 'utf8')
 const toastCss = readFileSync('src/renderer/src/toast.css', 'utf8')
 
-/** 校验标题、语言和引擎工具层、内容及底部直接操作的顺序；无参数、无返回值。@author zhenghq */
-/** 校验顶部语言导航与底部单行状态操作区的顺序；无参数、无返回值。@author zhenghq */
+/** 校验顶部语言导航、划词标题操作区与其他模式底栏插槽的顺序；无参数、无返回值。@author zhenghq */
 test('翻译弹窗应按顶部语言、内容和底部状态操作区组织结构', () => {
   assert.match(popup, new RegExp(`class="drag-handle"[^>]+aria-label="${tForTest('en-US', 'popup.dragHandle.ariaLabel')}"`, 'u'))
   assert.match(popup, new RegExp(`class="language-picker"[^>]+aria-label="${tForTest('en-US', 'popup.languageToolbar')}"`, 'u'))
@@ -22,8 +21,16 @@ test('翻译弹窗应按顶部语言、内容和底部状态操作区组织结�
   assert.ok(popup.indexOf('id="selection-view"') < popup.indexOf('class="footer popup-status-actions"'))
   assert.ok(popup.indexOf('class="language-picker"') < popup.indexOf('id="manual-mode"'))
   assert.ok(popup.indexOf('class="language-picker"') < popup.indexOf('class="provider-bar"'))
-  assert.ok(popup.indexOf('class="footer popup-status-actions"') < popup.indexOf('class="provider-bar"'))
-  assert.ok(popup.indexOf('class="footer popup-status-actions"') < popup.indexOf('id="speak"'))
+  const resultHeadStart = popup.indexOf('id="selection-result-head"')
+  const resultStart = popup.indexOf('id="result"')
+  for (const id of ['selection-provider-slot', 'popup-provider-bar', 'selection-result-actions', 'speak', 'copy']) {
+    const actionStart = popup.indexOf(`id="${id}"`)
+    assert.ok(resultHeadStart < actionStart && actionStart < resultStart, `${id} 应位于划词译文标题栏`)
+  }
+  const footerStart = popup.indexOf('class="footer popup-status-actions"')
+  assert.ok(resultStart < footerStart)
+  assert.ok(footerStart < popup.indexOf('id="footer-provider-slot"'))
+  assert.ok(footerStart < popup.indexOf('id="footer-actions"'))
   assert.ok(popup.indexOf('id="speak"') < popup.indexOf('id="copy"'))
   assert.ok(popup.indexOf('id="open-settings"') < popup.indexOf('id="close"'))
   assert.match(popupCss, /#popup\s*\{[\s\S]*box-shadow:\s*var\(--shadow-overlay\)/u)

@@ -612,6 +612,8 @@ const pronunciationService = new PronunciationService({
 /** 当前 Renderer 发起且尚未完成的音标查询与音频请求。 */
 const pronunciationRequests = new PronunciationRequestRegistry()
 let latestTranslationRequest = 0
+/** 最近一次翻译请求的展示来源，清空选区时避免误伤 OCR 或手动翻译。 */
+let latestTranslationOrigin: TranslationOrigin = 'selection'
 let latestSelectionGesture = 0
 /** 最近一次全局快捷键注册结果，供设置页查询和展示。 */
 let shortcutRegistrationStates: GlobalShortcutRegistrationState[] = []
@@ -3498,8 +3500,7 @@ async function queueSelectionTranslation(
   popupCloseVersion?: number
 ): Promise<void> {
   if (selectionInteraction.snapshot().state === 'ocr-selecting') return
-  if (popupCloseVersion !== undefined &&
-      popupCloseVersion !== getPopupCloseVersion()) return
+  if (popupCloseVersion !== undefined && popupCloseVersion !== getPopupCloseVersion()) return
   const token = interactionToken ?? selectionInteraction.beginTranslation()
   // 按钮/自动入口可能在窗口快照尚未完成时启动：有界等待最新任务，并把快照
   // 重新写入协调器。协调器会在 enqueue 时复制上下文，晚到的异步写入不能
@@ -3507,6 +3508,7 @@ async function queueSelectionTranslation(
   if (selectionWindowSnapshotGestureId === latestSelectionGesture) {
     await waitForSelectionWindowSnapshot(selectionWindowSnapshotTask)
   }
+  if (!selectionInteraction.isCurrent(token)) return
   selectionCapture.setWindowContext(lastSelectionWindowContext)
   // 自动模式取词不经过 showSelectionReadingPopup()：上一个常驻翻译弹窗、设置页
   // 或网页阅读器等任意自有窗口都可能仍持有 macOS key window，此时注入的
@@ -3529,8 +3531,7 @@ async function queueSelectionTranslation(
     // 避免复制键仍落在自有弹窗上。等待期间交互可能被取消或关闭，必须复核后再继续。
     await waitFor(POPUP_FOREGROUND_RESTORE_SETTLE_MS)
     if (!selectionInteraction.isCurrent(token)) return
-    if (popupCloseVersion !== undefined &&
-        popupCloseVersion !== getPopupCloseVersion()) {
+    if (popupCloseVersion !== undefined && popupCloseVersion !== getPopupCloseVersion()) {
       // 等待期间弹窗被关闭：本次取词已失效，按既有取消语义释放交互 token，
       // 避免读取弹窗已关闭却仍残留 capturing 状态。
       releaseSelectionInteraction(token)
@@ -3542,8 +3543,7 @@ async function queueSelectionTranslation(
     : selectionCapture.capture(anchor)
   void capture.then((result) => {
     if (!selectionInteraction.isCurrent(token)) return
-    if (popupCloseVersion !== undefined &&
-        popupCloseVersion !== getPopupCloseVersion()) {
+    if (popupCloseVersion !== undefined && popupCloseVersion !== getPopupCloseVersion()) {
       releaseSelectionInteraction(token)
       return
     }
@@ -3583,6 +3583,7 @@ async function translateSelectionButton(): Promise<void> {
   // 快速点击按钮时窗口快照可能仍在读取；等待任务按自身硬超时结束，随后复用
   // 已记录的窗口上下文，确保 AX 直读与复制前窗口激活使用同一目标窗口。
   await waitForSelectionWindowSnapshot(selectionWindowSnapshotTask)
+  if (!selectionInteraction.isCurrent(interactionToken)) return
   selectionCapture.setWindowContext(lastSelectionWindowContext)
   latestSelectionGesture += 1
   hideSelectionButton()
@@ -3628,8 +3629,7 @@ async function translateSelectionButton(): Promise<void> {
     if (!selectionInteraction.isCurrent(interactionToken) ||
         popupCloseVersion !== getPopupCloseVersion()) return
     const result = consumption.result ?? await selectionCapture.captureFromButton(anchor)
-    if (!selectionInteraction.isCurrent(interactionToken) ||
-        popupCloseVersion !== getPopupCloseVersion()) return
+    if (!selectionInteraction.isCurrent(interactionToken) || popupCloseVersion !== getPopupCloseVersion()) return
     selectionCapture.invalidate()
     if (result) handleSelectionCaptureResult(result, interactionToken, true)
     else hidePopup(true, 'capture-null')
@@ -3689,7 +3689,17 @@ function handleSelectionCaptureResult(
   }
   void translateText(result.text, result.anchor, undefined, 'selection', interactionToken)
 }
-
+/** 使取词交互及缓存失效，隐藏旧取词按钮并清空原文和锚点，不关翻译窗或删历史；无参数，返回旧请求序号屏障。 @author zhenghq */
+function clearSelectionTranslation(): number {
+  latestSelectionGesture += 1
+  invalidateSelectionFlowWithFocusCleanup()
+  hideSelectionButton()
+  selectionCapture.invalidate()
+  if (latestTranslationOrigin === 'selection') ++latestTranslationRequest
+  lastSelectedText = ''
+  lastSelectionAnchor = undefined
+  return latestTranslationRequest
+}
 /**
  * 翻译指定文本，并使用请求序号和关闭版本阻止旧结果覆盖新结果或重新打开已关闭弹窗。
  * @param text 待翻译文本。
@@ -3710,32 +3720,20 @@ async function translateText(
   historyOrigin: TranslationOrigin = origin
 ): Promise<void> {
   if (!applicationServicesGate.isReady()) {
-    return whenApplicationServicesReady(() => translateText(
-      text,
-      anchor,
-      preferences,
-      origin,
-      interactionToken,
-      historyOrigin
-    ))
+    return whenApplicationServicesReady(() => translateText(text, anchor, preferences, origin, interactionToken, historyOrigin))
   }
   const settings = getSettings()
   const sourcePreference = preferences?.sourceLang ?? settings.sourceLang
   const targetPreference = preferences?.targetLang ?? settings.targetLang
   const pair = resolveLanguagePair(text, sourcePreference, targetPreference)
-  const requestSettings: Settings = {
-    ...settings,
-    sourceLang: pair.sourceLang,
-    targetLang: pair.targetLang
-  }
+  const requestSettings: Settings = { ...settings, sourceLang: pair.sourceLang, targetLang: pair.targetLang }
   const requestId = ++latestTranslationRequest
+  latestTranslationOrigin = origin
   const closeVersion = getPopupCloseVersion()
-
   if (origin === 'selection') {
     lastSelectedText = text
     if (anchor) lastSelectionAnchor = anchor
   }
-
   showPopup(
     {
       ok: true,
@@ -3757,7 +3755,6 @@ async function translateText(
     // 竞争并产生迟到的 blur；等最终翻译结果到达后再激活，避免弹窗一闪即关。
     origin !== 'selection'
   )
-
   try {
     const dingTalkCredentials = settings.dingTalkEnabled
       ? getDingTalkConfiguration().getCredentialsSnapshot()
@@ -3765,10 +3762,7 @@ async function translateText(
     const aiApiKey = settings.aiEnabled ? getAiConfiguration().getApiKey() : null
     let deltaSequence = 0
     const output = await translateStream(
-      text,
-      requestSettings,
-      dingTalkCredentials,
-      aiApiKey,
+      text, requestSettings, dingTalkCredentials, aiApiKey,
       {
         onDelta: (delta) => {
           if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
@@ -3786,12 +3780,14 @@ async function translateText(
     )
     if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
     recordTranslationUsage(historyOrigin, output.provider)
-    void translationHistory.record(text, output, pair, historyOrigin)
+    const historyEntry = await translationHistory.record(text, output, pair, historyOrigin)
+    if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
     showPopup(
       {
         ok: true,
         origin,
         requestId,
+        historyId: historyEntry?.id,
         original: text,
         translation: output.translation,
         detectedLang: output.detectedLang,
@@ -3805,8 +3801,7 @@ async function translateText(
         ocrRawText: origin === 'ocr' ? text : undefined,
         ocrEngine: origin === 'ocr' ? lastOcrEngine : undefined
       },
-      settings.autoHideMs,
-      anchor
+      settings.autoHideMs, anchor
     )
   } catch (e) {
     if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
@@ -6003,6 +5998,7 @@ async function submitOcrSelection(value: unknown): Promise<void> {
   }
   const settings = getSettings()
   const requestId = ++latestTranslationRequest
+  latestTranslationOrigin = 'ocr'
   const anchor = { x: bounds.x + bounds.width, y: bounds.y + bounds.height }
   const closeVersion = getPopupCloseVersion()
   let deltaSequence = 0
@@ -6121,6 +6117,7 @@ async function translateClipboardImage(): Promise<void> {
   const settings = getSettings()
   const anchor = screen.getCursorScreenPoint()
   const requestId = ++latestTranslationRequest
+  latestTranslationOrigin = 'ocr'
   const closeVersion = getPopupCloseVersion()
   let deltaSequence = 0
   const clipboardImage = readClipboardImage(clipboard)
@@ -6214,6 +6211,7 @@ async function translateManualRequest(request: unknown): Promise<void> {
 
   if (validationError) {
     const requestId = ++latestTranslationRequest
+    latestTranslationOrigin = 'manual'
     showPopup({
       ok: false,
       origin: 'manual',
@@ -7634,6 +7632,8 @@ function registerIpc(): void {
     translateClipboardImage
   })
   registerTranslationIpc({
+    isPopupWebContents,
+    clearSelectionTranslation,
     openManualTranslation,
     translateManualRequest,
     cancelEdgeSpeech,

@@ -16,6 +16,19 @@ export interface TranslationTextOptions {
 
 /** 翻译 IPC 注册依赖。 */
 export interface TranslationIpcDependencies {
+  /**
+   * 判断请求是否来自可信翻译弹窗。
+   * @param sender IPC 发送方。
+   * @returns 是否为当前弹窗的 WebContents。
+   * @author zhenghq
+   */
+  isPopupWebContents(sender: Electron.WebContents): boolean
+  /**
+   * 清空当前划词上下文并使旧划词请求失效。
+   * @returns Renderer 应忽略的请求序号屏障。
+   * @author zhenghq
+   */
+  clearSelectionTranslation(): number
   /** 打开手动翻译弹窗。 */
   openManualTranslation(): void
   /** 校验并提交手动翻译请求。 */
@@ -61,6 +74,18 @@ export interface TranslationIpcDependencies {
  * @author zhenghq
  */
 export function registerTranslationIpc(dependencies: TranslationIpcDependencies): void {
+  /**
+   * 校验发送方后清空当前选区，不隐藏弹窗或操作历史。
+   * @param event IPC 调用事件。
+   * @returns 失效请求序号屏障。
+   * @author zhenghq
+   */
+  ipcMain.handle('popup:clear-selection', (event) => {
+    if (!dependencies.isPopupWebContents(event.sender)) {
+      throw new Error('Untrusted popup sender')
+    }
+    return dependencies.clearSelectionTranslation()
+  })
   ipcMain.on('selection:translate', () => {
     void dependencies.translateSelectionButton()
   })

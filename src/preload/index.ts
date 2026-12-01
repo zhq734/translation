@@ -1196,6 +1196,12 @@ const api: Api = {
   retranslate: (sourceLang: string, targetLang: string, origin?: TranslatePayload['origin']) =>
     ipcRenderer.invoke('popup:retranslate', sourceLang, targetLang, origin),
   /**
+   * 请求主进程清空当前划词上下文；无参数。
+   * @returns 旧划词请求序号屏障。
+   * @author zhenghq
+   */
+  clearSelectionTranslation: (): Promise<number> => ipcRenderer.invoke('popup:clear-selection'),
+  /**
    * 提交手动翻译请求。
    * @param request 手动原文和语言偏好。
    * @returns 翻译流程完成后的 Promise。

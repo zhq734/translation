@@ -1,0 +1,275 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { runInNewContext } from 'node:vm'
+import test from 'node:test'
+import { SelectionInteractionController } from '../src/shared/selectionInteraction'
+
+const ts = createRequire(`${process.cwd()}/package.json`)('typescript')
+
+/**
+ * 执行真实取词队列、按钮及翻译入口，用真实交互控制器控制清空前后的取词返回。
+ * @param waitSnapshot 是否让取词先等待窗口快照。
+ * @returns 队列入口、清空入口、延迟完成控制器和可观测状态。
+ * @author zhenghq
+ */
+function createCaptureHarness(waitSnapshot = false) {
+  const source = readFileSync('src/main/index.ts', 'utf8')
+  const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
+  const names = ['queueSelectionTranslation', 'clearSelectionTranslation', 'translateText',
+    'handleSelectionCaptureResult', 'invalidateSelectionFlowWithFocusCleanup',
+    'translateSelectionButton', 'showSelectionReadingPopup']
+  const declarations = names.map((name) => {
+    const node = ast.statements.find((item: any) => ts.isFunctionDeclaration(item) && item.name?.text === name)
+    assert.ok(node, `需要真实 ${name}`)
+    return node.getText(ast)
+  }).join('\n')
+  const code = ts.transpileModule(declarations, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  const selectionInteraction = new SelectionInteractionController()
+  const shown: any[] = []
+  const hidden: unknown[][] = []
+  const buttonEffects: string[] = []
+  let buttonVisible = true
+  const pending: Array<(result: unknown) => void> = []
+  let invalidations = 0
+  let finishSnapshot!: () => void
+  const snapshot = new Promise<void>((resolve) => { finishSnapshot = resolve })
+  const runtime = runInNewContext(`
+    let latestTranslationRequest = 7;
+    let latestTranslationOrigin = 'selection';
+    let latestSelectionGesture = 1;
+    let selectionWindowSnapshotGestureId = ${waitSnapshot ? 1 : 0};
+    let lastSelectedText = '旧原文';
+    let lastSelectionAnchor = { x: 1, y: 2 };
+    ${code}
+    ({ queueSelectionTranslation, clearSelectionTranslation, translateSelectionButton,
+       newButton: () => { lastSelectionAnchor = { x: 300, y: 400 }; selectionInteraction.showButton(); },
+       state: () => ({ latestTranslationRequest, latestSelectionGesture, lastSelectedText, lastSelectionAnchor }) });
+  `, {
+    process: { platform: 'linux' }, selectionInteraction,
+    selectionWindowSnapshotTask: snapshot,
+    waitForSelectionWindowSnapshot: () => snapshot,
+    lastSelectionWindowContext: undefined,
+    selectionCapture: {
+      setWindowContext: () => buttonEffects.push('setWindowContext'),
+      markEntry() {},
+      consumePreparedBounded: async () => {
+        buttonEffects.push('consumePreparedBounded')
+        return { status: 'hit', waitedMs: 0, result: { text: '新按钮原文', anchor: { x: 300, y: 400 } } }
+      },
+      capture: () => new Promise((resolve) => pending.push(resolve)),
+      invalidate: () => { invalidations += 1 }
+    },
+    applicationServicesGate: { isReady: () => true },
+    getPopupCloseVersion: () => 0,
+    getSettings: () => ({ sourceLang: 'EN', targetLang: 'ZH' }),
+    resolveLanguagePair: () => ({ sourceLang: 'EN', targetLang: 'ZH' }),
+    showPopup: (payload: unknown) => shown.push(payload),
+    hidePopup: (...args: unknown[]) => hidden.push(args),
+    translateStream: async () => ({ translation: '迟到译文' }),
+    translationHistory: { record: async () => ({ id: 'late-id' }) },
+    recordTranslationUsage() {},
+    console: { log() {} },
+    screen: { getCursorScreenPoint: () => ({ x: 1, y: 2 }) },
+    isSelectionButtonVisible: () => buttonVisible,
+    hideSelectionButton: () => { buttonEffects.push('hideSelectionButton'); buttonVisible = false },
+    suppressExternalPointerDismissForButtonClick() {},
+    setPendingMacOSCommandWasDown() {},
+    suppressSelectionActivationWindowGap() {},
+    beginSelectionFocusLease() {},
+    shouldRestoreForegroundBeforeCapture: () => false,
+    isPopupActivated: () => false,
+    t: (key: string) => key,
+    recordCaptureOutcome: () => false,
+    releaseSelectionInteraction: (token: number) => selectionInteraction.release(token),
+    handleTranslateError: (error: unknown) => assert.fail(String(error))
+  })
+  return { ...runtime, newButton: () => { runtime.newButton(); buttonVisible = true },
+    selectionInteraction, shown, hidden, pending, finishSnapshot, buttonEffects,
+    buttonVisible: () => buttonVisible,
+    invalidations: () => invalidations }
+}
+
+/**
+ * 在隔离环境中执行真实 TypeScript 模块。
+ * @param path 模块路径。
+ * @param electron Electron 替身。
+ * @returns 模块导出对象。
+ * @author zhenghq
+ */
+function loadModule(path: string, electron: object): any {
+  const exports = {}
+  const code = ts.transpileModule(readFileSync(path, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  runInNewContext(code, { exports, require: () => electron })
+  return exports
+}
+
+test('清空 IPC 仅信任弹窗 sender，返回 barrier 且不触及历史或窗口', () => {
+  const handlers = new Map<string, Function>()
+  const popup = { id: 1 }
+  let clears = 0
+  const { registerTranslationIpc } = loadModule('src/main/ipc/translationIpc.ts', {
+    ipcMain: { on() {}, handle: (name: string, handler: Function) => handlers.set(name, handler) }
+  })
+  registerTranslationIpc({
+    isPopupWebContents: (sender: unknown) => sender === popup,
+    clearSelectionTranslation: () => { clears += 1; return 42 },
+    translationHistory: new Proxy({}, { get: () => { throw new Error('禁止修改历史') } })
+  })
+  const clear = handlers.get('popup:clear-selection')
+  assert.equal(typeof clear, 'function', '必须注册清空 IPC')
+  assert.throws(() => clear!({ sender: { id: 2 } }), /untrusted|trusted|popup|可信/iu)
+  assert.equal(clears, 0)
+  assert.equal(clear!({ sender: popup }), 42)
+  assert.equal(clears, 1)
+})
+
+test('preload 将 clearSelectionTranslation 原样转发为 invoke 并返回 barrier', async () => {
+  let api: any
+  const calls: unknown[][] = []
+  loadModule('src/preload/index.ts', {
+    contextBridge: { exposeInMainWorld: (name: string, value: unknown) => { if (name === 'api') api = value } },
+    ipcRenderer: {
+      sendSync: () => 'zh-CN',
+      invoke: (...args: unknown[]) => { calls.push(args); return Promise.resolve(17) }
+    }
+  })
+  assert.equal(typeof api?.clearSelectionTranslation, 'function')
+  assert.equal(await api.clearSelectionTranslation(), 17)
+  assert.deepEqual(calls, [['popup:clear-selection']])
+  const types = readFileSync('src/shared/types.ts', 'utf8')
+  assert.match(types, /clearSelectionTranslation\(\): Promise<number>/u)
+  assert.match(types, /historyId\?: string/u)
+})
+
+test('主进程清空使划词请求失效、清原文和锚点，不隐藏窗口或删除历史', () => {
+  const source = readFileSync('src/main/index.ts', 'utf8')
+  const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
+  const declaration = ast.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === 'clearSelectionTranslation')
+  assert.ok(declaration, '需要主进程清空方法')
+  const code = ts.transpileModule(declaration.getText(ast), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  const clearDependencies = {
+    invalidateSelectionFlowWithFocusCleanup: () => new SelectionInteractionController().invalidateSelectionFlow(),
+    hideSelectionButton() {},
+    selectionCapture: { invalidate() {} }
+  }
+  const state = runInNewContext(`
+    let latestSelectionGesture = 0;
+    let latestTranslationRequest = 7;
+    let latestTranslationOrigin = 'selection';
+    let lastSelectedText = '旧原文';
+    let lastSelectionAnchor = { x: 10, y: 20 };
+    let lastOcrText = 'OCR 原文';
+    let lastOcrAnchor = { x: 30, y: 40 };
+    ${code}
+    const barrier = clearSelectionTranslation();
+    ({ barrier, latestTranslationRequest, lastSelectedText, lastSelectionAnchor, lastOcrText, lastOcrAnchor });
+  `, { ...clearDependencies })
+  assert.equal(state.barrier, 8)
+  assert.equal(state.latestTranslationRequest, 8)
+  assert.equal(state.lastSelectedText, '')
+  assert.equal(state.lastSelectionAnchor, undefined)
+  assert.equal(state.lastOcrText, 'OCR 原文')
+  assert.equal(state.lastOcrAnchor.x, 30)
+  assert.match(source, /registerTranslationIpc\(\{[^]*?\bisPopupWebContents\b[^]*?\bclearSelectionTranslation\b/u)
+  const ocr = runInNewContext(`
+    let latestSelectionGesture = 0;
+    let latestTranslationRequest = 9;
+    let latestTranslationOrigin = 'ocr';
+    let lastSelectedText = '旧选区';
+    let lastSelectionAnchor = { x: 1, y: 2 };
+    ${code}
+    const barrier = clearSelectionTranslation();
+    ({ barrier, latestTranslationRequest, lastSelectedText, lastSelectionAnchor });
+  `, { ...clearDependencies })
+  assert.equal(ocr.latestTranslationRequest, 9, '清选区不能取消正在进行的 OCR')
+  assert.equal(ocr.barrier, 9)
+  assert.equal(ocr.lastSelectedText, '')
+  assert.equal(ocr.lastSelectionAnchor, undefined)
+})
+
+for (const result of [{ text: '迟到原文', anchor: { x: 100, y: 200 } }, null]) {
+  test(`清空使未完成取词失效，迟到 ${result ? '文本' : 'null'} 不回填、不关窗且新划词恢复`, async () => {
+    const harness = createCaptureHarness()
+    await harness.queueSelectionTranslation()
+    const token = harness.selectionInteraction.snapshot().token
+    assert.equal(harness.pending.length, 1)
+    assert.equal(harness.clearSelectionTranslation(), 8)
+    harness.pending[0](result)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    assert.equal(harness.shown.length, 0, '旧取词不能触发 loading 或成功结果')
+    assert.equal(harness.hidden.length, 0, '旧 null 不能关闭清空后的弹窗')
+    assert.equal(harness.state().lastSelectedText, '')
+    assert.equal(harness.state().lastSelectionAnchor, undefined)
+    assert.equal(harness.selectionInteraction.isCurrent(token), false)
+    assert.equal(harness.invalidations(), 1, '同时清理捕获缓存和队列')
+    await harness.queueSelectionTranslation()
+    harness.pending[1]({ text: '新选区', anchor: { x: 300, y: 400 } })
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    assert.equal(harness.shown.length, 2)
+    assert.equal(harness.shown[0].requestId, 9)
+    assert.equal(harness.shown[1].original, '新选区')
+    assert.equal(harness.state().lastSelectionAnchor.x, 300)
+  })
+}
+
+test('清空发生于窗口快照等待期间，旧队列不得再次启动取词', async () => {
+  const harness = createCaptureHarness(true)
+  const queue = harness.queueSelectionTranslation()
+  harness.clearSelectionTranslation()
+  harness.finishSnapshot()
+  await queue
+  assert.equal(harness.pending.length, 0)
+  assert.equal(harness.shown.length, 0)
+  assert.equal(harness.hidden.length, 0)
+})
+
+test('清空隐藏仍在等待快照的旧按钮，迟到快照不恢复按钮或关闭翻译窗口', async () => {
+  const harness = createCaptureHarness(true)
+  harness.selectionInteraction.showButton()
+  const old = harness.translateSelectionButton()
+  harness.clearSelectionTranslation()
+  assert.equal(harness.buttonVisible(), false, '清空应同步移除旧的悬浮译按钮')
+  assert.equal(harness.selectionInteraction.snapshot().state, 'idle')
+  assert.deepEqual(harness.buttonEffects, ['hideSelectionButton'])
+  harness.finishSnapshot()
+  await old
+  assert.equal(harness.buttonVisible(), false, '迟到快照不能重新显示旧按钮')
+  assert.deepEqual(harness.buttonEffects, ['hideSelectionButton'], '失效流程不得继续取词')
+  assert.equal(harness.shown.length, 0)
+  assert.equal(harness.hidden.length, 0, '隐藏悬浮按钮不能关闭翻译窗口')
+})
+
+test('旧按钮流程快照等待后不得隐藏新按钮、推进手势或展示旧读取状态', async () => {
+  const harness = createCaptureHarness(true)
+  harness.selectionInteraction.showButton()
+  const old = harness.translateSelectionButton()
+  const oldToken = harness.selectionInteraction.snapshot().token
+  assert.equal(harness.clearSelectionTranslation(), 8)
+  assert.equal(harness.selectionInteraction.isCurrent(oldToken), false)
+  const effectsAfterClear = [...harness.buttonEffects]
+  harness.newButton()
+  const newInteraction = harness.selectionInteraction.snapshot()
+  const gesture = harness.state().latestSelectionGesture
+  harness.finishSnapshot()
+  await old
+  assert.equal(harness.buttonVisible(), true, '旧流程不能隐藏新一轮按钮')
+  assert.deepEqual(harness.buttonEffects, effectsAfterClear, '旧流程不能隐藏新按钮、写窗口上下文或启动预取消费')
+  assert.equal(harness.state().latestSelectionGesture, gesture, '旧流程不能推进新手势代际')
+  assert.equal(harness.shown.length, 0, '旧流程不能发送读取 loading 或改变弹窗自动隐藏状态')
+  assert.equal(harness.hidden.length, 0)
+  assert.deepEqual(harness.selectionInteraction.snapshot(), newInteraction)
+  assert.equal(harness.state().lastSelectionAnchor.x, 300)
+  await harness.translateSelectionButton()
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.equal(harness.buttonVisible(), false, '新按钮点击仍可正常消费')
+  assert.equal(harness.shown.length, 3, '新流程依次展示读取、翻译 loading 和成功结果')
+  assert.equal(harness.shown.at(-1)?.original, '新按钮原文')
+  assert.equal(harness.shown.at(-1)?.requestId, 9)
+})

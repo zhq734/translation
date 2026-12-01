@@ -313,6 +313,8 @@ export type PopupLanguageInteractionScope = 'selector' | 'retranslation'
 
 export interface TranslatePayload {
   ok: boolean
+  /** 本次成功译文精确关联的持久化历史记录 ID；存储失败时省略。 */
+  historyId?: string
   /** 本次结果属于划词还是手动翻译。 */
   origin?: TranslationOrigin
   /** 当前请求序号，用于 Renderer 丢弃过期结果。 */
@@ -1837,6 +1839,12 @@ export interface Api {
   onShowScreenshotToast(cb: (payload: { message: string; kind: ScreenshotToastKind; displayTimeMs: number }) => void): () => void
   /** 使用弹窗中的语言偏好重新翻译当前文本。 */
   retranslate(sourceLang: string, targetLang: string, origin?: TranslationOrigin): Promise<void>
+  /**
+   * 清空当前划词翻译，不隐藏弹窗或删除历史；无参数。
+   * @returns 应忽略的旧划词请求序号屏障。
+   * @author zhenghq
+   */
+  clearSelectionTranslation(): Promise<number>
   /** 提交一条手动翻译请求。 */
   translateManual(request: ManualTranslateRequest): Promise<void>
   /** 读取统一翻译历史，收藏项优先。 */

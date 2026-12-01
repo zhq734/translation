@@ -584,6 +584,117 @@ body {
   font-weight: 600;
 }
 
+/* zhenghq：窄窗优先收缩 API 下拉，必要时整组换行，不挤压图标。 */
+#selection-source-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 4px;
+  min-width: 0;
+}
+
+#selection-provider-slot {
+  flex: 1 1 6rem;
+  min-width: 0;
+}
+
+#selection-provider-slot:empty,
+#selection-result-actions:empty {
+  display: none;
+}
+
+.selection-action-group {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+
+#selection-result-actions,
+#favorite-selection {
+  margin-inline-start: auto;
+}
+
+#selection-source-actions button,
+#selection-result-actions button {
+  -webkit-app-region: no-drag;
+}
+
+#selection-source-actions .header-action-button,
+#selection-result-actions .header-action-button,
+#selection-result-actions #speak,
+#selection-result-actions #copy {
+  flex: 0 0 auto;
+  width: var(--control-height-compact);
+  height: var(--control-height-compact);
+  min-height: var(--control-height-compact);
+  padding: 0;
+  border-radius: var(--radius-control);
+}
+
+#selection-result-actions .toolbar-action-label {
+  display: none;
+}
+
+#selection-result-actions #speak:not([aria-pressed='true']),
+#selection-result-actions #copy {
+  justify-content: center;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+#selection-result-actions #speak:hover:not(:disabled),
+#selection-result-actions #copy:hover:not(:disabled) {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+#selection-source-actions button:disabled,
+#selection-result-actions #speak:disabled,
+#selection-result-actions #copy:disabled,
+#selection-result-actions button:disabled {
+  background: transparent;
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 0.55;
+  transform: none;
+}
+
+#selection-result-actions #copy:disabled .copy-icon {
+  transform: none;
+}
+
+#read-original[aria-pressed='true'],
+#favorite-selection[aria-pressed='true'] {
+  background: var(--bg-secondary);
+  color: var(--button-bg);
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
+}
+
+#read-original[aria-pressed='true'] .source-speech-play-icon {
+  display: none;
+}
+
+#read-original:not([aria-pressed='true']) .source-speech-stop-icon {
+  display: none;
+}
+
+#favorite-selection[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+
+#toggle-translation[aria-expanded='false'] svg {
+  transform: rotate(180deg);
+}
+
+/* zhenghq：折叠后只保留标题栏自然高度，让自动测量不为正文预留空间。 */
+#popup .translation-section-target:has(> #result[hidden]) {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
 .original {
   /* zhenghq：保底一行高度，译文再长原文也不会被挤压到消失。 */
   min-height: 1.55em;
@@ -681,8 +792,7 @@ body {
 }
 
 .pronunciation-close:focus-visible,
-.pronunciation-play:focus-visible,
-.pronunciation-read-source:focus-visible {
+.pronunciation-play:focus-visible {
   outline: 2px solid var(--focus-outline);
   outline-offset: 1px;
 }
@@ -796,11 +906,6 @@ body {
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.4;
-}
-
-.pronunciation-read-source {
-  margin-left: auto;
-  flex: 0 0 auto;
 }
 
 .result {
@@ -1391,7 +1496,7 @@ body {
   }
 
   /* zhenghq：窄窗压缩长标签而不换行，底栏状态、引擎和操作保持同一行。 */
-  #speak,
+  .footer-actions #speak,
   #manual-copy {
     flex: 0 1 auto;
     min-width: 0;
@@ -1526,6 +1631,6 @@ body {
   padding-top: 6px;
 }
 
-#popup.compact-height #speak {
+#popup.compact-height .footer-actions #speak {
   min-height: 30px;
 }
