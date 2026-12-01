@@ -79,12 +79,28 @@ function createEventHarness(): {
 test('覆盖窗口 hide 不得释放当前会话快照', () => {
   const { recorder, hideDeps } = createEventHarness()
 
-  handleOcrSelectionWindowHide(hideDeps)
+  handleOcrSelectionWindowHide(hideDeps, 1, 1, false)
 
   assert.equal(recorder.releaseSnapshot, 0, 'hide 不得释放快照，否则翻译会在裁剪前丢失截图')
   assert.deepEqual(recorder.readyValues, [false], 'hide 应结束会话清理等待')
   assert.equal(recorder.clearRequests, 1, 'hide 应清空进行中的截图动作请求')
   assert.equal(recorder.restoreListener, 1, 'hide 应恢复普通划词监听')
+})
+
+/**
+ * 验证旧的原生隐藏事件不会结束正在准备或已展示的新截图会话。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('上一轮迟到的 hide 不得清理下一轮截图', () => {
+  const { recorder, hideDeps } = createEventHarness()
+
+  handleOcrSelectionWindowHide(hideDeps, 1, 2, false)
+  handleOcrSelectionWindowHide(hideDeps, 2, 2, true)
+
+  assert.deepEqual(recorder.readyValues, [])
+  assert.equal(recorder.clearRequests, 0)
+  assert.equal(recorder.restoreListener, 0)
 })
 
 /**
@@ -147,7 +163,7 @@ test('覆盖窗口 closed 应释放当前会话快照', () => {
  * @author zhenghq
  */
 test('主进程 hide 事件处理器不得写入 latestOcrSnapshot', () => {
-  const windowStart = main.indexOf('function getOcrSelectionWindow(): BrowserWindow')
+  const windowStart = main.indexOf('function getOcrSelectionWindow(bounds: CaptureBounds): BrowserWindow')
   const windowEnd = main.indexOf('\n}\n', windowStart)
   const windowSource = main.slice(windowStart, windowEnd)
   assert.notStrictEqual(windowStart, -1, '应存在 OCR 覆盖窗口创建函数')
@@ -173,7 +189,7 @@ test('主进程 hide 事件处理器不得写入 latestOcrSnapshot', () => {
  * @author zhenghq
  */
 test('主进程 closed 事件处理器应释放快照', () => {
-  const windowStart = main.indexOf('function getOcrSelectionWindow(): BrowserWindow')
+  const windowStart = main.indexOf('function getOcrSelectionWindow(bounds: CaptureBounds): BrowserWindow')
   const windowEnd = main.indexOf('\n}\n', windowStart)
   const windowSource = main.slice(windowStart, windowEnd)
 
@@ -236,7 +252,7 @@ test('会话终止点应显式释放快照', () => {
  * @author zhenghq
  */
 test('快照释放不得引入平台分支', () => {
-  const windowStart = main.indexOf('function getOcrSelectionWindow(): BrowserWindow')
+  const windowStart = main.indexOf('function getOcrSelectionWindow(bounds: CaptureBounds): BrowserWindow')
   const windowEnd = main.indexOf('\n}\n', windowStart)
   const windowSource = main.slice(windowStart, windowEnd)
   const hideStart = windowSource.indexOf("on('hide'")

@@ -5,6 +5,7 @@ import { readMainSource } from './helpers/mainSource.ts'
 import {
   SCREENSHOT_ANNOTATION_LIMITS,
   computeExportCanvasSize,
+  computeAnnotationPreviewSize,
   createArrowAnnotation,
   createBlurAnnotation,
   createBrushAnnotation,
@@ -29,6 +30,25 @@ const selectionRenderer = readFileSync('src/renderer/src/selection.ts', 'utf8')
 
 /** PNG 文件签名。 */
 const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+
+/**
+ * 校验大选区的每层标注仅用最多两百万像素预览，不改变小选区清晰度与导出尺寸。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('标注画布预览限两百万像素，导出维持原分辨率', () => {
+  const small = { width: 200, height: 100 }
+  assert.deepEqual(computeAnnotationPreviewSize(small, 2), { width: 400, height: 200, scaleX: 2, scaleY: 2 })
+  const large = { width: 1728, height: 1117 }
+  const preview = computeAnnotationPreviewSize(large, 2)
+  assert.ok(preview.width * preview.height <= 2_000_000)
+  assert.equal(preview.scaleX, preview.width / large.width)
+  assert.equal(preview.scaleY, preview.height / large.height)
+  const exportSize = computeExportCanvasSize(large, { scaleX: 2, scaleY: 2 })
+  assert.equal(exportSize.width, 3456)
+  assert.equal(exportSize.height, 2234)
+  assert.match(selectionRenderer, /computeAnnotationPreviewSize\(rect, dpr\)/u)
+})
 
 /**
  * 构造用于测试的伪 PNG 字节，仅包含合法签名与填充数据。

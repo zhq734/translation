@@ -76,7 +76,7 @@ import { iscorevocDictionary } from './iscorevocDictionary'
 import { PronunciationRequestRegistry } from './pronunciationRequests'
 import { AiPronunciationLookup } from './aiPronunciation'
 import {
-  createPopup,
+  configurePopup,
   showPopup,
   sendPopupDelta,
   hidePopup,
@@ -113,7 +113,7 @@ import {
   rememberFrontmostWindowAtPoint
 } from './macForeground'
 import {
-  createSelectionButton,
+  configureSelectionButton,
   showSelectionButton,
   hideSelectionButton,
   isSelectionButtonVisible,
@@ -290,6 +290,7 @@ import { validateAnnotatedExportPayload } from './screenshotExportPayload'
 import { translateOcrResult } from './ocrTranslate'
 import { readClipboardImage } from './clipboardImage'
 import { isWindows7CompatibilityRuntime } from './platformCompatibility'
+import { monitorElectronMemory } from './electronMemoryBudget'
 import { OcrEngineError, type OcrRecognizeResult } from '../shared/ocrEngine'
 import { cleanOcrText } from '../shared/ocrText'
 import type {
@@ -468,6 +469,7 @@ let tray: Tray | null = null
 let settingsWin: BrowserWindow | null = null
 let ocrSelectionWin: BrowserWindow | null = null
 const ocrSelectionWindowReadyPromises = new WeakMap<BrowserWindow, Promise<void>>()
+const ocrSelectionWindowShownSessions = new WeakMap<BrowserWindow, number>()
 let pendingOcrSelectionReady: {
   sessionId: number
   resolve: (ready: boolean) => void
@@ -645,6 +647,10 @@ let pendingMacOSDockShowTimer: ReturnType<typeof setTimeout> | null = null
 /** 保护期内被延后的 macOS Dock 呈现重放定时器；与仅显示 Dock 的定时器分开，避免互相取消。 */
 let pendingMacOSDockVisibilityTimer: ReturnType<typeof setTimeout> | null = null
 let latestOcrSnapshot: OcrSnapshot | null = null
+/** 旧抓帧在系统 API 中未结束时，不允许再次分配整屏缓冲区。 */
+let ocrPreviewCaptureInFlight = false
+let ocrSelectionIdleTimer: NodeJS.Timeout | null = null
+let stopElectronMemoryMonitor: (() => void) | null = null
 // OCR 框选会话自增序号：begin 与 snapshot 共用，Renderer 据此丢弃跨会话残留事件。
 let ocrSelectionSessionSeq = 0
 /** macOS ScreenCaptureKit 常驻客户端；复用 helper 进程并避免 screencapture 退出卡住。 */
@@ -676,8 +682,10 @@ const FRONT_RESTORE_DELAY_MS = 60
 const FRONT_RESTORE_VERIFY_DELAY_MS = 180
 /** OCR 预览采集超时阈值：覆盖窗口已显示但迟迟拿不到快照时按采集失败收尾。 */
 const OCR_PREVIEW_CAPTURE_TIMEOUT_MS = 5000
-/** 截图运行时预热延迟：让启动关键路径先完成，再在空闲时创建覆盖窗口与绑定 GDI。 */
+/** 截图原生能力预热延迟，避开首屏关键路径。 */
 const SCREENSHOT_PREWARM_DELAY_MS = 1500
+/** 在连续截图时保留短暂复用机会，之后释放全屏窗口和渲染器。 */
+const OCR_SELECTION_IDLE_MS = 10_000
 // 按钮显示期间用只读直读做后台预取，点击按钮时只消费已经完成的有效缓存；
 // 预取未完成或为空时立即取消它，并通过按钮专用管线优先发送复制快捷键。
 const selectionCapture = new SelectionCaptureCoordinator(
@@ -2385,22 +2393,13 @@ async function confirmMacOSInstalledApplicationLaunch(): Promise<boolean> {
 }
 
 /**
- * 空闲预热截图运行时：提前创建并加载 OCR 覆盖窗口、在 Windows 上提前绑定 koffi/GDI。
- * 首次 new BrowserWindow + 加载 selection.html 在 Windows 上常见数百毫秒，
- * koffi 首次 require 还可能被杀毒扫描拖慢；把这部分成本从快捷键热路径挪到启动空闲期。
- * 任何失败只打日志，不影响应用启动，首次真实截图会再次尝试。
+ * 空闲时仅预热 Windows 原生 GDI 与回退 helper，不创建隐藏截图窗口。
  * @returns 无返回值。
  * @author zhenghq
  */
 function prewarmScreenshotRuntime(): void {
-  if (isWindows7CompatibilityRuntime()) return
+  if (process.platform !== 'win32' || isWindows7CompatibilityRuntime()) return
   setTimeout(() => {
-    try {
-      // 预创建保持隐藏；openOcrSelection 会复用同一实例。
-      getOcrSelectionWindow()
-    } catch (error) {
-      console.log('[ocr] 覆盖窗口预创建失败', error instanceof Error ? error.message : error)
-    }
     try {
       const warmed = warmUpWindowsGdiCapture(process.platform)
       if (warmed) console.log('[ocr] GDI 采集预热完成')
@@ -2453,7 +2452,7 @@ async function onReady(): Promise<boolean> {
   )
   applyAutoLaunch(getSettings().autoLaunch)
   createTray()
-  createPopup({
+  configurePopup({
     preloadPath: PRELOAD_PATH,
     onWindowShown: suppressSelectionActivationWindowGap,
     onPopupHidden: () => pronunciationRequests.cancelAll(),
@@ -2463,10 +2462,11 @@ async function onReady(): Promise<boolean> {
     onPopupCloseEnd: handlePopupCloseEnd,
     onPopupCloseCancelled: handlePopupCloseCancelled
   })
-  createSelectionButton(PRELOAD_PATH, suppressSelectionActivationWindowGap)
+  configureSelectionButton(PRELOAD_PATH, suppressSelectionActivationWindowGap)
   registerGlobalShortcuts(getSettings())
   applySelectionListener()
   registerIpc()
+  stopElectronMemoryMonitor = monitorElectronMemory(() => app.getAppMetrics(), releaseIdleOcrSelectionWindow)
   // 应用启动是明确的用户入口：设置页必须主动放到最前，不能被其它应用遮挡。
   // 该置前只通过统一窗口级入口影响设置窗口自身，不会拉起翻译弹窗等其它窗口。
   if (openSettingsOnInitialLaunch) await openSettings({ bringToFront: true, source: 'initial-launch' })
@@ -2817,8 +2817,6 @@ async function initializeDeferredStartupServices(): Promise<void> {
       broadcast('subtitle:update', snapshot)
       // 避免自动更新网络请求与应用首次启动初始化争用资源。
       setTimeout(() => void checkForApplicationUpdates(), UPDATE_CHECK_DELAY_MS)
-      // 提前创建 Toast 窗口，避免首次复制/保存时临时创建窗口和加载页面造成提示延迟。
-      getScreenshotToastWindow()
       // 启动后检测权限：若已开启始终自动翻译但未授权，主动引导。
       setTimeout(() => void warnIfNoAccessibility(), 1500)
       // 避免安装/升级通知网络请求与启动初始化争用资源；失败静默且不阻塞。
@@ -3886,34 +3884,15 @@ async function openManualTranslation(): Promise<void> {
 }
 
 /**
- * 计算覆盖所有显示器的 OCR 框选窗口边界。
- * @returns 覆盖全部显示器的矩形。
- * @author zhenghq
- */
-function getOcrSelectionWindowBounds(): CaptureBounds {
-  const displays = screen.getAllDisplays()
-  return displays.reduce((area, display) => {
-    const bounds = display.bounds
-    const x1 = Math.min(area.x, bounds.x)
-    const y1 = Math.min(area.y, bounds.y)
-    const x2 = Math.max(area.x + area.width, bounds.x + bounds.width)
-    const y2 = Math.max(area.y + area.height, bounds.y + bounds.height)
-    return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 }
-  }, { ...screen.getPrimaryDisplay().bounds })
-}
-
-/**
- * 创建或返回 OCR 框选透明覆盖窗口。
+ * 创建或返回 OCR 框选窗口；首开只分配目标显示器的窗口表面。
+ * @param bounds 当前显示器的边界。
  * @returns OCR 框选窗口。
  * @author zhenghq
  */
-function getOcrSelectionWindow(): BrowserWindow {
+function getOcrSelectionWindow(bounds: CaptureBounds): BrowserWindow {
   if (ocrSelectionWin && !ocrSelectionWin.isDestroyed()) return ocrSelectionWin
   ocrSelectionWin = new BrowserWindow({
-    // 创建时就铺满全部显示器：Electron 默认以 800×600 创建窗口，若等到显示前才
-    // setBounds 撑到全屏，Windows 会把这次尺寸变化渲染成「由小放大」的动作，
-    // 空快照画布合成出的黑块也随之放大闪过。创建即全屏后窗口从第一帧就是最终尺寸。
-    ...getOcrSelectionWindowBounds(),
+    ...bounds,
     show: false,
     frame: false,
     transparent: true,
@@ -3949,12 +3928,13 @@ function getOcrSelectionWindow(): BrowserWindow {
   // （翻译流程正是先隐藏覆盖窗口、再裁剪快照），因此 hide MUST NOT 释放当前会话快照，
   // 否则 Windows 上同步派发的 hide 事件会让紧随其后的裁剪取不到图，报「截图已失效」。
   // 快照的释放只属于 closed、取消、完成、新会话与采集失败等真正的会话终止点。
-  ocrSelectionWin.on('hide', () => {
+  const win = ocrSelectionWin
+  win.on('hide', () => {
     handleOcrSelectionWindowHide({
       resolveReady: resolveOcrSelectionReady,
       clearActiveRequests: () => activeScreenshotOcrRequests.clear(),
       restoreSelectionListener: restoreSelectionListenerAfterOcr
-    })
+    }, ocrSelectionWindowShownSessions.get(win), ocrSelectionSessionSeq, win.isVisible())
   })
   ocrSelectionWin.on('closed', () => {
     ocrSelectionWin = null
@@ -3969,12 +3949,13 @@ function getOcrSelectionWindow(): BrowserWindow {
     })
   })
   ocrSelectionWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  if (process.env['ELECTRON_RENDERER_URL']) {
-    ocrSelectionWin.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/selection.html`)
-  } else {
-    ocrSelectionWin.loadFile(join(__dirname, '../renderer/selection.html'))
-  }
-  return ocrSelectionWin
+  const load = process.env['ELECTRON_RENDERER_URL']
+    ? win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/selection.html`)
+    : win.loadFile(join(__dirname, '../renderer/selection.html'))
+  ocrSelectionWindowReadyPromises.set(win, load)
+  // ready 门禁负责把失败交给当前会话；这里防止窗口提前关闭时出现未处理拒绝。
+  void load.catch(() => undefined)
+  return win
 }
 
 /**
@@ -4027,47 +4008,12 @@ function isOcrSelectionVisible(): boolean {
  */
 function whenOcrSelectionWindowReady(win: BrowserWindow): Promise<void> {
   if (win.isDestroyed()) return Promise.reject(new Error('ocr-overlay-destroyed'))
-  if (!win.webContents.isLoading()) return Promise.resolve()
-  const existing = ocrSelectionWindowReadyPromises.get(win)
-  if (existing) return existing
-
-  const ready = new Promise<void>((resolve, reject) => {
-    let settled = false
-    const cleanup = (): void => {
-      win.webContents.removeListener('did-finish-load', onFinish)
-      win.webContents.removeListener('did-fail-load', onFail)
-      win.removeListener('closed', onClosed)
-      ocrSelectionWindowReadyPromises.delete(win)
-    }
-    const succeed = (): void => {
-      if (settled) return
-      settled = true
-      cleanup()
-      resolve()
-    }
-    const fail = (error: Error): void => {
-      if (settled) return
-      settled = true
-      cleanup()
-      reject(error)
-    }
-    const onFinish = (): void => succeed()
-    const onFail = (_event: Electron.Event, errorCode: number, errorDescription: string): void => {
-      fail(new Error(`ocr-overlay-load-failed:${errorCode}:${errorDescription}`))
-    }
-    const onClosed = (): void => fail(new Error('ocr-overlay-closed'))
-
-    win.webContents.once('did-finish-load', onFinish)
-    win.webContents.once('did-fail-load', onFail)
-    win.once('closed', onClosed)
-  })
-  ocrSelectionWindowReadyPromises.set(win, ready)
-  return ready
+  return ocrSelectionWindowReadyPromises.get(win) ?? Promise.reject(new Error('ocr-overlay-load-not-started'))
 }
 
 /**
  * 创建或返回独立的截图动作提示窗口。
- * 提示窗口与截图覆盖层解耦：截图窗口关闭后提示仍独立存活，到时间后自行隐藏。
+ * 提示窗口与截图覆盖层解耦：提示到期后销毁窗口并释放渲染器。
  * @returns 截图提示窗口。
  * @author zhenghq
  */
@@ -4111,12 +4057,14 @@ function getScreenshotToastWindow(): BrowserWindow {
     selectionListenerController.resume('screenshot-toast')
   })
   screenshotToastWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  if (process.env['ELECTRON_RENDERER_URL']) {
-    screenshotToastWin.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/toast.html`)
-  } else {
-    screenshotToastWin.loadFile(join(__dirname, '../renderer/toast.html'))
-  }
-  return screenshotToastWin
+  const win = screenshotToastWin
+  const load = process.env['ELECTRON_RENDERER_URL']
+    ? win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/toast.html`)
+    : win.loadFile(join(__dirname, '../renderer/toast.html'))
+  void load.catch(() => {
+    if (!win.isDestroyed()) win.destroy()
+  })
+  return win
 }
 
 /**
@@ -4135,8 +4083,21 @@ function showScreenshotToast(
 ): void {
   // 在异步 Toast 渲染和尺寸测量前立即暂停，避免截图窗口关闭时“译”图标闪现。
   selectionListenerController.pause('screenshot-toast')
-  const win = getScreenshotToastWindow()
+  let win: BrowserWindow
+  try {
+    win = getScreenshotToastWindow()
+  } catch (error) {
+    selectionListenerController.resume('screenshot-toast')
+    console.warn('[ocr] 截图提示创建失败', error)
+    return
+  }
+  if (screenshotToastHideTimer) clearTimeout(screenshotToastHideTimer)
+  const pendingTimer = setTimeout(() => {
+    if (!win.isDestroyed()) win.destroy()
+  }, 5000)
+  screenshotToastHideTimer = pendingTimer
   const show = (): void => {
+    if (win.isDestroyed() || screenshotToastHideTimer !== pendingTimer) return
     win.webContents.send('screenshot-toast:show', { message, kind, displayTimeMs })
   }
   if (win.webContents.isLoading()) {
@@ -4174,11 +4135,7 @@ function handleScreenshotToastShowWindow(value: unknown): void {
   win.setBounds({ x, y, width, height })
   win.showInactive()
   screenshotToastHideTimer = setTimeout(() => {
-    if (screenshotToastWin && !screenshotToastWin.isDestroyed()) {
-      screenshotToastWin.hide()
-    }
-    screenshotToastHideTimer = null
-    selectionListenerController.resume('screenshot-toast')
+    if (!win.isDestroyed()) win.destroy()
   }, displayTimeMs)
 }
 
@@ -4207,6 +4164,44 @@ function restoreSelectionListenerAfterOcr(interactionToken?: number): void {
   const token = ocrInteractionToken
   ocrInteractionToken = null
   if (token !== null) releaseSelectionInteraction(token)
+  scheduleOcrSelectionRelease()
+}
+
+/**
+ * 确认截图窗口不再承载抓帧、选区、裁剪或复制保存流程。
+ * @returns 窗口可安全销毁时为 true。
+ * @author zhenghq
+ */
+function canReleaseOcrSelectionWindow(): boolean {
+  return ocrInteractionToken === null && latestOcrSnapshot === null && !ocrPreviewCaptureInFlight &&
+    activeScreenshotOcrRequests.size === 0 && !isOcrSelectionVisible()
+}
+
+/**
+ * 回收闲置覆盖窗口，不影响尚未消费的整屏快照。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function releaseIdleOcrSelectionWindow(): void {
+  if (canReleaseOcrSelectionWindow() && ocrSelectionWin && !ocrSelectionWin.isDestroyed()) {
+    ocrSelectionWin.destroy()
+  }
+}
+
+/**
+ * 为连续截图预留短暂复用期，然后回收隐藏的覆盖窗口。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function scheduleOcrSelectionRelease(): void {
+  if (ocrSelectionIdleTimer) clearTimeout(ocrSelectionIdleTimer)
+  ocrSelectionIdleTimer = null
+  if (!ocrSelectionWin || !canReleaseOcrSelectionWindow()) return
+  ocrSelectionIdleTimer = setTimeout(() => {
+    ocrSelectionIdleTimer = null
+    releaseIdleOcrSelectionWindow()
+  }, OCR_SELECTION_IDLE_MS)
+  ocrSelectionIdleTimer.unref()
 }
 
 /**
@@ -4223,6 +4218,7 @@ function hideOcrSelectionWindow(): boolean {
     ocrSelectionWin.setSimpleFullScreen(false)
   }
   ocrSelectionWin?.hide()
+  scheduleOcrSelectionRelease()
   return wasVisible
 }
 
@@ -4239,7 +4235,7 @@ function isCurrentOcrCapture(token: number): boolean {
 }
 
 /**
- * 向已经 ready 的 OCR 覆盖窗口发送事件；页面未 ready 时直接跳过，避免各事件分别积压回调。
+ * 向当前 OCR 会话发送事件；开始事件由调用方等待导航，显示与快照由 Renderer 回执放行。
  * @param win 覆盖窗口。
  * @param channel IPC 频道名。
  * @param payload 事件负载。
@@ -4249,8 +4245,7 @@ function isCurrentOcrCapture(token: number): boolean {
 function sendToOcrSelectionWindow(win: BrowserWindow, channel: string, payload: unknown): void {
   if (win.isDestroyed()) return
   const sessionId = (payload as { sessionId?: unknown })?.sessionId
-  // 页面加载期间不能补发旧会话事件；正常调用路径已由 ready 门禁保护。
-  if (win.webContents.isLoading()) return
+  // loadURL/loadFile 完成后加载标志仍可能为 true，不能因此丢弃首个 begin。
   if (typeof sessionId === 'number' && sessionId !== ocrSelectionSessionSeq) return
   win.webContents.send(channel, payload)
 }
@@ -4322,6 +4317,7 @@ async function openOcrSelection(): Promise<void> {
   // 每个入口只消费一次自动翻译意图，避免后续高级截图误继承快捷模式。
   const autoTranslate = nextOcrSelectionAutoTranslate
   nextOcrSelectionAutoTranslate = false
+  if (ocrPreviewCaptureInFlight) return
   // OCR 框选已经进行时拒绝重复入口，避免旧截图请求与新 token 互相恢复监听。
   if (selectionInteraction.snapshot().state === 'ocr-selecting') return
   // 覆盖窗口显示后应用会成为前台应用，这里先记录截图前的状态，供收尾时决定是否归还前台。
@@ -4349,25 +4345,24 @@ async function openOcrSelection(): Promise<void> {
   // 新会话必须作废上一轮识别结果，避免跨会话复用旧选区文本。
   ocrSessionResultCache.clear()
 
-  const win = getOcrSelectionWindow()
-  // 覆盖窗口使用外层无边框尺寸与显示器边界对齐；这里必须使用屏幕坐标下的 setBounds，
-  // 否则 macOS 会把内容区域再次换算，导致快照画面整体向下偏移。
-  // 窗口创建时已按全部显示器的联合边界铺满：目标显示器与当前边界一致时跳过 setBounds，
-  // 避免多显示器切换时产生一次多余的窗口尺寸变化（Windows 上表现为放大动作）。
-  const currentBounds = win.getBounds()
-  if (currentBounds.x !== display.bounds.x || currentBounds.y !== display.bounds.y ||
-      currentBounds.width !== display.bounds.width || currentBounds.height !== display.bounds.height) {
-    win.setBounds(display.bounds)
-  }
-  // 这里刻意不进入 macOS 简单全屏（setSimpleFullScreen）。简单全屏会切换应用呈现模式，
-  // 系统随之隐藏顶部菜单栏与底部 Dock 栏，于是紧随其后的 screencapture 快照本身就缺少
-  // 这两个区域，用户看到的就是「截图时 Dock 栏和菜单栏消失」。
-  // 覆盖窗口在创建时已开启 enableLargerThanScreen，setBounds(display.bounds) 可精确落到
-  // (0, 0) 且 content area 与窗口边界一致，配合 screen-saver 层级即可盖住菜单栏与 Dock。
   let timeoutTimer: NodeJS.Timeout | null = null
   let timedOut = false
   try {
-    await whenOcrSelectionWindowReady(win)
+    const win = getOcrSelectionWindow(display.bounds)
+    // 复用窗口切换显示器时才重新对齐；使用外层坐标，避免 macOS 再次换算内容坐标。
+    const currentBounds = win.getBounds()
+    if (currentBounds.x !== display.bounds.x || currentBounds.y !== display.bounds.y ||
+        currentBounds.width !== display.bounds.width || currentBounds.height !== display.bounds.height) {
+      win.setBounds(display.bounds)
+    }
+    try {
+      await whenOcrSelectionWindowReady(win)
+    } catch (error) {
+      // 首屏失败的窗口不能复用，否则下一次截图会继续读到同一个已拒绝的 Promise。
+      failOcrSelectionCapture(interactionToken, error, anchor)
+      if (!win.isDestroyed()) win.destroy()
+      return
+    }
     if (!isCurrentOcrCapture(interactionToken)) {
       restoreSelectionListenerAfterOcr(interactionToken)
       return
@@ -4392,12 +4387,6 @@ async function openOcrSelection(): Promise<void> {
     // 两个平台都保持隐藏到采集完成；Linux 暂时保留先显示再采集的原有交互时序。
     const showBeforeCapture = !['win32', 'darwin'].includes(process.platform)
     let hotkeyToShowMs = 0
-    if (showBeforeCapture) {
-      win.show()
-      win.focus()
-      hotkeyToShowMs = Date.now() - hotkeyAt
-    }
-
     timeoutTimer = setTimeout(() => {
       timedOut = true
       failOcrSelectionCapture(
@@ -4414,9 +4403,14 @@ async function openOcrSelection(): Promise<void> {
       // Linux 保留「先清理旧会话、显示窗口，再采集」的原有交互时序。
       const readyBeforeShow = await rendererReadyPromise
       if (!readyBeforeShow || !isCurrentOcrCapture(interactionToken)) {
+        clearTimeout(timeoutTimer)
         restoreSelectionListenerAfterOcr(interactionToken)
         return
       }
+      ocrSelectionWindowShownSessions.set(win, ocrSessionId)
+      win.show()
+      win.focus()
+      hotkeyToShowMs = Date.now() - hotkeyAt
     }
     // 覆盖层尚未显示时冻结系统窗口；快捷 OCR 不枚举、不改变原自动提交语义。
     const windowCandidatesPromise = autoTranslate ? Promise.resolve([]) : collectScreenshotWindowCandidates({
@@ -4424,7 +4418,11 @@ async function openOcrSelection(): Promise<void> {
       bounds: display.bounds,
       windowsOptions: screenshotWindowsOptions(screen, display, win.getNativeWindowHandle())
     })
-    const capturePromise = captureOcrPreviewSnapshot(display.bounds)
+    ocrPreviewCaptureInFlight = true
+    const capturePromise = captureOcrPreviewSnapshot(display.bounds).finally(() => {
+      ocrPreviewCaptureInFlight = false
+      scheduleOcrSelectionRelease()
+    })
     const prepareMs = Date.now() - hotkeyAt
     const [rendererReady, preview, windowCandidates] = await Promise.all([
       showBeforeCapture ? Promise.resolve(true) : rendererReadyPromise,
@@ -4438,16 +4436,16 @@ async function openOcrSelection(): Promise<void> {
       restoreSelectionListenerAfterOcr(interactionToken)
       return
     }
-    // 采集期间若交互 token 被新流程取代或用户已取消，旧快照必须丢弃，并收回自己曾登记的暂停记账。
-    if (!isCurrentOcrCapture(interactionToken)) {
-      restoreSelectionListenerAfterOcr(interactionToken)
-      return
-    }
     if (!showBeforeCapture) {
       // 采集已经完成后再显示覆盖层，保证 Windows/macOS 不会把本窗口遮罩采进 OCR 快照。
       // 显示前收齐前台应用快照：此刻本应用还不是最前，读到的仍是截图前的应用。
       // 记录写进 macForeground 的共享状态：覆盖窗口收起后由翻译弹窗继续持有并最终交还。
-      if (previousAppPromise) rememberFrontmostApp(await previousAppPromise)
+      if (previousAppPromise) {
+        const previousApp = await previousAppPromise
+        if (!isCurrentOcrCapture(interactionToken) || win.isDestroyed()) return
+        rememberFrontmostApp(previousApp)
+      }
+      ocrSelectionWindowShownSessions.set(win, ocrSessionId)
       win.show()
       win.focus()
       hotkeyToShowMs = Date.now() - hotkeyAt
@@ -4455,17 +4453,17 @@ async function openOcrSelection(): Promise<void> {
     // show() 只是把显示请求投递给系统，紧接着同步执行预览负载构建会阻塞消息循环，
     // 窗口反而要等构建结束才上屏。先让出一次事件循环让窗口完成合成，再构建预览负载。
     await yieldToEventLoop()
-    // Windows GDI 直采路径在这里只做一次结构化克隆（4K 约 40ms），不做任何编码；
-    // 回退路径才需要 base64。屏幕像素此刻已经读取完成，覆盖窗口再构建负载不会被采进快照，
-    // 所以放到显示之后执行，用户可以先看到遮罩开始框选。
-    const { preview: previewPayload, previewEncodeMs } = preview.buildPreviewPayload()
+    // 让出事件循环期间可能收到取消或窗口关闭；不能把迟到的快照重新挂回主进程。
+    if (!isCurrentOcrCapture(interactionToken) || win.isDestroyed()) return
+    const previewData = autoTranslate ? null : preview.buildPreviewPayload()
+    const previewPayload = previewData?.preview
     latestOcrSnapshot = preview.snapshot
     const sendStartedAt = Date.now()
     sendToOcrSelectionWindow(win, 'ocr-selection:snapshot', {
       sessionId: ocrSessionId,
       bounds: preview.snapshot.bounds,
       windowCandidates,
-      ...previewPayload
+      ...(autoTranslate ? {} : previewPayload)
     })
     console.log('[ocr] 预览就绪', {
       source: preview.snapshot.source,
@@ -4473,7 +4471,7 @@ async function openOcrSelection(): Promise<void> {
       prepareMs,
       rendererReadyMs,
       captureMs: preview.captureMs,
-      previewEncodeMs,
+      previewEncodeMs: previewData?.previewEncodeMs ?? 0,
       ipcSendMs: Date.now() - sendStartedAt
     })
   } catch (error) {
@@ -5331,10 +5329,10 @@ interface OcrSnapshot {
   source: string
 }
 
-/** OCR 预览负载：编码图或 Windows 原始像素，二者互斥。 */
+/** OCR 预览负载：PNG 字节或 Windows 原始像素，二者互斥。 */
 type OcrPreviewPayload =
-  | { imageDataUrl: string; pixels?: undefined }
-  | { pixels: WindowsPixelCapture; imageDataUrl?: undefined }
+  | { png: Uint8Array; pixels?: undefined }
+  | { pixels: WindowsPixelCapture; png?: undefined }
 
 /** OCR 预览采集结果：快照本体与分阶段耗时，预览负载构建延迟到窗口显示之后再执行。 */
 interface OcrPreviewCapture {
@@ -5348,7 +5346,7 @@ interface OcrPreviewCapture {
    * 微信式截图不做任何重编码：抓屏得到的位图原样贴到覆盖层上屏。
    * Windows GDI 直采路径直接返回 BGRA 原始像素，既省掉编码耗时，
    * 也不存在降采样或 JPEG 压缩带来的画质损失；实测 4K 主进程序列化约 40ms。
-   * 回退路径只有 PNG 字节，仍编码为 data URL（体积小、耗时可接受）。
+   * 其它路径直接传输无损 PNG 字节。
    * 屏幕像素一旦读取完成，覆盖窗口再显示就不会被采进快照，因此负载构建可以安全地
    * 推迟到窗口显示之后执行，让用户先看到遮罩并开始框选。
    * @returns 预览负载与本次构建耗时（毫秒）。
@@ -5358,8 +5356,7 @@ interface OcrPreviewCapture {
 
 /**
  * 打开 OCR 选择器后采集一张屏幕快照，后续用户只在这张快照上调整区域。
- * Windows 优先把 GDI 的 BGRA 直接交给 nativeImage，由 Chromium 原生编码器生成预览，
- * 不再对整屏调用 JS 版 encodePng；koffi 绑定失败时回退 helper exe / PowerShell 的 PNG 产物。
+ * Windows 优先保留 GDI 原始 BGRA；原生绑定失败时回退 helper 或 PowerShell 的 PNG。
  * macOS 使用 ScreenCaptureKit 采集 PNG，Linux 使用 Electron desktopCapturer。
  * @param bounds 需要快照的显示器区域。
  * @returns 内存快照、延迟编码回调与采集耗时。
@@ -5406,65 +5403,53 @@ async function captureOcrPreviewSnapshot(bounds: CaptureBounds): Promise<OcrPrev
         const encodeStartedAt = Date.now()
         // GDI 直采成功时直接下传原始 BGRA 像素：不编码、不降采样，画质与抓屏完全一致，
         // 也没有 PNG/JPEG 编码阻塞主进程的问题（微信截图即此思路）。
-        // 只有回退路径拿不到像素时才退化为 PNG data URL，此时不做重编码、体积也可控。
+        // 回退路径直接传输 PNG，不做重编码。
         if (captured.kind === 'pixels') {
           return {
             preview: { pixels: captured.pixels },
             previewEncodeMs: Date.now() - encodeStartedAt
           }
         }
-        const previewDataUrl = `data:image/png;base64,${captured.png.toString('base64')}`
         return {
-          preview: { imageDataUrl: previewDataUrl },
+          preview: { png: captured.png },
           previewEncodeMs: Date.now() - encodeStartedAt
         }
       }
     }
   }
-  if (process.platform === 'darwin') {
-    const captured = await captureMacRegionAsPng(bounds)
-    const captureMs = Date.now() - captureStartedAt
-    return {
-      snapshot: {
-        image: nativeImage.createFromBuffer(captured.png),
-        bounds,
-        source: `${captured.source}-preview`
-      },
-      captureMs,
-      // macOS 采集产物本身就是 PNG，base64 只是字符串转换；仍然延后到显示之后，
-      // 避免整屏 base64（约 10-30MB 字符串）拖慢覆盖窗口出现。
-      buildPreviewPayload: () => {
-        const encodeStartedAt = Date.now()
-        const previewDataUrl = `data:image/png;base64,${captured.png.toString('base64')}`
-        return {
-          preview: { imageDataUrl: previewDataUrl },
-          previewEncodeMs: Date.now() - encodeStartedAt
-        }
+  const captured = process.platform === 'darwin'
+    ? await captureMacRegionAsPng(bounds)
+    : {
+        ...await captureRegionAsPng(bounds, { ocrScale: 1 }, {
+          getSources: (options) => desktopCapturer.getSources(options as SourcesOptions),
+          getDisplayNearestPoint: (point) => screen.getDisplayNearestPoint(point),
+          getPrimaryDisplay: () => screen.getPrimaryDisplay(),
+          platform: process.platform
+        }),
+        source: 'electron-desktopCapturer'
       }
-    }
-  }
-  const image = await captureRegionAsPng(bounds, { ocrScale: 1 }, {
-    getSources: (options) => desktopCapturer.getSources(options as SourcesOptions),
-    getDisplayNearestPoint: (point) => screen.getDisplayNearestPoint(point),
-    getPrimaryDisplay: () => screen.getPrimaryDisplay(),
-    platform: process.platform
-  })
   const captureMs = Date.now() - captureStartedAt
+  let png: Buffer | null = captured.png
+  let image: NativeImage | null = null
   return {
     snapshot: {
-      image: nativeImage.createFromBuffer(image.png),
+      /**
+       * 首次裁剪时解码原图，随后释放主进程持有的压缩副本。
+       * @returns 全分辨率原图。
+       * @author zhenghq
+       */
+      get image(): NativeImage {
+        if (!image) {
+          image = nativeImage.createFromBuffer(png!)
+          png = null
+        }
+        return image
+      },
       bounds,
-      source: 'electron-desktopCapturer-preview'
+      source: `${captured.source}-preview`
     },
     captureMs,
-    buildPreviewPayload: () => {
-      const encodeStartedAt = Date.now()
-      const previewDataUrl = `data:image/png;base64,${image.png.toString('base64')}`
-      return {
-        preview: { imageDataUrl: previewDataUrl },
-        previewEncodeMs: Date.now() - encodeStartedAt
-      }
-    }
+    buildPreviewPayload: () => ({ preview: { png: png! }, previewEncodeMs: 0 })
   }
 }
 
@@ -5545,8 +5530,8 @@ async function cropOcrSnapshotSelection(bounds: CaptureBounds): Promise<Buffer> 
   }
   // 只裁选区再编码：整屏 decodePng / encodePng 在 2K/4K 上各要数百毫秒，属于纯浪费。
   const png = cropSnapshotSelectionPng(snapshot, bounds)
-  await logOcrCaptureDiagnostic(png, bounds, `${snapshot.source}-crop`)
   latestOcrSnapshot = null
+  await logOcrCaptureDiagnostic(png, bounds, `${snapshot.source}-crop`)
   return png
 }
 
@@ -7874,6 +7859,8 @@ function refreshTrayMenu(): void {
  * @author zhenghq
  */
 function cleanupBeforeQuit(): void {
+  stopElectronMemoryMonitor?.()
+  if (ocrSelectionIdleTimer) clearTimeout(ocrSelectionIdleTimer)
   cancelAccessibilityAuthorizationRecovery()
   realtimeSubtitleController?.dispose()
   realtimeSubtitleController = null
@@ -7896,3 +7883,5 @@ function cleanupBeforeQuit(): void {
 }
 
 app.on('before-quit', cleanupBeforeQuit)
+// 托盘服务不依赖隐藏窗口保活；显式退出仍由菜单或系统触发。
+app.on('window-all-closed', () => undefined)

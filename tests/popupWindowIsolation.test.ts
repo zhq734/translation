@@ -36,12 +36,13 @@ function createHarness() {
     focusable = true
     bounds = { x: 0, y: 0, width: 520, height: 360 }
     name: string
+    loading = false
     webContents = Object.assign(new EventEmitter(), {
       send: (channel: string) => {
         assert.equal(this.destroyed, false, '不能向已销毁窗口发送 IPC')
         actions.push(`${this.name}:${channel}`)
       },
-      isLoadingMainFrame: () => false,
+      isLoadingMainFrame: () => this.loading,
       setAudioMuted: () => undefined,
       setWindowOpenHandler: () => undefined
     })
@@ -243,6 +244,19 @@ function createHarness() {
     async flush() { for (let index = 0; index < 12; index += 1) await Promise.resolve(); timers.splice(0).forEach((callback) => callback()); for (let index = 0; index < 12; index += 1) await Promise.resolve() }
   }
 }
+
+/** 验证冷启动弹窗在页面就绪前保留模式顺序，无参数、无返回值。 @author zhenghq */
+test('首次显示的划词与手动模式消息等待弹窗页面就绪', () => {
+  const h = createHarness()
+  h.popupWindow.loading = true
+  h.popup.showPopup({ ok: true, origin: 'selection' }, 0)
+  h.popup.showManualTranslationPopup()
+  const channels = ['popup:translate:result', 'popup:popup:selection-mode', 'popup:manual-translate:open']
+  assert.deepEqual(h.actions.filter((action) => channels.includes(action)), [])
+  h.popupWindow.loading = false
+  h.popupWindow.webContents.emit('did-finish-load')
+  assert.deepEqual(h.actions.filter((action) => channels.includes(action)), channels)
+})
 
 /**
  * 人工拖动成功后记住完整宽高，固定、解除固定及重新划词均不能再触发内容自适应改写。

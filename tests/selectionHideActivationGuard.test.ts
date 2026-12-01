@@ -60,7 +60,7 @@ test('主进程创建选区按钮时必须注入 activate 抑制续期回调', (
   const readySource = extractFunction(indexSource, 'async function onReady(')
   assert.match(
     readySource,
-    /createSelectionButton\(\s*PRELOAD_PATH\s*,\s*suppressSelectionActivationWindowGap\s*\)/u,
+    /configureSelectionButton\(\s*PRELOAD_PATH\s*,\s*suppressSelectionActivationWindowGap\s*\)/u,
     'createSelectionButton 必须注入 suppressSelectionActivationWindowGap，与 createPopup 对称'
   )
 })

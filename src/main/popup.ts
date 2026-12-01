@@ -58,6 +58,7 @@ export type PopupHideReason =
   | 'unknown'
 
 let win: BrowserWindow | null = null
+let popupOptions: CreatePopupOptions | null = null
 let hideTimer: ReturnType<typeof setTimeout> | null = null
 let closeVersion = 0
 /**
@@ -146,7 +147,8 @@ let onInternalWindowShown: (() => void) | null = null
  * Chromium 的 win.blur() 由系统按 Z-order 挑下一个前台窗口，不保证回到源应用。
  */
 const foregroundTracker = createWindowsForegroundTracker({ platform: process.platform })
-const pendingPayloads: TranslatePayload[] = []
+const MAX_PENDING_POPUP_MESSAGES = 16
+const pendingPopupMessages = new WeakMap<BrowserWindow, Array<() => void>>()
 
 /** 创建翻译弹窗时注入的生命周期回调。 */
 export interface CreatePopupOptions {
@@ -231,11 +233,20 @@ export function createPopup(options: CreatePopupOptions): BrowserWindow {
   win.setVisibleOnAllWorkspaces(true, ALL_WORKSPACES_VISIBILITY_OPTIONS)
   win.webContents.setAudioMuted(false)
 
-  if (process.env['ELECTRON_RENDERER_URL']) {
-    win.loadURL(process.env['ELECTRON_RENDERER_URL'])
-  } else {
-    win.loadFile(join(__dirname, '../renderer/index.html'))
-  }
+  const created = win
+  const load = process.env['ELECTRON_RENDERER_URL']
+    ? created.loadURL(process.env['ELECTRON_RENDERER_URL'])
+    : created.loadFile(join(__dirname, '../renderer/index.html'))
+  void load?.catch((error) => {
+    console.warn('[popup] 页面加载失败', error)
+    if (!created.isDestroyed()) created.destroy()
+  })
+  created.once('closed', () => {
+    pendingPopupMessages.delete(created)
+    if (win !== created) return
+    clearHide()
+    win = null
+  })
 
   // 默认点击弹窗外部时关闭；顶部原生拖拽与钉住状态均忽略失焦事件。
   win.on('blur', handlePopupBlur)
@@ -244,6 +255,26 @@ export function createPopup(options: CreatePopupOptions): BrowserWindow {
   win.on('will-resize', handlePopupResize)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   return win
+}
+
+/**
+ * 保存弹窗配置，直到收到第一次显示请求才创建窗口。
+ * @param options 弹窗创建参数及生命周期回调。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+export function configurePopup(options: CreatePopupOptions): void {
+  popupOptions = options
+}
+
+/**
+ * 按需获取翻译弹窗。
+ * @returns 可用窗口；未配置时返回 null。
+ * @author zhenghq
+ */
+function ensurePopupWindow(): BrowserWindow | null {
+  if (win && !win.isDestroyed()) return win
+  return popupOptions ? createPopup(popupOptions) : null
 }
 
 /**
@@ -460,27 +491,45 @@ function handlePopupResize(): void {
 }
 
 /**
- * 向弹窗 Renderer 投递翻译负载；页面尚未加载完成时排队，避免首次打开丢消息。
+ * 按顺序投递弹窗的状态和模式，首屏加载期间为当前实例保留有限队列。
+ * @param send 页面就绪后执行的发送动作。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function sendPopupWhenReady(send: (target: BrowserWindow) => void): void {
+  if (!win || win.isDestroyed()) return
+  const target = win
+  if (!win.webContents.isLoadingMainFrame()) {
+    send(target)
+    return
+  }
+  let pending = pendingPopupMessages.get(target)
+  if (!pending) {
+    const queue: Array<() => void> = []
+    pendingPopupMessages.set(target, queue)
+    pending = queue
+    win.webContents.once('did-finish-load', () => {
+      pendingPopupMessages.delete(target)
+      if (win !== target || target.isDestroyed()) return
+      for (const deliver of queue) deliver()
+    })
+  }
+  if (pending.length >= MAX_PENDING_POPUP_MESSAGES) pending.shift()
+  pending.push(() => send(target))
+}
+
+/**
+ * 投递翻译结果及对应视图状态，首次打开时也不丢失模式切换。
  * @param payload 翻译状态或结果。
  * @returns 无返回值。
  * @author zhenghq
  */
 function deliverPopupPayload(payload: TranslatePayload): void {
-  if (!win) return
-  if (win.webContents.isLoadingMainFrame()) {
-    pendingPayloads.push(payload)
-    if (pendingPayloads.length === 1) {
-      win.webContents.once('did-finish-load', () => {
-        if (!win) return
-        const queued = pendingPayloads.splice(0)
-        for (const item of queued) win.webContents.send('translate:result', item)
-        win.webContents.send('popup:pinned', pinned)
-      })
-    }
-    return
-  }
-  win.webContents.send('translate:result', payload)
-  win.webContents.send('popup:pinned', pinned)
+  sendPopupWhenReady((target) => {
+    target.webContents.send('translate:result', payload)
+    target.webContents.send('popup:pinned', pinned)
+    if (payload.origin !== 'manual') target.webContents.send('popup:selection-mode')
+  })
 }
 
 /**
@@ -510,6 +559,7 @@ export function showPopup(
   anchor?: { x: number; y: number },
   activate = true
 ): void {
+  win = ensurePopupWindow()
   if (!win) return
   // 关闭 AI 流式开关时标记一次性展示，Renderer 据此跳过逐字揭示动画。
   payload.progressive = getSettings().aiStreamEnabled !== false
@@ -527,12 +577,6 @@ export function showPopup(
   selectionCaptureLoading = payload.origin === 'selection' && payload.loading === true
   const alreadyVisible = win.isVisible()
   deliverPopupPayload(payload)
-  // 手动模式是显式状态：用户从手动翻译切到划词时，若只投递翻译负载，
-  // Renderer 仍停留在手动视图，表现为「按了划词快捷键打开的却是手动翻译」。
-  // 非手动来源一律广播模式切换，让界面跟随本次交互真正回到划词视图。
-  if (payload.origin !== 'manual') {
-    win.webContents.send('popup:selection-mode')
-  }
   // 异步翻译结果到达时若弹窗已经显示，仅更新内容，避免重复显示操作打断拖拽与焦点。
   if (!alreadyVisible) {
     positionNearAnchor(anchor)
@@ -567,7 +611,8 @@ export function showPopup(
  * @author zhenghq
  */
 export function showManualTranslationPopup(): void {
-  if (!win || win.isDestroyed()) return
+  win = ensurePopupWindow()
+  if (!win) return
   // 手动页面同样复用弹窗实例，显式打开必须取消旧划词关闭轮次，避免晚到的
   // 交还结果隐藏用户刚打开的翻译页面；取消回调仅释放旧轮次的保护租约。
   const cancelledCloseToken = activePopupCloseToken
@@ -586,15 +631,11 @@ export function showManualTranslationPopup(): void {
     win.focus()
   }
   shownInactive = false
-  win.webContents.send('popup:pinned', pinned)
   notifyInternalWindowShown()
-  if (win.webContents.isLoadingMainFrame()) {
-    win.webContents.once('did-finish-load', () => {
-      win?.webContents.send('manual-translate:open')
-    })
-  } else {
-    win.webContents.send('manual-translate:open')
-  }
+  sendPopupWhenReady((target) => {
+    target.webContents.send('popup:pinned', pinned)
+    target.webContents.send('manual-translate:open')
+  })
 }
 
 /**

@@ -34,10 +34,20 @@ export interface OcrSelectionWindowClosedDeps extends OcrSelectionWindowHideDeps
  * 中释放快照，Windows 上 hide 事件同步派发就会让紧随其后的裁剪取不到快照，报出
  * 「截图已失效，请重新截图」；macOS 上事件不同步派发因而掩盖了该缺陷。
  * @param deps 等待态、活动请求与划词监听的收尾回调。
+ * @param shownSession 最后一次请求展示该窗口的会话序号。
+ * @param currentSession 当前截图会话序号。
+ * @param visible 窗口现在是否仍为可见状态。
  * @returns 无返回值。
  * @author zhenghq
  */
-export function handleOcrSelectionWindowHide(deps: OcrSelectionWindowHideDeps): void {
+export function handleOcrSelectionWindowHide(
+  deps: OcrSelectionWindowHideDeps,
+  shownSession: number | undefined,
+  currentSession: number,
+  visible: boolean
+): void {
+  // macOS 的 hide 可能迟到，不能清理仍在准备或已重新展示的下一轮。
+  if (shownSession !== currentSession || visible) return
   deps.resolveReady(false)
   deps.clearActiveRequests()
   deps.restoreSelectionListener()

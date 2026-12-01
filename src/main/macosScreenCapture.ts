@@ -17,6 +17,8 @@ import type { CaptureBounds } from './screenCapture'
 
 /** helper 单次抓帧默认超时（毫秒）。 */
 export const MACOS_SCREEN_CAPTURE_REQUEST_TIMEOUT_MS = 5000
+/** 连续截图时复用 helper，空闲后释放原生进程的工作集。 */
+const IDLE_TIMEOUT_MS = 10_000
 /** helper 单行响应头最大长度，防止异常输出无限占用内存。 */
 const MAX_RESPONSE_HEADER_BYTES = 1024
 /** helper 单帧 PNG 最大字节数，避免错误长度导致异常内存分配。 */
@@ -48,6 +50,8 @@ export interface MacosScreenCaptureClientOptions {
   spawn?: (helperPath: string) => MacosScreenCaptureChildProcess
   /** 单次请求超时。 */
   requestTimeoutMs?: number
+  /** 空闲 helper 回收时长（毫秒）。 */
+  idleTimeoutMs?: number
 }
 
 /** ScreenCaptureKit 截图客户端。 */
@@ -107,9 +111,12 @@ export function createMacosScreenCaptureClient(
   const spawnFn = options.spawn ?? defaultSpawn
   let child: MacosScreenCaptureChildProcess | null = null
   let pending: PendingCapture | null = null
-  let stdoutBuffer = Buffer.alloc(0)
-  let expectedPayloadBytes: number | null = null
+  const headerBuffer = Buffer.alloc(MAX_RESPONSE_HEADER_BYTES)
+  let headerLength = 0
+  let payloadBuffer: Buffer | null = null
+  let received = 0
   let responseKind: 'ok' | 'err' | null = null
+  let idleTimer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
   /** 串行化请求，避免上一帧未完成时覆盖 stdout 状态。 */
   let queue: Promise<void> = Promise.resolve()
@@ -124,14 +131,17 @@ export function createMacosScreenCaptureClient(
   const failPending = (error: Error, killChild: boolean): void => {
     const current = pending
     pending = null
-    stdoutBuffer = Buffer.alloc(0)
-    expectedPayloadBytes = null
+    headerLength = 0
+    payloadBuffer = null
+    received = 0
     responseKind = null
     if (current) {
       clearTimeout(current.timer)
       current.reject(error)
     }
     if (killChild) {
+      if (idleTimer) clearTimeout(idleTimer)
+      idleTimer = null
       const active = child
       child = null
       if (active) {
@@ -160,45 +170,38 @@ export function createMacosScreenCaptureClient(
       return null
     }
     child = next
-    stdoutBuffer = Buffer.alloc(0)
-    expectedPayloadBytes = null
-    responseKind = null
     next.on('error', () => {
       if (child === next) failPending(new Error('macOS screen capture helper error'), true)
     })
     next.on('exit', () => {
       if (child === next) failPending(new Error('macOS screen capture helper exited'), true)
     })
-    next.stdout?.on('data', (chunk) => handleStdout(chunk))
+    next.stdout?.on('data', (chunk) => {
+      if (child === next) handleStdout(chunk)
+    })
     return next
   }
 
   /**
-   * 解析响应头并返回已消费字节数；头部不完整时返回 null。
-   * @param buffer 当前 stdout 累积数据。
-   * @returns 解析结果或 null。
+   * 校验完整响应头，再为负载分配一次缓冲区。
+   * @returns 头部及负载长度是否合法。
    * @author zhenghq
    */
-  const parseHeader = (buffer: Buffer): { kind: 'ok' | 'err'; length: number; headerBytes: number } | null => {
-    const newline = buffer.indexOf(0x0a)
-    if (newline < 0) {
-      if (buffer.length > MAX_RESPONSE_HEADER_BYTES) {
-        failPending(new Error('macOS screen capture helper response header too long'), true)
-      }
-      return null
-    }
-    const line = buffer.subarray(0, newline).toString('utf8').trim()
+  const parseHeader = (): boolean => {
+    const line = headerBuffer.toString('utf8', 0, headerLength).trim()
     const match = /^(ok|err) ([0-9]+)$/u.exec(line)
     if (!match) {
       failPending(new Error('macOS screen capture helper returned an invalid response'), true)
-      return null
+      return false
     }
     const length = Number(match[2])
     if (!Number.isSafeInteger(length) || length < 0 || length > MAX_CAPTURE_BYTES) {
       failPending(new Error('macOS screen capture helper returned an invalid payload length'), true)
-      return null
+      return false
     }
-    return { kind: match[1] as 'ok' | 'err', length, headerBytes: newline + 1 }
+    responseKind = match[1] as 'ok' | 'err'
+    payloadBuffer = Buffer.allocUnsafe(length)
+    return true
   }
 
   /**
@@ -209,28 +212,40 @@ export function createMacosScreenCaptureClient(
    */
   const handleStdout = (chunk: Buffer): void => {
     if (!pending || !chunk.length) return
-    stdoutBuffer = Buffer.concat([stdoutBuffer, chunk])
-    if (expectedPayloadBytes === null) {
-      const header = parseHeader(stdoutBuffer)
-      if (!header) return
-      responseKind = header.kind
-      expectedPayloadBytes = header.length
-      stdoutBuffer = stdoutBuffer.subarray(header.headerBytes)
+    let offset = 0
+    if (!payloadBuffer) {
+      const newline = chunk.indexOf(0x0a)
+      const end = newline === -1 ? chunk.length : newline
+      if (headerLength + end > headerBuffer.length) {
+        failPending(new Error('macOS screen capture helper response header too long'), true)
+        return
+      }
+      chunk.copy(headerBuffer, headerLength, 0, end)
+      headerLength += end
+      if (newline === -1 || !parseHeader()) return
+      offset = newline + 1
     }
-    if (expectedPayloadBytes === null || stdoutBuffer.length < expectedPayloadBytes) return
-    const payload = stdoutBuffer.subarray(0, expectedPayloadBytes)
+    const payload = payloadBuffer
+    if (!payload) return
+    received += chunk.copy(payload, received, offset, offset + Math.min(payload.length - received, chunk.length - offset))
+    if (received < payload.length) return
     const current = pending
     const kind = responseKind
     pending = null
     clearTimeout(current.timer)
-    stdoutBuffer = Buffer.alloc(0)
-    expectedPayloadBytes = null
+    headerLength = 0
+    payloadBuffer = null
+    received = 0
     responseKind = null
+    idleTimer = setTimeout(() => {
+      failPending(new Error('macOS screen capture helper idle'), true)
+    }, options.idleTimeoutMs ?? IDLE_TIMEOUT_MS)
+    idleTimer.unref()
     if (kind === 'err' || payload.length === 0) {
       current.reject(new Error(payload.length > 0 ? payload.toString('utf8') : 'macOS screen capture helper returned an empty image'))
       return
     }
-    current.resolve(Buffer.from(payload))
+    current.resolve(payload)
   }
 
   /**
@@ -244,6 +259,8 @@ export function createMacosScreenCaptureClient(
     if (!helperPath) return Promise.reject(new Error('macOS screen capture helper not found'))
     const active = ensureChild()
     if (!active?.stdin) return Promise.reject(new Error('macOS screen capture helper unavailable'))
+    if (idleTimer) clearTimeout(idleTimer)
+    idleTimer = null
     return new Promise<Buffer>((resolve, reject) => {
       const timer = setTimeout(() => {
         failPending(new Error('macOS screen capture request timeout'), true)

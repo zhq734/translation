@@ -35,10 +35,12 @@ test('启动首开设置页前不得执行更新管理器、Toast 和预热等�
   assert.ok(deferredStartIndex > settingsOpenIndex, '重后台服务必须在设置页首开之后启动')
   assert.doesNotMatch(onReadySource, /await initializeDeferredStartupServices\(\)/u, '重后台服务不得阻塞启动初始化 Promise')
   assert.match(onReadySource, /startDeferredStartupServices\(\)\n  return true/u, '设置页首开后应立即触发后台服务并结束初始化')
-  assert.match(onReadySource, /createSelectionButton\(PRELOAD_PATH/u, '选区按钮接线仍须保留在 onReady')
+  assert.match(onReadySource, /configureSelectionButton\(/u, '启动时注册选区按钮工厂')
+  assert.match(onReadySource, /configurePopup\(/u, '启动时注册翻译弹窗工厂')
+  assert.doesNotMatch(onReadySource, /\b(?:createPopup|createSelectionButton)\(/u)
+  assert.doesNotMatch(deferredSource, /getScreenshotToastWindow\(/u)
   for (const heavyCall of [
     'createApplicationUpdateManager(',
-    'getScreenshotToastWindow()',
     'prewarmScreenshotRuntime()'
   ]) {
     assert.ok(!onReadySource.slice(0, settingsOpenIndex).includes(heavyCall), `${heavyCall} 不得阻塞设置页首开`)

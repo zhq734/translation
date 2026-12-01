@@ -293,8 +293,9 @@ test('OCR 截图应先清理框选会话，再把隐藏采集的快照传给 Ren
   assert.match(openSource, /sendToOcrSelectionWindow\(win,\s*'ocr-selection:snapshot'/u)
   // 预览负载构建已推迟到窗口显示之后：这里改为断言负载结果被送进 snapshot 事件，
   // 具体时机由 realtimeScreenshotOverlay 的时序测试保证。
-  assert.match(openSource, /preview\.buildPreviewPayload\(\)/u)
-  assert.match(openSource, /preview:\s*previewPayload/u)
+  assert.match(openSource, /autoTranslate \? null : preview\.buildPreviewPayload\(\)/u)
+  assert.match(openSource, /previewPayload = previewData\?\.preview/u)
+  assert.match(openSource, /\.\.\.\(autoTranslate \? \{\} : previewPayload\)/u)
   assert.ok(
     openSource.indexOf("'ocr-selection:begin'") < openSource.indexOf('captureOcrPreviewSnapshot('),
     'begin 事件必须早于屏幕采集'
@@ -362,7 +363,7 @@ test('OCR 覆盖窗口应按目标屏幕外层边界对齐', () => {
  * @author zhenghq
  */
 test('OCR 覆盖窗口应使用 enableLargerThanScreen 而非 macOS 简单全屏', () => {
-  const windowStart = main.indexOf('function getOcrSelectionWindow(): BrowserWindow')
+  const windowStart = main.indexOf('function getOcrSelectionWindow(bounds: CaptureBounds): BrowserWindow')
   const windowEnd = main.indexOf('/**', windowStart + 1)
   const windowSource = main.slice(windowStart, windowEnd)
   assert.notStrictEqual(windowStart, -1, '应存在 OCR 覆盖窗口创建函数')
@@ -517,8 +518,8 @@ test('macOS OCR 截图应优先使用 ScreenCaptureKit 且不保存诊断图片'
 test('macOS OCR 框选预览应标记为 ScreenCaptureKit 来源', () => {
   const previewStart = main.indexOf('async function captureOcrPreviewSnapshot')
   assert.notStrictEqual(previewStart, -1, '未找到 OCR 预览采集函数')
-  const previewSource = main.slice(previewStart, main.indexOf('/**', previewStart + 1))
-  const macosBranch = previewSource.slice(previewSource.indexOf("if (process.platform === 'darwin')"))
+  const previewSource = main.slice(previewStart, main.indexOf('\n}', previewStart))
+  const macosBranch = previewSource.slice(previewSource.indexOf("const captured = process.platform === 'darwin'"))
 
   assert.match(macosBranch, /captureMacRegionAsPng\(bounds\)/u)
   assert.match(macosBranch, /source:\s*`\$\{captured\.source\}-preview`/u)
@@ -656,13 +657,13 @@ test('OCR 运行时依赖应锁定并纳入打包配置', () => {
  * @author zhenghq
  */
 test('OCR 框选窗口隐藏或关闭时应兜底恢复划词监听', () => {
-  const windowStart = main.indexOf('function getOcrSelectionWindow(): BrowserWindow')
+  const windowStart = main.indexOf('function getOcrSelectionWindow(bounds: CaptureBounds): BrowserWindow')
   const windowEnd = main.indexOf('\n}\n', windowStart)
   const windowSource = main.slice(windowStart, windowEnd)
 
   // 覆盖层被任何旁路收尾时都要恢复钩子，否则划词与双击会静默失效
   // hide / closed 收敛到共享事件处理器，恢复划词监听的职责随之转移，但契约不变。
-  assert.match(windowSource, /ocrSelectionWin\.on\('hide',[\s\S]*?restoreSelectionListener: restoreSelectionListenerAfterOcr/u)
+  assert.match(windowSource, /win\.on\('hide',[\s\S]*?restoreSelectionListener: restoreSelectionListenerAfterOcr[\s\S]*?ocrSelectionWindowShownSessions\.get\(win\), ocrSelectionSessionSeq, win\.isVisible\(\)/u)
   assert.match(windowSource, /ocrSelectionWin\.on\('closed',[\s\S]*?restoreSelectionListener: restoreSelectionListenerAfterOcr/u)
 })
 
@@ -689,7 +690,7 @@ test('Windows 截图应走 GDI 原生采集，Linux 保留 desktopCapturer', () 
 
   // Linux / 其他平台：继续使用 Electron desktopCapturer 缩略图路径
   assert.match(previewSource, /captureRegionAsPng\(bounds,\s*\{ ocrScale: 1 \}/u)
-  assert.match(previewSource, /electron-desktopCapturer-preview/u)
+  assert.match(previewSource, /source: 'electron-desktopCapturer'/u)
 })
 
 /**
@@ -765,7 +766,7 @@ test('带标注导出应通过主进程按需获取原始分辨率原图', () =>
     /cropCurrentOcrSelectionPng\(/u,
     '原图导出应复用 OCR 同源的原始像素裁剪入口，避免 nativeImage 通道差异'
   )
-  assert.match(exportHandlerSource, /data:image\/png;base64,/u, '原图导出应返回无损 PNG data URL')
+  assert.match(exportHandlerSource, /return \{ png \}/u, '原图导出应返回无损 PNG 字节')
 
   const exportStart = selectionRenderer.indexOf('async function buildAnnotatedExportPayload(')
   const exportEnd = selectionRenderer.indexOf('/**', exportStart + 1)

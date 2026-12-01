@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { normalizeChineseScript } from '../src/main/chineseScript.ts'
+
+/**
+ * 校验词典仅在对应的字幕转换路径初始化，避免无字幕启动分配词典。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('启动时不得初始化字幕简繁词典', () => {
+  const source = readFileSync('src/main/chineseScript.ts', 'utf8')
+  assert.doesNotMatch(source.split('export function normalizeChineseScript')[0]!, /OpenCC\.Converter\(/u)
+})
 
 /**
  * 校验简体中文识别结果会把繁体字形规范为简体。

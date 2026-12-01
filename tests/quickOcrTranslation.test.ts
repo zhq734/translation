@@ -85,7 +85,6 @@ test('快捷 OCR 应仅在一次有效的新框选松开后自动提交', () => 
   const mouseUpSource = sliceFunction(selection, 'function handleOcrMouseUp(')
   const flushSource = sliceFunction(selection, 'function flushPendingQuickOcrSelection(')
   const enterSource = sliceFunction(selection, 'function enterOcrSelectionMode(')
-  const loadSource = sliceFunction(selection, 'function handleOcrSnapshotLoad(')
   const applySource = sliceFunction(selection, 'function applyOcrSnapshot(')
 
   assert.match(enterSource, /quickOcrAutoTranslate\s*=\s*payload\.autoTranslate\s*===\s*true/u)
@@ -98,12 +97,11 @@ test('快捷 OCR 应仅在一次有效的新框选松开后自动提交', () => 
   assert.match(flushSource, /ocrSnapshotAvailable/u)
   assert.match(flushSource, /MIN_SELECTION_SIZE/u)
   assert.match(flushSource, /translateCurrentOcrSelection\(\)/u)
-  assert.match(loadSource, /flushPendingQuickOcrSelection\(\)/u)
   assert.match(applySource, /ocrSnapshotAvailable = true/u)
   assert.match(applySource, /flushPendingQuickOcrSelection\(\)/u)
   assert.match(
     applySource,
-    /flushPendingQuickOcrSelection\(\)[\s\S]*?if \(quickOcrAutoTranslate\) return/u,
+    /if \(quickOcrAutoTranslate\) \{\s*flushPendingQuickOcrSelection\(\)\s*return\s*\}/u,
     '快捷模式提交后应立即返回，不能继续解码即将被清空的整屏预览'
   )
 })

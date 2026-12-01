@@ -211,7 +211,9 @@ export function registerOcrIpc(dependencies: OcrIpcDependencies): void {
   ipcMain.on('ocr-selection:open', () => {
     dependencies.requestOcrSelection(false)
   })
-  ipcMain.on('ocr-selection:ready', (_event, payload: unknown) => {
+  // 仅当前覆盖窗口可确认会话已初始化；参数为发送方与回执，不返回值。@author zhenghq
+  ipcMain.on('ocr-selection:ready', (event, payload: unknown) => {
+    if (!dependencies.isOcrSelectionSender(event)) return
     const sessionId = (payload as { sessionId?: unknown })?.sessionId
     if (typeof sessionId !== 'number' || sessionId !== dependencies.getOcrSelectionSessionId()) return
     dependencies.resolveOcrSelectionReady(true)
@@ -302,7 +304,7 @@ export function registerOcrIpc(dependencies: OcrIpcDependencies): void {
     // 导出必须与 OCR 共用同一条原始像素通道：Windows 上 cropCurrentOcrSelectionPng 会
     // 优先使用 GDI BGRA 原始字节，绕开 nativeImage 的平台相关通道契约，避免红蓝颠倒。
     const png = dependencies.cropCurrentOcrSelectionPng(normalized.bounds)
-    return { dataUrl: `data:image/png;base64,${png.toString('base64')}` }
+    return { png }
   })
   ipcMain.on('screenshot-toast:show', (_event, payload: unknown) => {
     const raw = payload as { message?: string; kind?: ScreenshotToastKind; displayTimeMs?: number }

@@ -63,7 +63,7 @@ test('截图前最前应用必须在覆盖窗口显示之前采集', () => {
   )
   assert.match(
     openSource,
-    /if \(previousAppPromise\) rememberFrontmostApp\(await previousAppPromise\)\s*\n\s*win\.show\(\)/u,
+    /if \(!showBeforeCapture\) \{[\s\S]*?await previousAppPromise[\s\S]*?rememberFrontmostApp\(previousApp\)\s*\}\s*ocrSelectionWindowShownSessions\.set\(win, ocrSessionId\)\s*win\.show\(\)/u,
     '必须在 win.show() 之前收齐前台应用快照并写入共享记录'
   )
   // 截图前本应用已是最前时没有可交还的目标，同时清掉上一轮残留，避免换掉用户当前在用的应用。

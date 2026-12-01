@@ -609,7 +609,8 @@ test('Renderer 应通过 Pointer Events 接入标注交互', () => {
   const renderStart = selectionRenderer.indexOf('function renderSelectionRect(')
   const renderEnd = selectionRenderer.indexOf('/**', renderStart + 1)
   const renderSource = selectionRenderer.slice(renderStart, renderEnd)
-  assert.match(renderSource, /syncAnnotationCanvas\(\)/u)
+  assert.match(renderSource, /redrawAnnotations\(\)\s*redrawAnnotationPreview\(\)/u)
+  assert.match(selectionRenderer, /syncAnnotationCanvas\(ocrAnnotationPreview, rect\)/u)
   assert.match(selectionRenderer, /function syncAnnotationCanvas\(/u)
   assert.match(selectionRenderer, /devicePixelRatio/u)
   // 标注工具激活时选区内按下不再触发移动或重新框选
@@ -635,7 +636,7 @@ test('Renderer 应接入高亮、模糊和聚光灯的底图合成', () => {
   assert.match(selectionRenderer, /ocrBlurRadius\.addEventListener\('input'/u)
   assert.match(selectionRenderer, /setBlurRadius\(ocrBlurRadius\.value\)/u)
   assert.match(selectionRenderer, /drawSourceRegion:/u)
-  assert.match(selectionRenderer, /viewport: \{ width: currentRect\.width, height: currentRect\.height \}/u)
+  assert.match(selectionRenderer, /viewport: \{ width: (?:rect|bounds)\.width, height: (?:rect|bounds)\.height \}/u)
   assert.match(selectionRenderer, /\.filter = `blur\(/u)
 })
 
@@ -658,9 +659,8 @@ test('Renderer 标注移动应检查绘制草稿状态', () => {
  * @author zhenghq
  */
 test('Renderer 应处理截图加载状态与导出异常', () => {
-  // 快照画布不触发 load/error，解码事件由临时 Image 承载。
-  assert.match(selectionRenderer, /ocrSnapshotSource\.addEventListener\('load', handleOcrSnapshotLoad\)/u)
-  assert.match(selectionRenderer, /ocrSnapshotSource\.addEventListener\('error', handleOcrSnapshotError\)/u)
+  assert.match(selectionRenderer, /await decodeScreenshotPng\(payload\.png\)[\s\S]*?handleOcrSnapshotLoad\(\)/u)
+  assert.match(selectionRenderer, /catch \{[\s\S]*?handleOcrSnapshotError\(\)/u)
   assert.match(selectionRenderer, /ocrSnapshotState !== 'ready'/u)
   const copyStart = selectionRenderer.indexOf('function copyCurrentOcrSelectionImage')
   const copyEnd = selectionRenderer.indexOf('\n}', copyStart)

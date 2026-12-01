@@ -29,7 +29,7 @@ test('主进程并发采集窗口候选，在覆盖窗口显示前汇合并传�
   assert.match(source, /cursorPoint: \{ x: anchor.x - display.bounds.x, y: anchor.y - display.bounds.y \}/u)
   assert.match(source, /autoTranslate \? Promise.resolve\(\[\]\)/u)
   assert.match(source, /capturePromise,\s*windowCandidatesPromise/u)
-  assert.match(source, /windowCandidates,\s*\.\.\.previewPayload/u)
+  assert.match(source, /windowCandidates,\s*\.\.\.\(autoTranslate \? \{\} : previewPayload\)/u)
 })
 
 /** 校验重选确认、安全清理和中英词条；无参数，返回测试断言结果。@author zhenghq */

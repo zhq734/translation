@@ -13,6 +13,7 @@ import type {
 import {
   ScreenshotAnnotationController,
   SCREENSHOT_ANNOTATION_LIMITS,
+  computeAnnotationPreviewSize,
   computeExportCanvasSize,
   computeExportScale,
   drawAnnotations,
@@ -53,13 +54,6 @@ function t(key: string, params?: Record<string, string | number>): string {
 const translateButton = document.getElementById('translate') as HTMLButtonElement
 const ocrOverlay = document.getElementById('ocr-overlay') as HTMLElement
 const ocrSnapshot = document.getElementById('ocr-snapshot') as HTMLCanvasElement
-/**
- * 编码图快照的解码载体。
- *
- * Windows GDI 直采走原始像素直传，不需要这个对象；只有回退路径或 macOS/Linux
- * 的 PNG data URL 才通过它解码后贴到快照画布上。
- */
-const ocrSnapshotSource = new Image()
 const ocrAnnotationCanvas = document.getElementById('ocr-annotation-canvas') as HTMLCanvasElement
 const ocrAnnotationPreview = document.getElementById('ocr-annotation-preview') as HTMLCanvasElement
 const ocrAnnotationSelection = document.getElementById('ocr-annotation-selection') as HTMLElement
@@ -120,6 +114,8 @@ const ocrResizeHandles = Array.from(
 )
 
 const MIN_SELECTION_SIZE = 8
+/** 马赛克取色最多使用 1 MiB 的 RGBA 采样数据，不影响原图或标注导出分辨率。 */
+const SNAPSHOT_SAMPLER_MAX_SIDE = 512
 const OCR_PANEL_GAP = 12
 /** 空白处按下后判定为新一次框选的最小拖动距离，避免单击误清旧选区。 */
 const OCR_DRAW_THRESHOLD = 3
@@ -150,14 +146,6 @@ let pendingQuickOcrSubmit = false
 let currentOcrSessionId = 0
 /** 当前背景图加载令牌，防止被替换的图片回调污染新会话。 */
 let ocrSnapshotLoadToken = 0
-/**
- * 是否正在等待编码图解码。
- *
- * Windows GDI 直采的原始像素是同步上屏的，不能走 <img> 的 load 回调；
- * 该标记把「编码图解码完成」与「原始像素已上屏」两条路径区分开，
- * 避免复用窗口时上一轮图片的残留尺寸被误当成新一轮画面。
- */
-let ocrSnapshotSourcePending = false
 /** 当前截图完成动画定时器及其所属会话。 */
 let screenshotAutoCloseTimer: number | null = null
 /** 当前图片动作的局部处理中状态，避免导出期间的普通提示覆盖即时反馈。 */
@@ -209,7 +197,7 @@ let textMoveState: { annotation: ScreenshotAnnotation } | null = null
 /** 当前标注对象是否正在通过控制柄或对象内部拖动。 */
 let annotationTransformActive = false
 /** 当前选区原图采样器，用于预览与导出共享马赛克颜色。 */
-let snapshotSampler: ((x: number, y: number) => string) | null = null
+let snapshotSampler: ((x: number, y: number, size?: number) => string) | null = null
 
 /**
  * 响应选区旁“译”按钮点击，并请求主进程捕获当前选中文字。
@@ -870,44 +858,14 @@ function buildScreenshotActionRequest(
 }
 
 /**
- * 生成带标注图片导出请求的基础元数据。
- * @param action 导出动作。
- * @param width 合成图片宽度。
- * @param height 合成图片高度。
- * @returns 请求元数据；当前选区无效时返回 null。
+ * 解码主进程 IPC 传来的 PNG，调用方绘制完成后应关闭位图。
+ * @param png 结构化克隆产生的 Uint8Array。
+ * @returns 解码后的位图，解码失败时拒绝。
  * @author zhenghq
  */
-function buildAnnotatedExportRequest(
-  action: ScreenshotAnnotatedExportRequest['action'],
-  width: number,
-  height: number
-): Omit<ScreenshotAnnotatedExportRequest, 'png'> | null {
-  if (!ocrMode || !currentRect) return null
-  if (currentRect.width < MIN_SELECTION_SIZE || currentRect.height < MIN_SELECTION_SIZE) return null
-  screenshotRequestSeq += 1
-  return {
-    action,
-    sessionId: currentOcrSessionId,
-    requestId: `screenshot-${Date.now()}-${screenshotRequestSeq}`,
-    bounds: { ...currentRect },
-    width,
-    height
-  }
-}
-
-/**
- * 加载主进程按需返回的原始分辨率选区 PNG。
- * @param dataUrl 原始分辨率选区 PNG data URL。
- * @returns 解码完成的图片；加载失败时返回 null。
- * @author zhenghq
- */
-function loadScreenshotExportImage(dataUrl: string): Promise<HTMLImageElement | null> {
-  return new Promise((resolve) => {
-    const image = new Image()
-    image.onload = () => resolve(image)
-    image.onerror = () => resolve(null)
-    image.src = dataUrl
-  })
+function decodeScreenshotPng(png: Uint8Array): Promise<ImageBitmap> {
+  // IPC 传输的是 ArrayBuffer 上的视图，不需要另切一份字节数组。
+  return createImageBitmap(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' }))
 }
 
 /**
@@ -942,135 +900,113 @@ function drawBlurredSourceRegion(
   const patch = document.createElement('canvas')
   patch.width = Math.max(1, Math.ceil(sourceWidth))
   patch.height = Math.max(1, Math.ceil(sourceHeight))
-  const patchContext = patch.getContext('2d')
-  if (!patchContext) return
-  patchContext.filter = `blur(${Math.max(0, radius) * Math.max(scaleX, scaleY)}px)`
-  patchContext.drawImage(
-    source,
-    sourceX,
-    sourceY,
-    sourceWidth,
-    sourceHeight,
-    0,
-    0,
-    patch.width,
-    patch.height
-  )
-  target.drawImage(
-    patch,
-    bounds.x,
-    bounds.y,
-    bounds.width,
-    bounds.height
-  )
+  try {
+    const patchContext = patch.getContext('2d')
+    if (!patchContext) return
+    patchContext.filter = `blur(${Math.max(0, radius) * Math.max(scaleX, scaleY)}px)`
+    patchContext.drawImage(source, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, patch.width, patch.height)
+    target.drawImage(patch, bounds.x, bounds.y, bounds.width, bounds.height)
+  } finally {
+    patch.width = patch.height = 0
+  }
 }
 
 /**
- * 将当前选区原图与全部标注合成为带标注 PNG。
- * @returns 带标注导出请求；合成失败时返回 null。
+ * 未标注时直接提交原图裁剪请求；有标注时按需读取选区原图并合成 PNG。
+ * @param action 复制或保存动作。
+ * @returns 原图或带标注请求；无效或已过期时返回 null。
  * @author zhenghq
  */
 async function buildAnnotatedExportPayload(
   action: ScreenshotAnnotatedExportRequest['action']
-): Promise<ScreenshotAnnotatedExportRequest | null> {
-  if (!ocrMode || !currentRect || !hasOcrSnapshotImage()) return null
-  // 覆盖层显示的是原始像素，但带标注导出需要「选区裁剪 + 标注」的合成结果，
-  // 因此这里仍按需向主进程请求当前选区的原始分辨率 PNG，保证导出与识别同源。
-  let exportImageResult: Awaited<ReturnType<typeof window.api.requestOcrSelectionExportImage>>
-  try {
-    exportImageResult = await window.api.requestOcrSelectionExportImage({
-      sessionId: currentOcrSessionId,
-      bounds: { ...currentRect }
-    })
-  } catch {
-    return null
-  }
-  const exportImage = await loadScreenshotExportImage(exportImageResult.dataUrl)
-  if (!exportImage || exportImage.naturalWidth === 0 || exportImage.naturalHeight === 0) return null
-  // 主进程返回的原图已按当前选区裁剪，因此缩放基准是选区而不是整块覆盖层。
-  const exportScale = computeExportScale(currentRect, {
-    width: exportImage.naturalWidth,
-    height: exportImage.naturalHeight
-  })
-  const canvasSize = computeExportCanvasSize(currentRect, exportScale)
+): Promise<ScreenshotOcrActionRequest | ScreenshotAnnotatedExportRequest | null> {
+  const request = buildScreenshotActionRequest(action)
+  if (!request || !hasOcrSnapshotImage()) return null
+  const annotations = annotationController.annotations
+  if (annotations.length === 0) return request
+  const rect = currentRect
+  const token = ocrSnapshotLoadToken
   const canvas = document.createElement('canvas')
-  canvas.width = canvasSize.width
-  canvas.height = canvasSize.height
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return null
-  ctx.drawImage(
-    exportImage,
-    0,
-    0,
-    exportImage.naturalWidth,
-    exportImage.naturalHeight,
-    0,
-    0,
-    canvasSize.width,
-    canvasSize.height
-  )
-  ctx.setTransform(canvasSize.scaleX, 0, 0, canvasSize.scaleY, 0, 0)
-  drawAnnotations(ctx, annotationController.annotations, {
-    sampleColor: (x, y) => sampleSnapshotColor(x, y),
-    drawSourceRegion: (target, bounds, radius) => {
-      drawBlurredSourceRegion(
-        target,
-        exportImage,
-        bounds,
-        radius,
-        exportScale.scaleX,
-        exportScale.scaleY
-      )
-    },
-    viewport: { width: currentRect.width, height: currentRect.height }
-  })
-  const dataUrl = canvas.toDataURL('image/png')
-  const base64 = dataUrl.slice('data:image/png;base64,'.length)
-  const binary = atob(base64)
-  const png = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index += 1) {
-    png[index] = binary.charCodeAt(index)
+  let exportImage: ImageBitmap | undefined
+  try {
+    const result = await window.api.requestOcrSelectionExportImage({
+      sessionId: request.sessionId,
+      bounds: request.bounds
+    })
+    if (token !== ocrSnapshotLoadToken || rect !== currentRect) return null
+    const image = exportImage = await decodeScreenshotPng(result.png)
+    if (token !== ocrSnapshotLoadToken || rect !== currentRect) return null
+    const { bounds } = request
+    const exportScale = computeExportScale(bounds, image)
+    const canvasSize = computeExportCanvasSize(bounds, exportScale)
+    canvas.width = canvasSize.width
+    canvas.height = canvasSize.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.drawImage(image, 0, 0, canvasSize.width, canvasSize.height)
+    ctx.setTransform(canvasSize.scaleX, 0, 0, canvasSize.scaleY, 0, 0)
+    drawAnnotations(ctx, annotations, {
+      sampleColor: sampleSnapshotColor,
+      drawSourceRegion: (target, region, radius) => {
+        drawBlurredSourceRegion(target, image, region, radius, exportScale.scaleX, exportScale.scaleY)
+      },
+      viewport: { width: bounds.width, height: bounds.height }
+    })
+    image.close()
+    exportImage = undefined
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+    canvas.width = canvas.height = 0
+    if (!blob || blob.size === 0 || blob.size > SCREENSHOT_ANNOTATION_LIMITS.maxExportBytes ||
+        token !== ocrSnapshotLoadToken || rect !== currentRect) return null
+    const png = new Uint8Array(await blob.arrayBuffer())
+    return { ...request, action, width: canvasSize.width, height: canvasSize.height, png }
+  } finally {
+    exportImage?.close()
+    canvas.width = canvas.height = 0
   }
-  if (png.byteLength === 0 || png.byteLength > SCREENSHOT_ANNOTATION_LIMITS.maxExportBytes) return null
-  const request = buildAnnotatedExportRequest(action, canvasSize.width, canvasSize.height)
-  if (!request) return null
-  return { ...request, png }
 }
 
 /**
- * 同步标注画布尺寸与 device pixel ratio，并将画布移动到当前选区位置。
- * @returns 画布 2D 上下文是否可用。
+ * 同步标注预览画布，限制 backing store 大小并将画布移动到当前选区位置。
+ * @param canvas 当前确实需要绘制的图层。
+ * @param rect 图层对应的选区。
+ * @returns 无返回值。
  * @author zhenghq
  */
-function syncAnnotationCanvas(): boolean {
-  if (!currentRect) {
-    ocrAnnotationCanvas.hidden = true
-    ocrAnnotationPreview.hidden = true
-    return false
-  }
+function syncAnnotationCanvas(canvas: HTMLCanvasElement, rect: OcrSelectionBounds): void {
   const dpr = Math.max(1, window.devicePixelRatio || 1)
-  for (const canvas of [ocrAnnotationCanvas, ocrAnnotationPreview]) {
-    canvas.hidden = false
-    canvas.style.left = `${currentRect.x}px`
-    canvas.style.top = `${currentRect.y}px`
-    canvas.style.width = `${currentRect.width}px`
-    canvas.style.height = `${currentRect.height}px`
-    canvas.width = Math.round(currentRect.width * dpr)
-    canvas.height = Math.round(currentRect.height * dpr)
-  }
-  return true
+  canvas.style.left = `${rect.x}px`
+  canvas.style.top = `${rect.y}px`
+  canvas.style.width = `${rect.width}px`
+  canvas.style.height = `${rect.height}px`
+  const { width, height } = computeAnnotationPreviewSize(rect, dpr)
+  if (canvas.width !== width) canvas.width = width
+  if (canvas.height !== height) canvas.height = height
+  canvas.hidden = false
 }
 
 /**
- * 获取正式标注画布上下文并设置高 DPI 变换。
+ * 隐藏空图层并释放它的像素缓冲。
+ * @param canvas 不再需要绘制的标注画布。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function releaseAnnotationCanvas(canvas: HTMLCanvasElement): void {
+  canvas.hidden = true
+  if (canvas.width !== 0) canvas.width = 0
+  if (canvas.height !== 0) canvas.height = 0
+}
+
+/**
+ * 获取正式标注画布上下文，用实际像素比例绘制逻辑坐标。
  * @returns 画布上下文。
  * @author zhenghq
  */
 function getCommittedAnnotationContext(): CanvasRenderingContext2D | null {
   const ctx = ocrAnnotationCanvas.getContext('2d')
   if (!ctx || !currentRect) return null
-  const dpr = Math.max(1, window.devicePixelRatio || 1)
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  const { scaleX, scaleY } = computeExportScale(currentRect, ocrAnnotationCanvas)
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0)
   return ctx
 }
 
@@ -1078,11 +1014,13 @@ function getCommittedAnnotationContext(): CanvasRenderingContext2D | null {
  * 从预览截图指定位置采样颜色，用于马赛克块显示。
  * @param x 选区相对 x 坐标。
  * @param y 选区相对 y 坐标。
+ * @param size 马赛克块的逻辑像素边长。
  * @returns 采样颜色。
  * @author zhenghq
  */
-function sampleSnapshotColor(x: number, y: number): string {
-  return snapshotSampler?.(x, y) ?? 'rgba(128, 128, 128, 0.9)'
+function sampleSnapshotColor(x: number, y: number, size?: number): string {
+  snapshotSampler ??= createSnapshotSampler()
+  return snapshotSampler?.(x, y, size) ?? 'rgba(128, 128, 128, 0.9)'
 }
 
 /**
@@ -1098,8 +1036,6 @@ function clearOcrSnapshotCanvas(): void {
   ocrSnapshot.hidden = true
   ocrSnapshot.width = 0
   ocrSnapshot.height = 0
-  ocrSnapshotSourcePending = false
-  ocrSnapshotSource.removeAttribute('src')
 }
 
 /**
@@ -1152,13 +1088,16 @@ function applyRawOcrSnapshot(
  * @returns 基于选区相对坐标的采样函数；图片未加载或画布不可用时返回 null。
  * @author zhenghq
  */
-function createSnapshotSampler(): ((x: number, y: number) => string) | null {
+function createSnapshotSampler(): typeof snapshotSampler {
   if (!currentRect || !hasOcrSnapshotImage()) {
     return null
   }
   const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(currentRect.width))
-  canvas.height = Math.max(1, Math.round(currentRect.height))
+  const ratio = Math.min(1, SNAPSHOT_SAMPLER_MAX_SIDE / Math.max(currentRect.width, currentRect.height))
+  const width = canvas.width = Math.max(1, Math.round(currentRect.width * ratio))
+  const height = canvas.height = Math.max(1, Math.round(currentRect.height * ratio))
+  const ratioX = width / currentRect.width
+  const ratioY = height / currentRect.height
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) return null
   const scale = computeExportScale(getOverlaySize(), {
@@ -1176,23 +1115,25 @@ function createSnapshotSampler(): ((x: number, y: number) => string) | null {
     canvas.width,
     canvas.height
   )
+  const data = ctx.getImageData(0, 0, width, height).data
+  canvas.width = canvas.height = 0
   return (x: number, y: number, size = 1): string => {
-    const radius = Math.max(0, Math.round(size / 2))
-    const left = Math.max(0, Math.min(canvas.width - 1, Math.round(x) - radius))
-    const top = Math.max(0, Math.min(canvas.height - 1, Math.round(y) - radius))
-    const right = Math.min(canvas.width, Math.max(left + 1, Math.round(x) + radius))
-    const bottom = Math.min(canvas.height, Math.max(top + 1, Math.round(y) + radius))
-    const data = ctx.getImageData(left, top, right - left, bottom - top).data
+    const left = Math.max(0, Math.min(width - 1, Math.floor((x - size / 2) * ratioX)))
+    const top = Math.max(0, Math.min(height - 1, Math.floor((y - size / 2) * ratioY)))
+    const right = Math.min(width, Math.max(left + 1, Math.ceil((x + size / 2) * ratioX)))
+    const bottom = Math.min(height, Math.max(top + 1, Math.ceil((y + size / 2) * ratioY)))
     let red = 0
     let green = 0
     let blue = 0
     let alpha = 0
-    const pixelCount = Math.max(1, data.length / 4)
-    for (let index = 0; index < data.length; index += 4) {
-      red += data[index] ?? 0
-      green += data[index + 1] ?? 0
-      blue += data[index + 2] ?? 0
-      alpha += data[index + 3] ?? 255
+    const pixelCount = (right - left) * (bottom - top)
+    for (let row = top; row < bottom; row += 1) {
+      for (let index = (row * width + left) * 4; index < (row * width + right) * 4; index += 4) {
+        red += data[index] ?? 0
+        green += data[index + 1] ?? 0
+        blue += data[index + 2] ?? 0
+        alpha += data[index + 3] ?? 255
+      }
     }
     return `rgba(${Math.round(red / pixelCount)}, ${Math.round(green / pixelCount)}, ${Math.round(blue / pixelCount)}, ${(alpha / pixelCount / 255).toFixed(3)})`
   }
@@ -1204,15 +1145,22 @@ function createSnapshotSampler(): ((x: number, y: number) => string) | null {
  * @author zhenghq
  */
 function redrawAnnotations(): void {
-  const ctx = getCommittedAnnotationContext()
   const rect = currentRect
-  if (!ctx || !rect) return
+  const visibleAnnotations = annotationController.visibleAnnotations
+  if (!rect || visibleAnnotations.length === 0) {
+    releaseAnnotationCanvas(ocrAnnotationCanvas)
+    updateAnnotationSelectionBox()
+    return
+  }
+  syncAnnotationCanvas(ocrAnnotationCanvas, rect)
+  const ctx = getCommittedAnnotationContext()
+  if (!ctx) return
   ctx.clearRect(0, 0, rect.width, rect.height)
   const snapshotScale = computeExportScale(getOverlaySize(), {
     width: ocrSnapshot.width,
     height: ocrSnapshot.height
   })
-  drawAnnotations(ctx, annotationController.visibleAnnotations, {
+  drawAnnotations(ctx, visibleAnnotations, {
     sampleColor: sampleSnapshotColor,
     drawSourceRegion: (target, bounds, radius) => {
       drawBlurredSourceRegion(
@@ -1232,39 +1180,40 @@ function redrawAnnotations(): void {
 }
 
 /**
- * 重绘临时标注预览层。
+ * 按实际画布像素比例重绘临时标注预览层。
  * @returns 无返回值。
  * @author zhenghq
  */
 function redrawAnnotationPreview(): void {
-  const ctx = ocrAnnotationPreview.getContext('2d')
   const rect = currentRect
-  if (!ctx || !rect) return
-  const dpr = Math.max(1, window.devicePixelRatio || 1)
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-  ctx.clearRect(0, 0, rect.width, rect.height)
-  if (annotationController.preview) {
-    const snapshotScale = computeExportScale(getOverlaySize(), {
-      width: ocrSnapshot.width,
-      height: ocrSnapshot.height
-    })
-    drawAnnotations(ctx, [annotationController.preview], {
-      sampleColor: sampleSnapshotColor,
-      drawSourceRegion: (target, bounds, radius) => {
-        drawBlurredSourceRegion(
-          target,
-          ocrSnapshot,
-          bounds,
-          radius,
-          snapshotScale.scaleX,
-          snapshotScale.scaleY,
-          rect.x * snapshotScale.scaleX,
-          rect.y * snapshotScale.scaleY
-        )
-      },
-      viewport: { width: rect.width, height: rect.height }
-    })
+  const preview = annotationController.preview
+  if (!rect || !preview) {
+    releaseAnnotationCanvas(ocrAnnotationPreview)
+    return
   }
+  syncAnnotationCanvas(ocrAnnotationPreview, rect)
+  const ctx = ocrAnnotationPreview.getContext('2d')
+  if (!ctx) return
+  const { scaleX, scaleY } = computeExportScale(rect, ocrAnnotationPreview)
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0)
+  ctx.clearRect(0, 0, rect.width, rect.height)
+  const snapshotScale = computeExportScale(getOverlaySize(), ocrSnapshot)
+  drawAnnotations(ctx, [preview], {
+    sampleColor: sampleSnapshotColor,
+    drawSourceRegion: (target, bounds, radius) => {
+      drawBlurredSourceRegion(
+        target,
+        ocrSnapshot,
+        bounds,
+        radius,
+        snapshotScale.scaleX,
+        snapshotScale.scaleY,
+        rect.x * snapshotScale.scaleX,
+        rect.y * snapshotScale.scaleY
+      )
+    },
+    viewport: { width: rect.width, height: rect.height }
+  })
 }
 
 /**
@@ -1649,11 +1598,9 @@ function resetAnnotationSession(): void {
   ocrColorPanel.hidden = true
   ocrColorToggle.setAttribute('aria-expanded', 'false')
   ocrTextInput.hidden = true
-  syncAnnotationCanvas()
-  const ctx = getCommittedAnnotationContext()
-  ctx?.clearRect(0, 0, ocrAnnotationCanvas.width, ocrAnnotationCanvas.height)
-  const previewCtx = ocrAnnotationPreview.getContext('2d')
-  previewCtx?.clearRect(0, 0, ocrAnnotationPreview.width, ocrAnnotationPreview.height)
+  snapshotSampler = null
+  releaseAnnotationCanvas(ocrAnnotationCanvas)
+  releaseAnnotationCanvas(ocrAnnotationPreview)
   updateAnnotationUi()
 }
 
@@ -1752,18 +1699,20 @@ function translateCurrentOcrSelection(): void {
  */
 function copyCurrentOcrSelectionImage(): void {
   if (pendingScreenshotRequestId || screenshotActionPending) return
+  const token = ocrSnapshotLoadToken
   screenshotActionPending = 'copy-image'
   renderOcrTip(t('selection.copyingImage'))
   ocrCopyImageButton.disabled = true
   void (async () => {
     try {
       const request = await buildAnnotatedExportPayload('copy-image')
+      if (token !== ocrSnapshotLoadToken) return
       if (!request) throw new Error(t('selection.screenshotNotReady'))
       pendingScreenshotRequestId = request.requestId
-      // 保留未标注原路径作为兜底调用锚点，带标注导出失败时仍可提交原图选区。
-      if (!request.png) window.api.copyOcrSelectionImage(buildScreenshotActionRequest('copy-image')!)
-      else window.api.copyAnnotatedOcrSelectionImage(request)
+      if ('png' in request) window.api.copyAnnotatedOcrSelectionImage(request)
+      else window.api.copyOcrSelectionImage(request)
     } catch (error) {
+      if (token !== ocrSnapshotLoadToken) return
       pendingScreenshotRequestId = null
       screenshotActionPending = null
       updateOcrImageActionAvailability()
@@ -1784,17 +1733,20 @@ function copyCurrentOcrSelectionImage(): void {
  */
 function saveCurrentOcrSelectionImage(): void {
   if (pendingScreenshotRequestId || screenshotActionPending) return
+  const token = ocrSnapshotLoadToken
   screenshotActionPending = 'save-image'
   renderOcrTip(t('selection.preparingSave'))
   ocrSaveImageButton.disabled = true
   void (async () => {
     try {
       const request = await buildAnnotatedExportPayload('save-image')
+      if (token !== ocrSnapshotLoadToken) return
       if (!request) throw new Error(t('selection.screenshotNotReady'))
       pendingScreenshotRequestId = request.requestId
-      if (!request.png) window.api.saveOcrSelectionImage(buildScreenshotActionRequest('save-image')!)
-      else window.api.saveAnnotatedOcrSelectionImage(request)
+      if ('png' in request) window.api.saveAnnotatedOcrSelectionImage(request)
+      else window.api.saveOcrSelectionImage(request)
     } catch (error) {
+      if (token !== ocrSnapshotLoadToken) return
       pendingScreenshotRequestId = null
       screenshotActionPending = null
       updateOcrImageActionAvailability()
@@ -1876,7 +1828,10 @@ function scheduleScreenshotAutoClose(): void {
  * @author zhenghq
  */
 function renderSelectionRect(rect: OcrSelectionBounds | null): void {
+  snapshotSampler = null
   if (!rect || rect.width <= 0 || rect.height <= 0) {
+    releaseAnnotationCanvas(ocrAnnotationCanvas)
+    releaseAnnotationCanvas(ocrAnnotationPreview)
     ocrSelectionBox.hidden = true
     ocrSelectionBox.style.pointerEvents = quickOcrAutoTranslate ? 'none' : 'auto'
     currentRect = null
@@ -1900,8 +1855,6 @@ function renderSelectionRect(rect: OcrSelectionBounds | null): void {
   renderOcrToolbar()
   if (quickOcrAutoTranslate) return
   annotationController.setSelection(rect)
-  snapshotSampler = createSnapshotSampler()
-  syncAnnotationCanvas()
   redrawAnnotations()
   redrawAnnotationPreview()
 }
@@ -2086,7 +2039,7 @@ function updateOcrImageActionAvailability(): void {
  * @returns 无返回值。
  * @author zhenghq
  */
-function applyOcrSnapshot(payload: OcrSelectionSnapshotPayload): void {
+async function applyOcrSnapshot(payload: OcrSelectionSnapshotPayload): Promise<void> {
   if (!ocrMode || payload.sessionId !== currentOcrSessionId) return
   if (windowSelectionState) {
     windowSelectionState = reduceScreenshotWindowSelectionState(windowSelectionState, { type: 'snapshot', payload })
@@ -2101,29 +2054,34 @@ function applyOcrSnapshot(payload: OcrSelectionSnapshotPayload): void {
   updateOcrImageActionAvailability()
   renderOcrTip()
   // 快捷 OCR 只依赖主进程内存快照，收到负载即可提交，避免等待整屏 PNG 解码与画布拷贝。
-  flushPendingQuickOcrSelection()
-  // 提交会同步退出并清空当前会话，后续预览解码与画布写入已无意义。
-  if (quickOcrAutoTranslate) return
-  ocrSnapshot.dataset.sessionId = String(payload.sessionId)
-  ocrSnapshot.dataset.loadToken = String(loadToken)
-  // Windows GDI 直采路径直接贴原始像素，同步完成，不需要等解码回调。
-  if (payload.pixels) {
-    // 清掉可能残留的编码图待解码标记，避免旧图片的 load 回调把上一轮画面重绘上来。
-    ocrSnapshotSourcePending = false
-    if (applyRawOcrSnapshot(payload, payload.sessionId, loadToken)) {
-      handleOcrSnapshotLoad()
+  if (quickOcrAutoTranslate) {
+    flushPendingQuickOcrSelection()
+    return
+  }
+  try {
+    if (payload.pixels) {
+      if (!applyRawOcrSnapshot(payload, payload.sessionId, loadToken)) throw new Error('Invalid snapshot pixels')
     } else {
+      if (!payload.png?.byteLength) throw new Error('Missing snapshot PNG')
+      const bitmap = await decodeScreenshotPng(payload.png)
+      try {
+        if (!ocrMode || payload.sessionId !== currentOcrSessionId || loadToken !== ocrSnapshotLoadToken) return
+        ocrSnapshot.width = bitmap.width
+        ocrSnapshot.height = bitmap.height
+        const ctx = ocrSnapshot.getContext('2d', { alpha: false })
+        if (!ctx) throw new Error('Missing snapshot canvas context')
+        ctx.drawImage(bitmap, 0, 0)
+        ocrSnapshot.hidden = false
+      } finally {
+        bitmap.close()
+      }
+    }
+    handleOcrSnapshotLoad()
+  } catch {
+    if (ocrMode && payload.sessionId === currentOcrSessionId && loadToken === ocrSnapshotLoadToken) {
       handleOcrSnapshotError()
     }
-    return
   }
-  if (!payload.imageDataUrl) {
-    handleOcrSnapshotError()
-    return
-  }
-  // 回退路径与 macOS/Linux 仍是 PNG data URL，交给 <img> 解码后再贴到画布。
-  ocrSnapshotSourcePending = true
-  ocrSnapshotSource.src = payload.imageDataUrl
 }
 
 /**
@@ -2139,38 +2097,20 @@ function handleOcrSelectionFailed(payload: OcrSelectionFailedPayload): void {
 }
 
 /**
- * 截图资源完成解码后刷新原图采样器与已有标注，避免加载竞态导致马赛克和导出失效。
+ * 截图像素写入后启用图像动作，并刷新依赖原图的标注。
  * @returns 无返回值。
  * @author zhenghq
  */
 function handleOcrSnapshotLoad(): void {
-  if (!ocrMode || Number(ocrSnapshot.dataset.sessionId) !== currentOcrSessionId ||
-      Number(ocrSnapshot.dataset.loadToken) !== ocrSnapshotLoadToken) return
-  // 编码图路径：把解码完成的图片贴到快照画布，保证后续采样与导出统一读取画布。
-  if (ocrSnapshotSourcePending && ocrSnapshotSource.naturalWidth > 0) {
-    ocrSnapshotSourcePending = false
-    ocrSnapshot.width = ocrSnapshotSource.naturalWidth
-    ocrSnapshot.height = ocrSnapshotSource.naturalHeight
-    const ctx = ocrSnapshot.getContext('2d', { alpha: false })
-    if (!ctx) return
-    ctx.drawImage(ocrSnapshotSource, 0, 0)
-    // 编码图路径同样先贴图再显示画布，避免解码期间以黑底上屏。
-    ocrSnapshot.hidden = false
-  }
-  // 注意：这里不能用 hasOcrSnapshotImage() 做守卫。该函数要求状态已经是 ready，
-  // 而本函数正是把状态从 loading 翻到 ready 的地方，先判断会形成死锁，
-  // 导致编码图与原始像素两条路径都无法就绪。改为直接校验画布是否已有像素。
   if (ocrSnapshot.width <= 0 || ocrSnapshot.height <= 0) return
   ocrSnapshotState = 'ready'
   renderOcrSelectionSize()
   updateOcrImageActionAvailability()
   renderOcrTip()
   if (ocrMode && currentRect) {
-    snapshotSampler = createSnapshotSampler()
     redrawAnnotations()
     redrawAnnotationPreview()
   }
-  flushPendingQuickOcrSelection()
 }
 
 /**
@@ -2179,9 +2119,7 @@ function handleOcrSnapshotLoad(): void {
  * @author zhenghq
  */
 function handleOcrSnapshotError(): void {
-  if (!ocrMode || Number(ocrSnapshot.dataset.sessionId) !== currentOcrSessionId ||
-      Number(ocrSnapshot.dataset.loadToken) !== ocrSnapshotLoadToken) return
-  ocrSnapshotSourcePending = false
+  clearOcrSnapshotCanvas()
   ocrSnapshotState = 'error'
   renderOcrSelectionSize()
   updateOcrImageActionAvailability()
@@ -2270,8 +2208,6 @@ function resetOcrSessionUi(): void {
   renderOcrPanel('hidden')
   hideOcrTooltip()
   clearOcrSnapshotCanvas()
-  ocrSnapshot.removeAttribute('data-session-id')
-  ocrSnapshot.removeAttribute('data-load-token')
   ocrPanelUserSize = null
   ocrPanelResizeState = null
   ocrPanelPinned = false
@@ -2693,9 +2629,6 @@ ocrTextInput.addEventListener('input', resizeTextInput)
 ocrTextInput.addEventListener('blur', handleTextInputBlur)
 ocrTextInput.addEventListener('pointerdown', (event) => event.stopPropagation())
 ocrTextInput.addEventListener('mousedown', (event) => event.stopPropagation())
-// 快照画布不会触发 load/error，解码回调必须绑定在临时 Image 上。
-ocrSnapshotSource.addEventListener('load', handleOcrSnapshotLoad)
-ocrSnapshotSource.addEventListener('error', handleOcrSnapshotError)
 window.addEventListener('mouseup', handleOcrMouseUp)
 window.addEventListener('keydown', handleKeyDown)
 ocrOverlay.addEventListener('mouseover', handleOcrTooltipHover)

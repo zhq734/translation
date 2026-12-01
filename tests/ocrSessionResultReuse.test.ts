@@ -199,7 +199,7 @@ test('会话终止点应清空识别结果缓存且 hide 不清空', () => {
   const failSource = sliceFunction(main, 'function failOcrSelectionCapture')
   assert.match(failSource, /ocrSessionResultCache\.clear\(\)/u, '采集失败应清空识别结果缓存')
 
-  const windowStart = main.indexOf('function getOcrSelectionWindow(): BrowserWindow')
+  const windowStart = main.indexOf('function getOcrSelectionWindow(bounds: CaptureBounds): BrowserWindow')
   const windowEnd = main.indexOf('\n}\n', windowStart)
   const windowSource = main.slice(windowStart, windowEnd)
   const hideStart = windowSource.indexOf("on('hide'")

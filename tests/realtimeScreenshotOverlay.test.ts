@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import test from 'node:test'
 import { extractIpcRegistration, readMainSource } from './helpers/mainSource.ts'
 
@@ -98,7 +99,7 @@ test('OCR 屏幕采集应与 Renderer 会话清理并行，只在显示前等待
   )
   assert.match(
     source,
-    /const capturePromise = captureOcrPreviewSnapshot\(display\.bounds\)\n[\s\S]*?Promise\.all\(/u,
+    /const capturePromise = captureOcrPreviewSnapshot\(display\.bounds\)[\s\S]*?Promise\.all\(\[[\s\S]*?capturePromise,/u,
     'Windows/macOS 的采集必须与 ready 回执并行汇合'
   )
   assert.ok(joinIndex > captureIndex, '采集与 ready 回执应在同一处汇合')
@@ -216,6 +217,7 @@ test('OCR 覆盖窗口应在 show 前发送 begin 清理旧会话', () => {
  */
 test('OCR ready 回执应严格校验当前 sessionId', () => {
   const readySource = extractIpcRegistration(main, 'ocr-selection:ready', 'on')
+  assert.match(readySource, /dependencies\.isOcrSelectionSender\(event\)/u)
   assert.match(readySource, /typeof sessionId !== 'number'/u)
   assert.match(readySource, /sessionId !== dependencies\.getOcrSelectionSessionId\(\)/u)
   assert.match(readySource, /dependencies\.resolveOcrSelectionReady\(true\)/u)
@@ -228,10 +230,11 @@ test('OCR ready 回执应严格校验当前 sessionId', () => {
  */
 test('OCR 覆盖窗口 ready 门禁应复用单次等待并处理失败与销毁', () => {
   const source = sliceFunction(main, 'function whenOcrSelectionWindowReady(')
-  assert.match(source, /webContents\.isLoading\(\)/u)
-  assert.match(source, /did-finish-load/u)
-  assert.match(source, /did-fail-load/u)
-  assert.match(source, /closed/u)
+  assert.match(source, /ocrSelectionWindowReadyPromises\.get\(win\)/u)
+  assert.match(source, /win\.isDestroyed\(\)/u)
+  const windowSource = sliceFunction(main, 'function getOcrSelectionWindow(')
+  assert.match(windowSource, /loadFile\([\s\S]*?ocrSelectionWindowReadyPromises\.set\(win, load\)/u)
+  assert.match(sliceFunction(main, 'async function openOcrSelection('), /await whenOcrSelectionWindowReady\(win\)[\s\S]*?catch[\s\S]*?win\.destroy\(\)/u)
   assert.match(main, /WeakMap<BrowserWindow, Promise<void>>/u)
 
   const sendSource = sliceFunction(main, 'function sendToOcrSelectionWindow(')
@@ -239,14 +242,40 @@ test('OCR 覆盖窗口 ready 门禁应复用单次等待并处理失败与销毁
 })
 
 /**
- * 校验预热窗口和真实截图入口共用 ready 门禁，保证 Windows/macOS 不分叉。
+ * 覆盖 Electron 导航完成后加载标志尚未复位的冷启动时序。
  * @returns 无返回值。
  * @author zhenghq
  */
-test('预热与截图入口应共用跨平台 OCR ready 门禁', () => {
-  const prewarmSource = sliceFunction(main, 'function prewarmScreenshotRuntime(')
+test('导航完成后即使仍报告加载中也应投递首个截图会话，只过滤销毁窗口和旧会话', () => {
+  const source = sliceFunction(main, 'function sendToOcrSelectionWindow(')
+  const require = createRequire(`${process.cwd()}/package.json`)
+  const { transformSync } = require('esbuild') as typeof import('esbuild')
+  const { code } = transformSync(`${source}\n}\n`, { loader: 'ts' })
+  const send = new Function('ocrSelectionSessionSeq', `${code}\nreturn sendToOcrSelectionWindow`)(2)
+  const received: unknown[] = []
+  const win = {
+    isDestroyed: () => false,
+    webContents: {
+      isLoading: () => true,
+      isLoadingMainFrame: () => true,
+      send: (channel: string, payload: unknown) => received.push([channel, payload])
+    }
+  }
+  const payload = { sessionId: 2 }
+  send(win, 'ocr-selection:begin', payload)
+  send(win, 'ocr-selection:snapshot', { sessionId: 1 })
+  send({ ...win, isDestroyed: () => true }, 'ocr-selection:begin', payload)
+  assert.deepEqual(received, [['ocr-selection:begin', payload]])
+})
+
+/**
+ * 校验按需创建的覆盖窗口仍受跨平台 ready 门禁保护。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('首次截图应按需创建覆盖窗口并等待跨平台 OCR ready 门禁', () => {
   const openSource = sliceFunction(main, 'async function openOcrSelection')
-  assert.match(prewarmSource, /getOcrSelectionWindow\(\)/u)
+  assert.match(openSource, /getOcrSelectionWindow\(/u)
   assert.match(main, /whenOcrSelectionWindowReady/u)
   assert.match(openSource, /whenOcrSelectionWindowReady\(win\)/u)
   assert.doesNotMatch(openSource, /process\.platform\s*===\s*['"]win32['"][\s\S]*?whenOcrSelectionWindowReady/u)
@@ -386,7 +415,7 @@ test('IPC 契约应拆成 begin / snapshot / failed', () => {
  */
 test('Renderer 应区分采集中态与快照就绪态', () => {
   assert.match(selectionRenderer, /function enterOcrSelectionMode\(payload: OcrSelectionBeginPayload\): void/u)
-  assert.match(selectionRenderer, /function applyOcrSnapshot\(payload: OcrSelectionSnapshotPayload\): void/u)
+  assert.match(selectionRenderer, /function applyOcrSnapshot\(payload: OcrSelectionSnapshotPayload\): Promise<void>/u)
   assert.match(selectionRenderer, /window\.api\.onOcrSelectionBegin\(enterOcrSelectionMode\)/u)
   assert.match(selectionRenderer, /window\.api\.onOcrSelectionSnapshot\(applyOcrSnapshot\)/u)
   assert.match(selectionRenderer, /window\.api\.onOcrSelectionFailed\(/u)
@@ -397,9 +426,9 @@ test('Renderer 应区分采集中态与快照就绪态', () => {
   assert.doesNotMatch(enterSource, /drawOcrSnapshot/u)
 
   const applySource = sliceFunction(selectionRenderer, 'function applyOcrSnapshot(')
-  // 快照可能是编码后的 data URL，也可能是 Windows 原始像素，两条路径都要支持
+  // 快照可能是 PNG 二进制，也可能是 Windows 原始像素。
   assert.match(applySource, /payload\.pixels/u, '应支持原始像素直传')
-  assert.match(applySource, /payload\.imageDataUrl/u, '应兼容编码图路径')
+  assert.match(applySource, /payload\.png/u, 'PNG 预览不经 base64')
   // 同会话快照到达后必须保留采集中已经拖出的选区（跨会话由 enterOcrSelectionMode 清理）
   assert.doesNotMatch(applySource, /currentRect\s*=\s*null/u)
 })
@@ -497,15 +526,15 @@ test('采集中态应禁用依赖图像的动作', () => {
 })
 
 /**
- * 校验应用就绪后空闲预创建覆盖窗口并预热 GDI。
+ * 校验应用就绪后仅预热 Windows 原生截图能力。
  * @returns 无返回值。
  * @author zhenghq
  */
-test('应用就绪后应空闲预创建覆盖窗口并预热 GDI', () => {
+test('应用就绪后只预热 GDI 与回退 helper，不创建隐藏覆盖窗口', () => {
   assert.match(main, /function prewarmScreenshotRuntime\(\): void/u)
   const source = sliceFunction(main, 'function prewarmScreenshotRuntime(')
   assert.match(source, /setTimeout|setImmediate/u)
-  assert.match(source, /getOcrSelectionWindow\(\)/u)
+  assert.doesNotMatch(source, /getOcrSelectionWindow\(/u)
   assert.match(source, /warmUpWindowsGdiCapture\(process\.platform\)/u)
   // 慢回退路径的 helper exe 编译同样必须前移：否则首次回退采集会在热路径上
   // 现场调用 csc 编译，额外增加 1~3 秒，用户观感仍是「按了没反应」。
@@ -608,11 +637,10 @@ test('OCR 会话重置应清理选区、面板、标注、图片、按钮和延�
  * @author zhenghq
  */
 test('旧快照异步回调不得更新新截图会话', () => {
-  // 编码图路径通过 Image load/error 回调落地，必须同时受会话 ID 与加载令牌保护。
-  const loadSource = sliceFunction(selectionRenderer, 'function handleOcrSnapshotLoad(')
-  assert.match(loadSource, /ocrSnapshot\.dataset\.sessionId/u)
-  assert.match(loadSource, /ocrSnapshot\.dataset\.loadToken/u)
-  assert.match(loadSource, /ocrSnapshotLoadToken/u)
+  // 解码完成后重新校验会话，已取消的解码结果也须关闭。
+  const loadSource = sliceFunction(selectionRenderer, 'function applyOcrSnapshot(')
+  assert.match(loadSource, /await decodeScreenshotPng[\s\S]*?payload\.sessionId !== currentOcrSessionId \|\| loadToken !== ocrSnapshotLoadToken/u)
+  assert.match(loadSource, /finally \{\s*bitmap\.close\(\)/u)
 
   // 原始像素直传是同步落地路径，同样必须在写入画布前校验会话与令牌。
   const rawSource = sliceFunction(selectionRenderer, 'function applyRawOcrSnapshot(')
@@ -658,7 +686,7 @@ test('取消截图应等清空画面上屏后再通知主进程隐藏窗口', ()
 })
 
 /**
- * 校验 OCR 覆盖窗口在创建时就使用覆盖全部显示器的边界，而不是 Electron 默认的 800×600。
+ * 校验 OCR 覆盖窗口首建仅使用目标显示器边界，避免分配联合屏幕大小的表面。
  *
  * Windows 上窗口会先按创建尺寸布局渲染进程内容，随后 `setBounds` 才撑到全屏；
  * 空快照画布在 `alpha: false` 下合成出的纯黑位图会随这次尺寸变化一起放大，
@@ -670,16 +698,12 @@ test('OCR 覆盖窗口创建时就应使用全屏边界，避免上屏时由小�
   const windowSource = sliceFunction(main, 'function getOcrSelectionWindow(')
   assert.match(
     windowSource,
-    /\.\.\.getOcrSelectionWindowBounds\(\)/u,
-    '覆盖窗口必须在创建时就铺满显示器，避免默认 800×600 被撑到全屏时出现放大动作'
-  )
-  assert.match(
-    main,
-    /function getOcrSelectionWindowBounds\(\): CaptureBounds/u,
-    '必须保留显示器联合边界计算函数供窗口创建使用'
+    /new BrowserWindow\(\{\s*\.\.\.bounds/u,
+    '覆盖窗口必须在创建时就铺满当前显示器'
   )
 
   const openSource = sliceFunction(main, 'async function openOcrSelection')
+  assert.match(openSource, /getOcrSelectionWindow\(display\.bounds\)/u)
   assert.match(openSource, /win\.setBounds\(display\.bounds\)/u, '仍应按光标所在显示器对齐边界')
   assert.match(openSource, /const currentBounds = win\.getBounds\(\)/u, '对齐前应先读取当前窗口边界')
   assert.match(
@@ -713,8 +737,8 @@ test('快照画布应在像素写入前保持隐藏，避免空画布合成整�
   assert.ok(rawShowIndex >= 0, '原始像素路径写入像素后必须显示画布')
   assert.ok(rawPutIndex >= 0 && rawShowIndex > rawPutIndex, '必须先写入像素再显示画布')
 
-  const loadSource = sliceFunction(selectionRenderer, 'function handleOcrSnapshotLoad(')
-  assert.match(loadSource, /ocrSnapshot\.hidden = false/u, '编码图路径贴图完成后必须显示画布')
+  const loadSource = sliceFunction(selectionRenderer, 'function applyOcrSnapshot(')
+  assert.match(loadSource, /ctx\.drawImage\(bitmap, 0, 0\)\s*ocrSnapshot\.hidden = false/u, '编码图路径贴图完成后必须显示画布')
 
   assert.match(
     selectionCss,

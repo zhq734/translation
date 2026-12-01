@@ -251,9 +251,10 @@ test('主进程应实现独立的截图动作提示窗口', () => {
   assert.match(toastHtml, /id="toast"/u)
   assert.match(toastRenderer, /window\.api\.onShowScreenshotToast/u)
   assert.match(toastRenderer, /window\.api\.showScreenshotToastWindow/u)
-  // 提示窗口由主进程控制隐藏，与截图窗口生命周期解耦
+  // 提示窗口由主进程定时销毁，与截图窗口生命周期解耦
   assert.match(main, /screenshotToastHideTimer/u)
-  assert.match(main, /screenshotToastWin\.hide\(\)/u)
+  const handlerStart = main.indexOf('function handleScreenshotToastShowWindow')
+  assert.match(main.slice(handlerStart, main.indexOf('\n}', handlerStart)), /win\.destroy\(\)/u)
 })
 
 /**
@@ -261,12 +262,12 @@ test('主进程应实现独立的截图动作提示窗口', () => {
  * @returns 无返回值。
  * @author zhenghq
  */
-test('截图 Toast 应使用独立暂停原因并在隐藏后恢复', () => {
+test('截图 Toast 应使用独立暂停原因并在销毁后恢复', () => {
   const showStart = main.indexOf('function showScreenshotToast')
   const showSource = main.slice(showStart, main.indexOf('/**', showStart + 1))
   const toastSource = main.slice(
-    main.indexOf('function handleScreenshotToastShowWindow'),
-    main.indexOf('/**', main.indexOf('function handleScreenshotToastShowWindow') + 1)
+    main.indexOf('function getScreenshotToastWindow'),
+    main.indexOf('/**', main.indexOf('function getScreenshotToastWindow') + 1)
   )
 
   // 必须在异步 Toast 渲染前立即暂停，避免截图窗口先关闭造成“译”图标闪现。
@@ -277,12 +278,13 @@ test('截图 Toast 应使用独立暂停原因并在隐藏后恢复', () => {
 })
 
 /**
- * 校验 Toast 预热并在新提示显示前清理旧隐藏任务，避免提示刚显示就被旧 timer 隐藏。
+ * 校验 Toast 按需创建并在新提示显示前清理旧隐藏任务。
  * @returns 无返回值。
  * @author zhenghq
  */
-test('截图 Toast 应预热且按消息重新计时', () => {
-  assert.match(main, /getScreenshotToastWindow\(\)/u)
+test('截图 Toast 应按需创建且按消息重新计时', () => {
+  assert.match(main, /function showScreenshotToast\([\s\S]*?win = getScreenshotToastWindow\(\)/u)
+  assert.match(main, /\bload\.catch\([\s\S]*?win\.destroy\(\)/u)
   const handlerStart = main.indexOf('function handleScreenshotToastShowWindow')
   const handlerEnd = main.indexOf('/**', handlerStart + 1)
   const handlerSource = main.slice(handlerStart, handlerEnd)

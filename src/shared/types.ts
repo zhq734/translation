@@ -574,8 +574,8 @@ export interface OcrSelectionSnapshotPayload {
   sessionId: number
   /** 快照对应的全局屏幕坐标区域，必须与 begin 一致。 */
   bounds: OcrSelectionBounds
-  /** 编码后的快照 data URL；Windows 原始像素直传路径不携带该字段。 */
-  imageDataUrl?: string
+  /** 无损 PNG 字节；原始像素直传或快捷 OCR 就绪事件不携带该字段。 */
+  png?: Uint8Array
   /** Windows GDI 原始 BGRA 像素；存在时渲染层直接上屏，不做解码与缩放。 */
   pixels?: OcrSelectionSnapshotPixels
   /** 与本快照同会话的本屏局部 DIP 窗口候选；省略或为空时降级手动框选。@author zhenghq */
@@ -887,10 +887,10 @@ export interface ScreenshotExportImageRequest {
   bounds: OcrSelectionBounds
 }
 
-/** 原始分辨率原图导出结果：主进程裁剪并编码后的无损 PNG data URL。 */
+/** 原始分辨率原图导出结果。 */
 export interface ScreenshotExportImageResult {
-  /** 原始分辨率选区 PNG data URL。 */
-  dataUrl: string
+  /** 原始分辨率选区 PNG 字节。 */
+  png: Uint8Array
 }
 
 /** 创建贴图请求：接收 Renderer 已合成的带标注 PNG。 */

@@ -16,7 +16,7 @@
   <body>
     <button id="translate" data-i18n-attr="title:selection.translateSelected;aria-label:selection.translateSelected" title="Translate selected text" aria-label="Translate selected text">译</button>
     <main id="ocr-overlay" class="ocr-overlay" data-i18n-attr="aria-label:selection.ocrCapture" aria-label="OCR screenshot capture" hidden>
-      <canvas id="ocr-snapshot" class="ocr-snapshot" aria-hidden="true" hidden></canvas>
+      <canvas id="ocr-snapshot" class="ocr-snapshot" width="0" height="0" aria-hidden="true" hidden></canvas>
       <div id="ocr-spotlight-mask" class="ocr-spotlight-mask" aria-hidden="true"></div>
       <div id="ocr-window-candidate" class="ocr-window-candidate" aria-hidden="true" hidden></div>
       <div id="ocr-window-label" class="ocr-window-label" aria-hidden="true" hidden></div>
@@ -29,8 +29,8 @@
           </div>
         </div>
       </section>
-      <canvas id="ocr-annotation-canvas" class="ocr-annotation-canvas" aria-hidden="true"></canvas>
-      <canvas id="ocr-annotation-preview" class="ocr-annotation-preview" aria-hidden="true"></canvas>
+      <canvas id="ocr-annotation-canvas" class="ocr-annotation-canvas" width="0" height="0" aria-hidden="true" hidden></canvas>
+      <canvas id="ocr-annotation-preview" class="ocr-annotation-preview" width="0" height="0" aria-hidden="true" hidden></canvas>
       <div id="ocr-annotation-selection" class="ocr-annotation-selection" hidden>
         <span class="ocr-annotation-resize-handle" data-annotation-handle="nw" aria-hidden="true"></span>
         <span class="ocr-annotation-resize-handle" data-annotation-handle="n" aria-hidden="true"></span>

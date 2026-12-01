@@ -18,7 +18,7 @@ test('手动翻译快捷键应复用固定弹窗入口并通知渲染进程聚�
 
 test('手动翻译快捷键不应重置已有草稿或译文状态', () => {
   const openStart = main.indexOf('function openManualTranslation')
-  const openEnd = main.indexOf('/**\n * 计算覆盖所有显示器的 OCR 框选窗口边界', openStart)
+  const openEnd = main.indexOf('\n}', openStart)
   const openSource = main.slice(openStart, openEnd)
   assert.ok(openStart >= 0)
   assert.ok(openEnd > openStart)

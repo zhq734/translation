@@ -135,6 +135,49 @@ test('helper 的 err 响应应拒绝请求而不是返回错误文本图片', as
   client.dispose()
 })
 
+test('拒绝超长响应头，旧 helper 的迟到输出不得污染新请求', async () => {
+  const oldHelper = new FakeMacosScreenCaptureHelper()
+  const newHelper = new FakeMacosScreenCaptureHelper()
+  const helpers = [oldHelper, newHelper]
+  const client = createMacosScreenCaptureClient({
+    helperPath: '/tmp/macos-screen-capture',
+    spawn: () => helpers.shift()!
+  })
+  const bounds = { x: 0, y: 0, width: 10, height: 10 }
+  const first = client.capture(bounds)
+  await waitFor(() => oldHelper.requests.length === 1)
+  const rejected = assert.rejects(first, /response header too long/u)
+  oldHelper.emitStdout(Buffer.from(`ok ${' '.repeat(1024)}1\nX`))
+  await rejected
+  assert.equal(oldHelper.killed, true)
+  const second = client.capture(bounds)
+  await waitFor(() => newHelper.requests.length === 1)
+  oldHelper.emitStdout(Buffer.from('ok 1\nX'))
+  newHelper.emitStdout(Buffer.from('ok 2\nYZ'))
+  assert.deepEqual(await second, Buffer.from('YZ'))
+  client.dispose()
+})
+
+test('helper 空闲后退出，下次截图按需重新启动', async () => {
+  const helpers = [new FakeMacosScreenCaptureHelper(), new FakeMacosScreenCaptureHelper()]
+  let spawnCount = 0
+  const client = createMacosScreenCaptureClient({
+    helperPath: '/tmp/macos-screen-capture',
+    spawn: () => helpers[spawnCount++]!,
+    idleTimeoutMs: 5
+  })
+  const bounds = { x: 0, y: 0, width: 10, height: 10 }
+  for (const helper of helpers) {
+    const pending = client.capture(bounds)
+    await waitFor(() => helper.requests.length === 1)
+    helper.emitStdout(Buffer.from('ok 1\nA'))
+    assert.deepEqual(await pending, Buffer.from('A'))
+    await waitFor(() => helper.killed)
+  }
+  assert.equal(spawnCount, 2)
+  client.dispose()
+})
+
 test('连续抓帧请求应严格串行执行', async () => {
   const helper = new FakeMacosScreenCaptureHelper()
   const client = createMacosScreenCaptureClient({

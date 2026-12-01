@@ -464,20 +464,22 @@ export function computeExportScale(
  * 按导出比例计算导出画布尺寸，并限制在最大像素数范围内。
  * @param bounds 当前选区逻辑矩形。
  * @param scale 导出缩放比例。
+ * @param maxPixels 像素预算，默认使用导出上限。
  * @returns 导出画布尺寸与实际使用的比例。
  * @author zhenghq
  */
 export function computeExportCanvasSize(
   bounds: Pick<OcrSelectionBounds, 'width' | 'height'>,
-  scale: { scaleX: number; scaleY: number }
+  scale: { scaleX: number; scaleY: number },
+  maxPixels: number = SCREENSHOT_ANNOTATION_LIMITS.maxExportPixels
 ): { width: number; height: number; scaleX: number; scaleY: number } {
   let width = Math.max(1, Math.round(bounds.width * scale.scaleX))
   let height = Math.max(1, Math.round(bounds.height * scale.scaleY))
   const pixels = width * height
-  if (pixels > SCREENSHOT_ANNOTATION_LIMITS.maxExportPixels) {
-    const shrink = Math.sqrt(SCREENSHOT_ANNOTATION_LIMITS.maxExportPixels / pixels)
-    width = Math.max(1, Math.floor(width * shrink))
-    height = Math.max(1, Math.floor(height * shrink))
+  if (pixels > maxPixels) {
+    const shrink = Math.sqrt(maxPixels / pixels)
+    width = Math.min(maxPixels, Math.max(1, Math.floor(width * shrink)))
+    height = Math.min(Math.floor(maxPixels / width), Math.max(1, Math.floor(height * shrink)))
   }
   return {
     width,
@@ -485,6 +487,17 @@ export function computeExportCanvasSize(
     scaleX: width / bounds.width,
     scaleY: height / bounds.height
   }
+}
+
+/**
+ * 限制单层标注预览的像素缓冲（RGBA 约 8 MB），不改变导出分辨率或标注坐标。
+ * @param bounds 当前选区逻辑矩形。
+ * @param dpr 屏幕设备像素比。
+ * @returns 预览画布尺寸和实际绘制比例。
+ * @author zhenghq
+ */
+export function computeAnnotationPreviewSize(bounds: Pick<OcrSelectionBounds, 'width' | 'height'>, dpr: number) {
+  return computeExportCanvasSize(bounds, { scaleX: dpr, scaleY: dpr }, 2_000_000)
 }
 
 /**
