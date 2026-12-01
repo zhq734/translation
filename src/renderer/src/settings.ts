@@ -2597,7 +2597,7 @@ async function checkAi(): Promise<void> {
 }
 
 /**
- * 显示独立 AI 模型通道和其他 API；不可用通道仍可通过拖放或按钮调整顺序。
+ * 显示通道优先级，标出第一个可用通道；所有通道均可拖动或使用箭头排序。
  * @param settings 当前已保存设置。
  * @returns 无返回值。
  * @author zhenghq
@@ -2608,17 +2608,32 @@ function renderTranslationChannelOrder(settings: Settings): void {
   translationChannelOrderList.setAttribute('aria-label', t('settings.channels.title'))
   translationChannelOrderList.setAttribute('aria-busy', String(translationChannelOrderBusy))
   const channels = getTranslationChannels(settings)
+  let hasAvailableChannel = false
   translationChannelOrderList.replaceChildren(...channels.map(({ id, model }, index) => {
     const row = document.createElement('li')
     row.dataset.channelId = id
+    const available = isTranslationChannelAvailable(id, settings)
+    if (available && !hasAvailableChannel) {
+      row.dataset.priority = 'first-available'
+      hasAvailableChannel = true
+    }
     const content = document.createElement('div')
     content.className = 'channel-order-row'
     const label = document.createElement('span')
     label.className = 'channel-order-label'
     const name = translationChannelLabel(id, settings, localeRuntime.translator)
     const channel = model ? t('settings.channelOrder.aiModel', { name }) : name
-    label.textContent = channel
-    if (!isTranslationChannelAvailable(id, settings)) {
+    const title = document.createElement('span')
+    title.className = 'channel-order-name'
+    title.textContent = name
+    label.append(title)
+    if (model) {
+      const type = document.createElement('span')
+      type.className = 'channel-order-ai'
+      type.textContent = 'AI'
+      label.append(type)
+    }
+    if (!available) {
       const unavailable = document.createElement('span')
       unavailable.className = 'channel-order-unavailable'
       unavailable.textContent = t('settings.channelOrder.unavailable')
@@ -2626,21 +2641,27 @@ function renderTranslationChannelOrder(settings: Settings): void {
     }
     const handle = document.createElement('span')
     handle.className = 'channel-order-handle'
-    handle.textContent = '⠿'
+    handle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01"/></svg>'
     handle.title = t('settings.channelOrder.drag', { channel })
     handle.setAttribute('aria-hidden', 'true')
     handle.draggable = !translationChannelOrderBusy
     bindTranslationChannelDrag(row, handle, id)
+    const rank = document.createElement('span')
+    rank.className = 'channel-order-rank'
+    rank.textContent = String(index + 1).padStart(2, '0')
+    rank.setAttribute('aria-hidden', 'true')
     const identity = document.createElement('div')
     identity.className = 'channel-order-identity'
-    identity.append(handle, label)
+    identity.append(handle, rank, label)
     const actions = document.createElement('div')
     actions.className = 'channel-order-actions'
     for (const direction of [-1, 1] as const) {
       const button = document.createElement('button')
       button.type = 'button'
-      button.className = 'btn'
-      button.textContent = direction < 0 ? '↑' : '↓'
+      button.className = 'channel-order-move'
+      button.innerHTML = direction < 0
+        ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12V4m-3 3 3-3 3 3"/></svg>'
+        : '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4v8m-3-3 3 3 3-3"/></svg>'
       const description = t(direction < 0 ? 'settings.channelOrder.up' : 'settings.channelOrder.down', { channel })
       button.setAttribute('aria-label', description)
       button.title = description

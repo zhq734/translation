@@ -697,10 +697,11 @@
           <header class="settings-panel-heading">
             <h2 data-i18n="settings.tab.translationServices">Translation Services</h2>
           </header>
-          <section>
-            <h2 data-i18n="settings.channels.title">Selection translation channel order</h2>
-            <p class="hint" data-i18n="settings.channels.hint">In automatic mode, available channels are tried from top to bottom. Drag a channel by its handle to the top or bottom half of another row, or use the up and down buttons. Changes are saved immediately.</p>
-            <ol class="channel-order-list"></ol>
+          <section class="channel-order-section">
+            <h2 data-i18n="settings.channels.title">Selection translation priority</h2>
+            <p class="hint" data-i18n="settings.channels.hint">Automatic mode tries channels from top to bottom, skipping unavailable ones.</p>
+            <ol class="channel-order-list" role="list"></ol>
+            <p class="hint channel-order-reorder-hint" data-i18n="settings.channelOrder.reorderHint">Drag the handles or use the arrows to reorder. Changes are saved automatically.</p>
             <details>
               <summary class="translation-service-notes"></summary>
               <ul class="channels">

@@ -28,6 +28,7 @@ class Element extends EventTarget {
   textContent = ''
   checked = false
   disabled = false
+  draggable = false
   hidden = true
   className = ''
   title = ''
@@ -181,7 +182,7 @@ test('设置页提供可访问的模型列表、添加按钮及通道顺序区�
   const ui = fixture(initial)
   for (const key of [
     'settings.multiAi.add', 'settings.multiAi.displayName', 'settings.channelOrder.up', 'settings.channelOrder.unavailable', 'settings.channelOrder.drag',
-    'settings.channels.title', 'settings.channels.hint', 'settings.ai.check'
+    'settings.channels.title', 'settings.channels.hint', 'settings.channelOrder.reorderHint', 'settings.ai.check'
   ]) {
     assert.ok(en.has(key), key)
     assert.ok(zh.has(key), key)
@@ -190,8 +191,10 @@ test('设置页提供可访问的模型列表、添加按钮及通道顺序区�
   assert.equal(ui.aiModelAdd.textContent, en.t('settings.multiAi.add'))
   assert.equal(ui.aiModelsList.attributes['aria-label'], en.t('settings.multiAi.title'))
   assert.equal(ui.translationChannelOrderList.attributes['aria-label'], en.t('settings.channels.title'))
-  assert.match(en.t('settings.channels.hint'), /top to bottom.*Drag .*handle.*up and down/u)
-  assert.match(zh.t('settings.channels.hint'), /从上到下.*手柄.*上移或下移/u)
+  assert.match(en.t('settings.channels.hint'), /top to bottom.*skip.*unavailable/u)
+  assert.match(zh.t('settings.channels.hint'), /从上到下.*跳过不可用/u)
+  assert.match(en.t('settings.channelOrder.reorderHint'), /Drag.*arrows.*saved automatically/u)
+  assert.match(zh.t('settings.channelOrder.reorderHint'), /拖动.*箭头.*自动保存/u)
   for (const locale of ['en-US', 'zh-CN'] as const) {
     const translator = translatorForTest(locale)
     const row = fixture(initial, locale).translationChannelOrderList.children[0].children[0]
@@ -201,6 +204,31 @@ test('设置页提供可访问的模型列表、添加按钮及通道顺序区�
     assert.equal(handle.attributes['aria-hidden'], 'true')
     assert.equal(row.children[1].children[1].attributes['aria-label'], translator.t('settings.channelOrder.down', { channel }))
   }
+})
+
+/** 校验名次、模型标签和不可用状态在实际重绘后正确更新。@returns 无返回值。@author zhenghq */
+test('优先级列表：不可用通道保留名次，强调第一个可用通道', async () => {
+  const ui = fixture({ ...initial, aiBaseUrl: 'https://example.test', translationChannelOrder: ['microsoft', 'ai:legacy-id', 'google'] })
+  const list = ui.translationChannelOrderList
+  const [firstRow, modelRow, googleRow] = list.children
+  const [handle, rank, label] = modelRow.children[0].children[0].children
+  assert.equal(handle.draggable, true)
+  assert.equal(firstRow.children[0].children[0].children[1].textContent, '01')
+  assert.equal(firstRow.dataset.priority, undefined)
+  assert.equal(modelRow.dataset.priority, 'first-available')
+  assert.equal(rank.textContent, '02')
+  assert.equal(rank.attributes['aria-hidden'], 'true')
+  assert.deepEqual(label.children.map((item) => item.textContent), ['First', 'AI'])
+  assert.equal(googleRow.dataset.priority, undefined)
+  assert.equal(firstRow.children[0].children[0].children[2].children[1].className, 'channel-order-unavailable')
+  assert.equal(firstRow.children[0].children[1].children[0].disabled, true)
+  assert.equal(list.children.at(-1)?.children[0].children[1].children[1].disabled, true)
+
+  await ui.run('moveTranslationChannel("ai:legacy-id", 1)')
+  assert.equal(list.children[1].dataset.channelId, 'google')
+  assert.equal(list.children[1].dataset.priority, 'first-available')
+  assert.equal(list.children[2].dataset.priority, undefined)
+  assert.equal(list.children[2].children[0].children[0].children[1].textContent, '03')
 })
 
 test('发现和手动输入可添加多个模型；改名、移除、保存及重新加载不改变其余模型的 ID', async () => {
@@ -291,8 +319,8 @@ test('通道可交错上移下移，失败保持最后确认顺序，未启用�
   const second = { id: 'second-id', name: 'Another AI', model: 'second' }
   const ui = fixture({ ...initial, aiTranslationModels: [first, second], translationChannelOrder: ['ai:legacy-id', 'ai:second-id', 'microsoft'] })
   const list = ui.translationChannelOrderList
-  assert.match(list.children[1].children[0].children[0].children[1].textContent, /Another AI/u)
-  assert.equal(list.children[2].children[0].children[0].children[1].children[0].textContent, 'Unavailable')
+  assert.equal(list.children[1].children[0].children[0].children[2].children[0].textContent, 'Another AI')
+  assert.equal(list.children[2].children[0].children[0].children[2].children[1].textContent, 'Unavailable')
   list.children[2].children[0].children[1].children[0].dispatchEvent(new Event('click'))
   await new Promise(setImmediate)
   assert.deepEqual(ui.orderPatches[0].translationChannelOrder?.slice(0, 3), ['ai:legacy-id', 'microsoft', 'ai:second-id'])

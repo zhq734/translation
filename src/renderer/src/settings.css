@@ -791,8 +791,7 @@ input[type='number']:disabled {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.model-settings-list,
-.channel-order-list {
+.model-settings-list {
   display: grid;
   gap: var(--space-2);
   margin-block: var(--space-2) var(--space-3);
@@ -800,8 +799,7 @@ input[type='number']:disabled {
   list-style: none;
 }
 
-.model-settings-row,
-.channel-order-list > li {
+.model-settings-row {
   padding: var(--space-2);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-panel);
@@ -820,13 +818,30 @@ input[type='number']:disabled {
   font-size: 13px;
 }
 
-.channel-order-list {
-  padding-inline-start: var(--space-6);
-  list-style: decimal;
+/* 作者：zhenghq。通道共享边框和操作列，长名称在列内折行而不挤走箭头。 */
+.channel-order-section > h2 {
+  margin-bottom: var(--space-1);
 }
 
-.channel-order-list > li {
-  color: var(--text-secondary);
+.channel-order-list {
+  margin-block: var(--space-3) var(--space-2);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+  list-style: none;
+}
+
+.channel-order-list > li + li {
+  border-block-start: var(--border-width) solid var(--border-subtle);
+}
+
+.channel-order-list > li:hover,
+.channel-order-list > li:focus-within {
+  background: var(--surface-subtle);
+}
+
+.channel-order-list > li[data-priority='first-available'] {
+  background: var(--accent-soft);
 }
 
 .channel-order-list > li[data-dragging='true'] {
@@ -844,35 +859,58 @@ input[type='number']:disabled {
 }
 
 .channel-order-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
 }
 
 .channel-order-identity {
-  display: flex;
-  flex: 1 1 10rem;
-  min-inline-size: 0;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
   align-items: center;
   gap: var(--space-2);
 }
 
-.channel-order-handle {
-  flex: none;
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--border-control);
+.channel-order-handle,
+.channel-order-move {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
   border-radius: var(--radius-control);
-  color: var(--text-secondary);
-  font-size: 1.125em;
-  line-height: 1;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.channel-order-handle {
+  inline-size: var(--space-6);
+  block-size: var(--control-height);
   cursor: grab;
   user-select: none;
 }
 
-.channel-order-handle[draggable='true']:hover {
+.channel-order-handle svg,
+.channel-order-move svg {
+  inline-size: var(--icon-size-sm);
+  block-size: var(--icon-size-sm);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.channel-order-handle svg {
+  stroke-width: 2;
+}
+
+.channel-order-handle[draggable='true']:hover,
+.channel-order-move:not(:disabled):hover {
   background: var(--surface-hover);
+  color: var(--text-primary);
 }
 
 .channel-order-list > li[data-dragging='true'] .channel-order-handle {
@@ -884,33 +922,81 @@ input[type='number']:disabled {
   opacity: 0.55;
 }
 
-.channel-order-label {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--text-primary);
+.channel-order-rank {
+  min-inline-size: 2ch;
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
+.channel-order-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.channel-order-name {
+  min-inline-size: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-label);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.channel-order-list > li[data-priority='first-available'] .channel-order-name {
+  font-weight: 650;
+}
+
+.channel-order-ai,
 .channel-order-unavailable {
-  display: block;
+  max-inline-size: 100%;
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
+  overflow-wrap: anywhere;
+}
+
+.channel-order-ai {
+  color: var(--text-secondary);
+  font-weight: 600;
 }
 
 .channel-order-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
+  gap: 2px;
+}
+
+.channel-order-move {
+  inline-size: var(--control-height);
+  min-block-size: var(--control-height);
+}
+
+.channel-order-move:focus-visible {
+  outline-offset: -2px;
+}
+
+.channel-order-move:disabled {
+  cursor: default;
+  background: transparent !important;
+  opacity: 0.32;
+}
+
+.channel-order-reorder-hint {
+  margin-bottom: var(--space-3);
 }
 
 .translation-service-notes {
   color: var(--text-secondary);
+  font-size: var(--font-size-label);
   cursor: pointer;
 }
 
 .ai-fields:disabled .btn,
-.ai-fields .btn:disabled,
-.channel-order-actions .btn:disabled {
+.ai-fields .btn:disabled {
   cursor: not-allowed;
   opacity: 0.55;
 }

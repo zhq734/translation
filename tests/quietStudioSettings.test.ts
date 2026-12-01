@@ -61,7 +61,9 @@ test('Quiet Studio 八分类均有本地化面板标题与扁平分组，不删�
   const bindings = [...html.matchAll(/data-i18n(?:-attr)?="([^"]+)"/gu)].map((match) => match[1])
   const portableBindings = ['settings.portable.title', 'settings.portable.restrictions', 'settings.portable.dataDirectory']
   for (const key of portableBindings) assert.ok(bindings.includes(key), `便携新增本地化绑定必须存在：${key}`)
-  assert.equal(contractFingerprint(bindings.filter((key) => !portableBindings.includes(key))), '140d9ac75dbcc6c9e5ccbb79e3ec96ae1b732c080576bd209ef947916b4dfef5', '保留改版前 385 个本地化绑定，不引入未翻译文案')
+  const channelOrderBindings = ['settings.channelOrder.reorderHint']
+  const addedBindings = [...portableBindings, ...channelOrderBindings]
+  assert.equal(contractFingerprint(bindings.filter((key) => !addedBindings.includes(key))), '140d9ac75dbcc6c9e5ccbb79e3ec96ae1b732c080576bd209ef947916b4dfef5', '除已声明的改动外，保留其他本地化绑定')
   for (const match of source.matchAll(/getElementById\(['"]([^'"]+)['"]\)/gu)) {
     assert.ok(ids.includes(match[1]), `控制器引用的 #${match[1]} 必须保留`)
   }
@@ -122,6 +124,18 @@ test('Quiet Studio 服务分组、等宽日志与简洁更新区保留状态和�
   assert.match(source, /settingsGroupScrollPositions/u)
   assert.match(source, /nextPanel\.scrollTop\s*=/u)
   assert.match(source, /window\.localStorage\.setItem\(SETTINGS_TAB_STORAGE_KEY/u)
+})
+
+/** 校验通道排序使用单一列表外框，并可在窄窗固定操作列、折行服务名。@returns 无返回值。@author zhenghq */
+test('通道优先级使用共享边框、细分隔线和独立的排序说明', () => {
+  const services = panel('translation-services')
+  assert.match(services, /<ol class="channel-order-list" role="list"><\/ol>\s*<p[^>]+data-i18n="settings.channelOrder.reorderHint"/u)
+  assert.match(rule('.channel-order-list'), /border:.*var\(--border-subtle\)/u)
+  assert.match(rule('.channel-order-list > li + li'), /border-block-start:.*var\(--border-subtle\)/u)
+  assert.match(rule('.channel-order-row'), /grid-template-columns:\s*minmax\(0, 1fr\) auto/u)
+  assert.match(rule('.channel-order-name'), /overflow-wrap:\s*anywhere/u)
+  assert.match(rule('.channel-order-move'), /background:\s*transparent/u)
+  assert.match(rule('.channel-order-move:disabled'), /background:\s*transparent\s*!important/u)
 })
 
 test('Quiet Studio 填满窗口、独立滚动、键盘焦点与全部 hidden 状态兼容', () => {
