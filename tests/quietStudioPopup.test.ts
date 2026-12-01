@@ -95,6 +95,7 @@ test('静阅信息分布：顶部选择语言，划词在译文栏切换 API，�
   assert.doesNotMatch(html, /<label[^>]*for="translation-provider"/u, 'API 仅显示下拉框，不显示前置文字')
   assert.match(resultHead, /id="translation-provider"[^>]*aria-label="Translation API"/u, '保留下拉框无障碍名称')
   assert.match(footer, /id="status"[^>]*role="status"[^>]*aria-live="polite"/u)
+  assert.match(footer, /id="status"[^>]*data-tooltip="overflow-text"[^>]*tabindex="0"/u)
   assert.match(rule('.footer-status'), /color: var\(--text-muted\);/u)
   assert.match(rule('.footer-status'), /text-overflow: ellipsis;/u)
   assert.ok(footer.indexOf('id="footer-provider-slot"') < footer.indexOf('id="status"'))
@@ -102,6 +103,7 @@ test('静阅信息分布：顶部选择语言，划词在译文栏切换 API，�
   assert.match(rule('.footer-actions'), /min-width: 0;/u)
   assert.match(rule('.footer'), /display: grid;/u)
   assert.match(rule('.footer'), /grid-template-columns: minmax\(0, 1fr\) minmax\(0, 0\.8fr\) minmax\(0, 1fr\);/u)
+  assert.match(rule('.footer:has(#footer-provider-slot:empty)'), /grid-template-columns: minmax\(0, 1fr\);/u)
   assert.match(rule('.footer-status'), /text-align: center;/u)
   assert.match(rule('.language-picker select'), /flex: 0 1 auto;/u)
 })
@@ -504,6 +506,25 @@ test('静阅弹窗浏览器：手动六组尺寸上下布局，划词工具栏�
           doc.dispatchEvent(new win.KeyboardEvent('keydown', {key: 'Escape'}));
           const tooltipDismissed = tip.hidden && !byId('copy-original').hasAttribute('aria-describedby');
           byId('copy-original').blur();
+          const status = byId('status'), footer = status.parentElement, oldStatus = status.textContent;
+          const fullStatus = (locale === 'en-US' ? 'Edge speech is unavailable; using system speech. ' : 'Edge 在线语音暂不可用，已切换到系统语音。').repeat(4).trim();
+          status.textContent = fullStatus;
+          const statusFillsFooter = status.clientWidth >= footer.clientWidth - 2 && status.scrollWidth > status.clientWidth;
+          status.dispatchEvent(new win.Event('pointerenter'));
+          const hasFullStatusTip = !tip.hidden && tip.textContent === fullStatus && inside(tip, popup) &&
+            tip.getBoundingClientRect().bottom <= status.getBoundingClientRect().top;
+          const statusTipDetails = hasFullStatusTip ? undefined : {hidden: tip.hidden, matches: tip.textContent === fullStatus,
+            tip: tip.getBoundingClientRect().toJSON(), popup: popup.getBoundingClientRect().toJSON(), status: status.getBoundingClientRect().toJSON()};
+          status.textContent = fullStatus + ' …';
+          await Promise.resolve();
+          const statusTipUpdates = !tip.hidden && tip.textContent === status.textContent;
+          status.textContent = oldStatus;
+          await Promise.resolve();
+          const statusTipClears = tip.hidden;
+          status.dispatchEvent(new win.Event('pointerleave'));
+          status.dispatchEvent(new win.Event('pointerenter'));
+          const noShortStatusTip = tip.hidden;
+          status.dispatchEvent(new win.Event('pointerleave'));
           byId('read-original').setAttribute('aria-pressed', 'true');
           const stopVisible = win.getComputedStyle(byId('read-original').querySelector('.source-speech-stop-icon')).display !== 'none' &&
             win.getComputedStyle(byId('read-original').querySelector('.source-speech-play-icon')).display === 'none';
@@ -516,7 +537,7 @@ test('静阅弹窗浏览器：手动六组尺寸上下布局，划词工具栏�
           const ocr = ['translation-provider', 'speak', 'copy', 'ocr-copy', 'result-section-label'].every(id => reachable(byId(id))) &&
             ['selection-source-actions', 'selection-result-actions'].every(id => win.getComputedStyle(byId(id)).display === 'none') &&
             ['translation-provider', 'speak', 'copy'].every(id => inside(byId(id), doc.querySelector('.footer')));
-          toolbars.push({width, locale, theme, iconOnly, actionSize, positioned, hasTooltip, tooltipDismissed, stopVisible, collapsed, ocr});
+          toolbars.push({width, locale, theme, iconOnly, actionSize, positioned, hasTooltip, tooltipDismissed, statusFillsFooter, hasFullStatusTip, statusTipDetails, statusTipUpdates, statusTipClears, noShortStatusTip, stopVisible, collapsed, ocr});
         }
         mode('manual'); byId('manual-stale').hidden = true;
         for (const [width, height] of [[520, 640], [800, 320]]) {
@@ -559,7 +580,7 @@ test('静阅弹窗浏览器：手动六组尺寸上下布局，划词工具栏�
     }
     assert.equal(measurements.toolbars.length, 8)
     for (const item of measurements.toolbars) {
-      for (const key of ['iconOnly', 'actionSize', 'positioned', 'hasTooltip', 'tooltipDismissed', 'stopVisible', 'collapsed', 'ocr']) assert.equal(item[key], true, `${key}：${JSON.stringify(item)}`)
+      for (const key of ['iconOnly', 'actionSize', 'positioned', 'hasTooltip', 'tooltipDismissed', 'statusFillsFooter', 'hasFullStatusTip', 'statusTipUpdates', 'statusTipClears', 'noShortStatusTip', 'stopVisible', 'collapsed', 'ocr']) assert.equal(item[key], true, `${key}：${JSON.stringify(item)}`)
     }
     assert.equal(measurements.measuring.length, 8)
     for (const item of measurements.measuring) {

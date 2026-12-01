@@ -146,6 +146,39 @@ test('preload 将 clearSelectionTranslation 原样转发为 invoke 并返回 bar
   assert.match(types, /historyId\?: string/u)
 })
 
+/** 验证 Edge 分段诊断通过 preload 转发，并由主进程过滤；无参数、无返回值。@author zhenghq */
+test('Edge IPC 仅转发合法的播放目标与片段序号，不影响旧调用', async () => {
+  const handlers = new Map<string, Function>()
+  const calls: unknown[][] = []
+  const { registerTranslationIpc } = loadModule('src/main/ipc/translationIpc.ts', {
+    ipcMain: { on() {}, handle: (name: string, handler: Function) => handlers.set(name, handler) }
+  })
+  registerTranslationIpc({
+    synthesizeEdgeSpeech: (...args: unknown[]) => {
+      calls.push(args)
+      return Promise.resolve({ ok: true })
+    }
+  })
+  let api: any
+  loadModule('src/preload/index.ts', {
+    contextBridge: { exposeInMainWorld: (name: string, value: unknown) => { if (name === 'api') api = value } },
+    ipcRenderer: { sendSync: () => 'zh-CN', invoke: (name: string, ...args: unknown[]) => handlers.get(name)!({}, ...args) }
+  })
+
+  assert.deepEqual(await api.synthesizeEdgeSpeech('Really?!', 'EN', 'request-1', undefined, {
+    target: 'source', chunkIndex: 1, chunkCount: 2, privateText: '不得进入诊断信息'
+  }), { ok: true })
+  await api.synthesizeEdgeSpeech('Yes.', 'EN', 'request-2', undefined, { target: 'source', chunkIndex: 3, chunkCount: 2 })
+  await api.synthesizeEdgeSpeech('read', 'EN', 'request-3', 'ɹiːd')
+
+  const [requestId, text, language, ipa, chunk] = calls[0]
+  assert.deepEqual([requestId, text, language, ipa, { ...(chunk as object) }], [
+    'request-1', 'Really?!', 'EN', '', { target: 'source', chunkIndex: 1, chunkCount: 2 }
+  ])
+  assert.deepEqual(calls[1], ['request-2', 'Yes.', 'EN', '', undefined])
+  assert.deepEqual(calls[2], ['request-3', 'read', 'EN', 'ɹiːd', undefined])
+})
+
 test('主进程清空使划词请求失效、清原文和锚点，不隐藏窗口或删除历史', () => {
   const source = readFileSync('src/main/index.ts', 'utf8')
   const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)

@@ -52,7 +52,7 @@ test('主进程与 preload 应暴露受限 Edge 语音合成 IPC', () => {
   assert.match(preload, /synthesizeEdgeSpeech:[\s\S]*?\.invoke\(\s*'speech:edge-synthesize'/u)
   assert.match(
     preload,
-    /synthesizeEdgeSpeech:\s*\(\s*text: string,\s*language: string,\s*requestId\?: string,\s*ipa\?: string\s*\)/u
+    /synthesizeEdgeSpeech:\s*\(\s*text: string,\s*language: string,\s*requestId\?: string,\s*ipa\?: string,\s*chunk\?: EdgeSpeechChunkContext\s*\)/u
   )
   assert.match(main, /String\(ipa \?\? ''\)/u)
   assert.match(preload, /cancelEdgeSpeech: \(requestId: string\): void => ipcRenderer\.send\('speech:edge-cancel'/u)

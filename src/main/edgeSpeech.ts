@@ -607,10 +607,11 @@ export function createEdgeSpeechClient(options: EdgeSpeechClientOptions = {}) {
 
   /**
    * 请求 Edge 服务生成临时 MP3 音频。
-   * @param text 待朗读译文。
-   * @param language 目标语言代码。
+   * @param text 待朗读文本。
+   * @param language 朗读语言代码。
    * @param signal 可选取消信号。
    * @param ipa 可选 IPA 音标；提供时由 Edge 按音素精确合成。
+   * @param ipcRequestId 可选的 IPC 请求标识，用于串联日志。
    * @returns 临时音频或脱敏错误。
    * @author zhenghq
    */
@@ -618,13 +619,15 @@ export function createEdgeSpeechClient(options: EdgeSpeechClientOptions = {}) {
     text: string,
     language: string,
     signal?: AbortSignal,
-    ipa?: string
+    ipa?: string,
+    ipcRequestId?: string
   ): Promise<EdgeSpeechResult> {
     if (!text.trim()) return { ok: false, error: translateMain('speech.error.emptyText') }
     if (signal?.aborted) return { ok: false, error: translateMain('speech.error.cancelled') }
 
     const currentDate = now()
     console.log('[edge-speech] WebSocket 请求开始', {
+      requestId: ipcRequestId,
       language,
       textLength: text.trim().length
     })
@@ -636,7 +639,7 @@ export function createEdgeSpeechClient(options: EdgeSpeechClientOptions = {}) {
       )
       socket = socketResult instanceof Promise ? await socketResult : socketResult
     } catch {
-      console.error('[edge-speech] WebSocket 创建失败')
+      console.error('[edge-speech] WebSocket 创建失败', { requestId: ipcRequestId, stage: 'socket-creation' })
       return { ok: false, error: translateMain('speech.error.connectionFailed') }
     }
     const requestId = randomBytes(16).toString('hex')
@@ -644,8 +647,15 @@ export function createEdgeSpeechClient(options: EdgeSpeechClientOptions = {}) {
     const chunks: Uint8Array[] = []
     let timer: ReturnType<typeof setTimeout> | null = null
     let settled = false
+    let stage: 'handshake' | 'synthesis' = 'handshake'
 
     return await new Promise<EdgeSpeechResult>((resolve) => {
+      /**
+       * 结束合成、释放连接并记录失败或完成时的阶段。
+       * @param result 脱敏后的合成结果。
+       * @returns 无返回值。
+       * @author zhenghq
+       */
       const finish = (result: EdgeSpeechResult): void => {
         if (settled) return
         settled = true
@@ -658,6 +668,8 @@ export function createEdgeSpeechClient(options: EdgeSpeechClientOptions = {}) {
         if (socket.readyState < 2) socket.close()
         socket.dispose?.()
         console.log('[edge-speech] WebSocket 请求结束', {
+          requestId: ipcRequestId,
+          stage,
           ok: result.ok,
           audioBytes: result.audio?.byteLength ?? 0,
           error: result.error
@@ -668,8 +680,10 @@ export function createEdgeSpeechClient(options: EdgeSpeechClientOptions = {}) {
       const abort = (): void => finish({ ok: false, error: translateMain('speech.error.cancelled') })
       signal?.addEventListener('abort', abort, { once: true })
       timer = setTimeout(() => finish({ ok: false, error: translateMain('speech.error.timeout') }), timeoutMs)
+      /** 连接建立后发送合成配置和请求；无参数、无返回值。@author zhenghq */
       socket.onopen = (): void => {
-        console.log('[edge-speech] WebSocket 已连接，发送 speech.config 和 ssml')
+        stage = 'synthesis'
+        console.log('[edge-speech] WebSocket 已连接，发送 speech.config 和 ssml', { requestId: ipcRequestId })
         socket.send(edgeCommand(
           'speech.config',
           '{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}',

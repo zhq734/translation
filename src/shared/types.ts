@@ -1379,6 +1379,16 @@ export interface WebTranslationRunPayload {
   images?: WebImageProgressSummary
 }
 
+/** Edge 语音分段诊断信息，不包含文本或音标。 */
+export interface EdgeSpeechChunkContext {
+  /** 原文、译文或单词。 */
+  target: 'source' | 'translation' | 'word'
+  /** 当前片段序号，从 1 开始。 */
+  chunkIndex: number
+  /** 本次播放的片段总数。 */
+  chunkCount: number
+}
+
 /** Edge 在线语音合成结果。 */
 export interface EdgeSpeechResult {
   /** 是否成功生成音频。 */
@@ -1864,6 +1874,7 @@ export interface Api {
    * @param language 目标语言代码。
    * @param requestId 可选的请求标识，由 Renderer 生成并用于取消。
    * @param ipa 可选的 IPA 音标；提供时由 Edge 按音素精确合成。
+   * @param chunk 可选的播放目标和片段序号，用于诊断。
    * @returns 临时音频或脱敏错误。
    * @author zhenghq
    */
@@ -1871,7 +1882,8 @@ export interface Api {
     text: string,
     language: string,
     requestId?: string,
-    ipa?: string
+    ipa?: string,
+    chunk?: EdgeSpeechChunkContext
   ): Promise<EdgeSpeechResult>
 
   /**

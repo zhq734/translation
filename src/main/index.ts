@@ -220,7 +220,7 @@ import type {
   GeminiLiveConfigPatch,
   WhisperConfigPatch
 } from '../shared/types'
-import type { EdgeSpeechResult } from '../shared/types'
+import type { EdgeSpeechChunkContext, EdgeSpeechResult } from '../shared/types'
 import { MAX_SCREENSHOT_PINS } from '../shared/screenshotPin'
 import type { WebImageCandidate } from '../shared/webPageTranslation'
 import { validateManualTranslationText } from '../shared/manualTranslationBehavior'
@@ -1423,9 +1423,10 @@ async function validateApprovedDocumentPath(path: string): Promise<DocumentFileS
 /**
  * 通过主进程请求 Edge 在线语音并隔离请求取消状态。
  * @param requestId Renderer 请求标识。
- * @param text 待朗读译文。
- * @param language 目标语言代码。
+ * @param text 待朗读文本。
+ * @param language 朗读语言代码。
  * @param ipa 可选 IPA 音标；提供时由 Edge 按音素精确合成。
+ * @param chunk 可选的播放目标与片段序号，用于诊断。
  * @returns 临时音频或脱敏错误。
  * @author zhenghq
  */
@@ -1433,33 +1434,26 @@ async function synthesizeEdgeSpeech(
   requestId: string,
   text: string,
   language: string,
-  ipa = ''
+  ipa = '',
+  chunk?: EdgeSpeechChunkContext
 ): Promise<EdgeSpeechResult> {
   const normalizedText = String(text ?? '').trim()
   if (!normalizedText) return { ok: false, error: t('error.edgeSpeechEmptyText') }
-  console.log('[edge-speech] IPC 请求开始', {
-    requestId,
-    language,
-    textLength: normalizedText.length
-  })
+  const diagnostics = { requestId, language, textLength: normalizedText.length, ...chunk }
+  console.log('[edge-speech] IPC 请求开始', diagnostics)
   const controller = new AbortController()
   edgeSpeechRequests.set(requestId, controller)
   try {
-    const result = await edgeSpeechClient.synthesize(
-      normalizedText,
-      String(language ?? ''),
-      controller.signal,
-      String(ipa ?? '')
-    )
+    const result = await edgeSpeechClient.synthesize(normalizedText, language, controller.signal, ipa, requestId)
     console.log('[edge-speech] IPC 请求完成', {
-      requestId,
+      ...diagnostics,
       ok: result.ok,
       audioBytes: result.audio?.byteLength ?? 0,
       error: result.error
     })
     return result
   } catch {
-    console.error('[edge-speech] IPC 请求异常', { requestId })
+    console.error('[edge-speech] IPC 请求异常', diagnostics)
     return { ok: false, error: t('error.edgeSpeechUnavailable') }
   } finally {
     edgeSpeechRequests.delete(requestId)

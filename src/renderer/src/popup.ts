@@ -51,6 +51,7 @@ import {
 } from '../../shared/progressiveReveal'
 import {
   createSpeechController,
+  hasEdgeSpeechText,
   resolveSpeechLanguage,
   type SpeechController,
   type SpeechSynthesisLike,
@@ -285,7 +286,17 @@ const systemSpeechController: SpeechController = createSpeechController({
 })
 const edgeSpeechController: EdgePlaybackController = createEdgePlaybackController({
   getMessage: (key: string) => t(key),
-  synthesize: (text, language, signal, ipa) => {
+  /**
+   * 发起可取消的 Edge 片段合成请求。
+   * @param text 待合成的文本片段。
+   * @param language 朗读语言。
+   * @param signal 当前片段的取消信号。
+   * @param ipa 可选 IPA 音标。
+   * @param chunk 播放目标和片段序号，用于诊断。
+   * @returns 合成结果，或已取消状态。
+   * @author zhenghq
+   */
+  synthesize: (text, language, signal, ipa, chunk) => {
     const requestId = `${Date.now()}-${Math.random().toString(16).slice(2)}`
     let aborted = signal?.aborted === true
 
@@ -302,7 +313,7 @@ const edgeSpeechController: EdgePlaybackController = createEdgePlaybackControlle
     signal?.addEventListener('abort', abort, { once: true })
     if (aborted) return Promise.resolve({ ok: false, error: t('popup.edgeSpeechCancelled') })
     return window.api
-      .synthesizeEdgeSpeech(text, language, requestId, ipa)
+      .synthesizeEdgeSpeech(text, language, requestId, ipa, chunk)
       .then((result) => aborted
         ? { ok: false, error: t('popup.edgeSpeechCancelled') }
         : result)
@@ -1209,7 +1220,12 @@ async function startTextPlayback(
   const operationId = ++speechOperationId
   const resolvedLanguage = resolveSpeechLanguage(text, language)
   if (currentSettings?.speechProvider === 'edge') {
-    const result = await edgeSpeechController.start(text, resolvedLanguage)
+    if (!hasEdgeSpeechText(text)) {
+      finishPronunciationPlayback(target, lease)
+      flashStatus(t('rendererSpeech.error.noText'))
+      return
+    }
+    const result = await edgeSpeechController.start(text, resolvedLanguage, undefined, target)
     if (!lease.isCurrent()) return
     if (result.ok) {
       finishPronunciationPlayback(target, lease)

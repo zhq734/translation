@@ -122,7 +122,7 @@ test('原文和译文启动朗读时应统一解析语言并走同一播放函�
 
   assert.match(renderer, /resolveSpeechLanguage/u)
   assert.match(startTextPlayback, /resolveSpeechLanguage\(text,\s*language\)/u)
-  assert.match(startTextPlayback, /edgeSpeechController\.start\(text,\s*resolvedLanguage\)/u)
+  assert.match(startTextPlayback, /edgeSpeechController\.start\(text,\s*resolvedLanguage,\s*undefined,\s*target\)/u)
   assert.match(startTextPlayback, /systemSpeechController\.start\(text,\s*resolvedLanguage\)/u)
 })
 

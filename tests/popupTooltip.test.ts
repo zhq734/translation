@@ -8,6 +8,8 @@ class Control extends EventTarget {
   attributes = new Map<string, string>()
   hidden = false
   disabled = false
+  clientWidth = 100
+  scrollWidth = 100
   textContent = ''
   id = 'popup-tooltip'
   style = { left: '', top: '' }
@@ -24,13 +26,15 @@ class Control extends EventTarget {
 
 /** 创建隔离 Tooltip 夹具；无参数，返回控件、文档和绑定器。@author zhenghq */
 function fixture() {
-  const button = new Control(), tooltip = new Control()
+  const button = new Control(), status = new Control(), tooltip = new Control()
   const document = new EventTarget(), window = Object.assign(new EventTarget(), { innerWidth: 320, innerHeight: 240 })
   tooltip.box = { left: 0, right: 120, top: 0, bottom: 28, width: 120, height: 28 }
   button.setAttribute('aria-label', '手动翻译')
-  const root = { ownerDocument: Object.assign(document, { defaultView: window }), querySelectorAll: () => [button] }
+  status.setAttribute('data-tooltip', 'overflow-text')
+  status.box = { left: 12, right: 308, top: 204, bottom: 224, width: 296, height: 20 }
+  const root = { ownerDocument: Object.assign(document, { defaultView: window }), querySelectorAll: () => [button, status] }
   const binding = bindPopupTooltips(root as unknown as HTMLElement, tooltip as unknown as HTMLElement)
-  return { button, tooltip, document, window, binding }
+  return { button, status, tooltip, document, window, binding }
 }
 
 /** 验证鼠标和键盘提示使用实时名称、屏内定位并恢复原描述；无参数、无返回值。@author zhenghq */
@@ -73,6 +77,26 @@ test('弹窗 Tooltip：点击、Escape、窗口失焦及缩放时隐藏，解绑
   binding.destroy()
   button.dispatchEvent(new Event('pointerenter'))
   assert.equal(tooltip.hidden, true)
+})
+
+/** 验证顶部按钮不用原生 title，浮层复用全局主题；无参数、无返回值。@author zhenghq */
+test('弹窗 Tooltip：状态文本仅在截断时展示完整实时内容，并在底栏上方定位', () => {
+  const { status, tooltip, binding } = fixture()
+  status.textContent = '简短状态'
+  status.dispatchEvent(new Event('pointerenter'))
+  assert.equal(tooltip.hidden, true)
+  status.scrollWidth = 280
+  status.textContent = 'Edge 在线语音暂不可用：Edge 语音服务连接失败，已切换到系统语音'
+  status.dispatchEvent(new Event('pointerenter'))
+  assert.equal(tooltip.hidden, false)
+  assert.equal(tooltip.textContent, status.textContent)
+  assert.equal(tooltip.style.top, '170px')
+  status.dispatchEvent(new Event('pointerleave'))
+  assert.equal(tooltip.hidden, true)
+  status.textContent = '新的完整状态'
+  status.dispatchEvent(new Event('focus'))
+  assert.equal(tooltip.textContent, '新的完整状态')
+  binding.destroy()
 })
 
 /** 验证顶部按钮不用原生 title，浮层复用全局主题；无参数、无返回值。@author zhenghq */

@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron'
 import type {
+  EdgeSpeechChunkContext,
   EdgeSpeechResult,
   Settings,
   TranslationOrigin
@@ -35,12 +36,22 @@ export interface TranslationIpcDependencies {
   translateManualRequest(request: unknown): Promise<void>
   /** 取消尚未完成的 Edge 语音请求。 */
   cancelEdgeSpeech(requestId: string): void
-  /** 请求 Edge 在线语音。 */
+  /**
+   * 请求 Edge 在线语音。
+   * @param requestId 可取消的请求标识。
+   * @param text 待朗读的文本。
+   * @param language 朗读语言。
+   * @param ipa 可选 IPA 音标。
+   * @param chunk 经校验的播放目标与片段序号。
+   * @returns 临时音频或脱敏错误。
+   * @author zhenghq
+   */
   synthesizeEdgeSpeech(
     requestId: string,
     text: string,
     language: string,
-    ipa: string
+    ipa: string,
+    chunk?: EdgeSpeechChunkContext
   ): Promise<EdgeSpeechResult>
   /** 保存弹窗重新翻译时选择的语言偏好。 */
   applySettingsPatch(patch: Partial<Settings>): Promise<Settings>
@@ -65,6 +76,21 @@ export interface TranslationIpcDependencies {
   translationHistory: TranslationHistoryController
   /** 触发当前选区翻译按钮流程。 */
   translateSelectionButton(): void
+}
+
+/**
+ * 提取 IPC 片段诊断白名单字段，避免将额外字段带入日志。
+ * @param value 渲染进程提交的诊断信息。
+ * @returns 合法片段诊断信息；缺失或无效时返回 undefined。
+ * @author zhenghq
+ */
+function normalizeEdgeSpeechChunk(value: unknown): EdgeSpeechChunkContext | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const { target, chunkIndex, chunkCount } = value as Partial<EdgeSpeechChunkContext>
+  if (target !== 'source' && target !== 'translation' && target !== 'word') return undefined
+  if (typeof chunkIndex !== 'number' || !Number.isSafeInteger(chunkIndex) || chunkIndex < 1) return undefined
+  if (typeof chunkCount !== 'number' || !Number.isSafeInteger(chunkCount) || chunkCount < chunkIndex) return undefined
+  return { target, chunkIndex, chunkCount }
 }
 
 /**
@@ -96,18 +122,31 @@ export function registerTranslationIpc(dependencies: TranslationIpcDependencies)
   ipcMain.on('speech:edge-cancel', (_event, requestId: unknown) => {
     dependencies.cancelEdgeSpeech(String(requestId ?? ''))
   })
+  /**
+   * 转发合成参数和经校验的诊断信息。
+   * @param _event IPC 调用事件。
+   * @param requestId 请求标识。
+   * @param text 朗读文本。
+   * @param language 朗读语言。
+   * @param ipa 可选 IPA 音标。
+   * @param chunk 可选的片段诊断信息。
+   * @returns 临时音频或脱敏错误。
+   * @author zhenghq
+   */
   ipcMain.handle('speech:edge-synthesize', (
     _event,
     requestId: unknown,
     text: unknown,
     language: unknown,
-    ipa: unknown
+    ipa: unknown,
+    chunk: unknown
   ) =>
     dependencies.synthesizeEdgeSpeech(
       String(requestId ?? ''),
       String(text ?? ''),
       String(language ?? ''),
-      String(ipa ?? '')
+      String(ipa ?? ''),
+      normalizeEdgeSpeechChunk(chunk)
     )
   )
   /**

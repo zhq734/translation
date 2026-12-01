@@ -22,6 +22,7 @@ import type {
   AiModelListResult,
   MacOSQuarantineResult,
   UpdateStatus,
+  EdgeSpeechChunkContext,
   EdgeSpeechResult,
   PronunciationAudioResult,
   PronunciationResult,
@@ -1255,6 +1256,7 @@ const api: Api = {
    * @param language 目标语言代码。
    * @param requestId 可选请求标识，由 Renderer 生成并用于取消。
    * @param ipa 可选 IPA 音标；提供时由 Edge 按音素精确合成。
+   * @param chunk 可选的播放目标和片段序号，用于诊断。
    * @returns 临时音频或脱敏错误。
    * @author zhenghq
    */
@@ -1262,14 +1264,16 @@ const api: Api = {
     text: string,
     language: string,
     requestId?: string,
-    ipa?: string
+    ipa?: string,
+    chunk?: EdgeSpeechChunkContext
   ): Promise<EdgeSpeechResult> =>
     ipcRenderer.invoke(
       'speech:edge-synthesize',
       requestId || `${Date.now()}-${Math.random().toString(16).slice(2)}`,
       text,
       language,
-      ipa
+      ipa,
+      chunk
     ),
 
   /**

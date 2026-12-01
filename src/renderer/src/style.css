@@ -209,6 +209,8 @@ body {
 .popup-tooltip {
   position: fixed;
   z-index: 30;
+  /* zhenghq：先确定换行后的尺寸，避免调整坐标时浮层宽度二次变化。 */
+  width: max-content;
   max-width: calc(100vw - 16px);
   padding: 6px 10px;
   border: 1px solid var(--border-default);
@@ -219,6 +221,7 @@ body {
   font-size: 12px;
   line-height: 1.4;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
   pointer-events: none;
 }
 
@@ -1304,6 +1307,15 @@ body {
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--border-subtle);
+}
+
+/* zhenghq：普通划词模式的引擎和操作已移入译文栏，状态使用底栏的整行宽度。 */
+.footer:has(#footer-provider-slot:empty) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.footer:has(#footer-provider-slot:empty) > :not(.footer-status) {
+  display: none;
 }
 
 .manual-source-header,
