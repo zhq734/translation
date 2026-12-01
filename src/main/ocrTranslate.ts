@@ -22,6 +22,8 @@ export interface OcrTranslateResult {
   provider?: TranslationProviderId
   /** 实际使用的翻译子通道。 */
   channel?: string
+  /** 实际命中的稳定翻译通道标识。 */
+  channelId?: string
   /** 清洗后的 OCR 原文；噪声/空时仍返回清洗结果。 */
   ocrText: string
   /** OCR 引擎返回的原始文本，用于弹窗展示和排查识别质量。 */
@@ -59,7 +61,8 @@ export interface OcrTranslateDeps {
     settings?: Settings,
     dingTalkCredentials?: DingTalkCredentials | null,
     aiApiKey?: string | null,
-    onDelta?: (delta: string) => void
+    onDelta?: (delta: string) => void,
+    signal?: AbortSignal
   ): Promise<TranslateOutput>
   /**
    * 有效 OCR 文本完成清洗与质量门禁后、调用翻译前的可选回调。
@@ -136,14 +139,16 @@ export async function translateOcrResult(
       requestSettings,
       null,
       null,
-      deps.onDelta
+      deps.onDelta,
+      deps.signal
     )
     return {
       ...base,
       translation: translateResult.translation,
       detectedLang: translateResult.detectedLang,
       provider: translateResult.provider,
-      channel: translateResult.channel
+      channel: translateResult.channel,
+      channelId: translateResult.channelId
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

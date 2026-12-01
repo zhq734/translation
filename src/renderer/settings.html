@@ -515,80 +515,91 @@
             <p class="hint" data-i18n="settings.ai.hint">
               Use a local or cloud large language model for selection translation. Ollama, OpenAI-compatible, and Claude Code (Anthropic)-compatible HTTP protocols are supported. The API key is stored securely on this device only and is never shown again in the page.
             </p>
-            <div class="settings-form-group">
-              <div class="row">
-                <label for="ai-enabled" data-i18n="settings.ai.enabled">Enable channel</label>
-                <label class="checkbox-control" for="ai-enabled">
-                  <input id="ai-enabled" type="checkbox" />
-                  <span data-i18n="settings.ai.enabledLabel">Prefer AI translation</span>
-                </label>
-              </div>
-              <div class="row">
-                <label for="ai-stream" data-i18n="settings.ai.stream">Streaming output</label>
-                <label class="checkbox-control" for="ai-stream">
-                  <input id="ai-stream" type="checkbox" />
-                  <span data-i18n="settings.ai.streamLabel">Stream translation output</span>
-                </label>
-              </div>
-            </div>
-            <div class="settings-form-group">
-              <div class="row">
-                <label for="ai-protocol" data-i18n="settings.ai.protocol">Protocol</label>
-                <select id="ai-protocol" data-i18n-attr="aria-label:settings.ai.protocolAria" aria-label="AI protocol">
-                  <option value="ollama">Ollama</option>
-                  <option value="openai" data-i18n="settings.ai.protocolOpenai">OpenAI-compatible</option>
-                  <option value="claude-code" data-i18n="settings.ai.protocolClaude">Claude Code-compatible</option>
-                </select>
-              </div>
-              <div class="row">
-                <label for="ai-base-url" data-i18n="settings.ai.baseUrl">Base URL</label>
-                <input id="ai-base-url" type="text" autocomplete="off" data-i18n-attr="placeholder:settings.ai.baseUrlPlaceholder" placeholder="e.g. http://127.0.0.1:11434" />
-              </div>
-              <div class="row">
-                <label for="ai-api-key" data-i18n="settings.ai.apiKey">API Key</label>
-                <input
-                  id="ai-api-key"
-                  type="password"
-                  autocomplete="new-password"
-                  data-i18n-attr="placeholder:settings.ai.apiKeyPlaceholder"
-                  placeholder="Leave blank to keep the configured key"
-                />
-              </div>
-              <p id="ai-api-key-status" class="field-hint ai-api-key-status" data-i18n="settings.ai.apiKeyMissing">API key not configured</p>
-              <div class="row">
-                <label for="ai-model" data-i18n="settings.ai.model">Model</label>
-                <div class="model-combobox">
-                  <input
-                    id="ai-model"
-                    type="text"
-                    autocomplete="off"
-                    data-i18n-attr="placeholder:settings.ai.modelPlaceholder"
-                    placeholder="Select or type a model name"
-                    role="combobox"
-                    aria-autocomplete="list"
-                    aria-expanded="false"
-                    aria-controls="ai-model-options"
-                  />
-                  <button
-                    id="ai-model-toggle"
-                    class="model-combobox-toggle"
-                    type="button"
-                    tabindex="-1"
-                    aria-expanded="false"
-                    aria-controls="ai-model-options"
-                    data-i18n-attr="aria-label:settings.ai.expandModels"
-                    aria-label="Expand model list"
-                  ></button>
-                  <ul id="ai-model-options" class="model-combobox-options" role="listbox" data-i18n-attr="aria-label:settings.ai.availableModels" aria-label="Available models" hidden></ul>
+            <fieldset class="ai-fields" disabled>
+              <div class="settings-form-group">
+                <div class="row">
+                  <label for="ai-enabled" data-i18n="settings.ai.enabled">Enable channel</label>
+                  <label class="checkbox-control" for="ai-enabled">
+                    <input id="ai-enabled" type="checkbox" />
+                    <span data-i18n="settings.ai.enabledLabel">Use the configured AI model channels</span>
+                  </label>
+                </div>
+                <div class="row">
+                  <label for="ai-stream" data-i18n="settings.ai.stream">Streaming output</label>
+                  <label class="checkbox-control" for="ai-stream">
+                    <input id="ai-stream" type="checkbox" />
+                    <span data-i18n="settings.ai.streamLabel">Stream translation output</span>
+                  </label>
                 </div>
               </div>
-            </div>
-            <div class="ai-actions">
-              <button id="ai-save" class="btn primary" data-i18n="settings.ai.save">Save AI settings</button>
-              <button id="ai-refresh-models" class="btn" data-i18n="settings.ai.refreshModels">Refresh model list</button>
-              <button id="ai-check" class="btn" data-i18n="settings.ai.check">Test configuration</button>
-              <button id="ai-clear-key" class="btn" data-i18n="settings.ai.clearKey">Clear API key</button>
-            </div>
+              <div class="settings-form-group">
+                <div class="row">
+                  <label for="ai-protocol" data-i18n="settings.ai.protocol">Protocol</label>
+                  <select id="ai-protocol" data-i18n-attr="aria-label:settings.ai.protocolAria" aria-label="AI protocol">
+                    <option value="ollama">Ollama</option>
+                    <option value="openai" data-i18n="settings.ai.protocolOpenai">OpenAI-compatible</option>
+                    <option value="claude-code" data-i18n="settings.ai.protocolClaude">Claude Code-compatible</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <label for="ai-base-url" data-i18n="settings.ai.baseUrl">Base URL</label>
+                  <input id="ai-base-url" type="text" autocomplete="off" data-i18n-attr="placeholder:settings.ai.baseUrlPlaceholder" placeholder="e.g. http://127.0.0.1:11434" />
+                </div>
+                <div class="row">
+                  <label for="ai-api-key" data-i18n="settings.ai.apiKey">API Key</label>
+                  <input
+                    id="ai-api-key"
+                    type="password"
+                    autocomplete="new-password"
+                    data-i18n-attr="placeholder:settings.ai.apiKeyPlaceholder"
+                    placeholder="Leave blank to keep the configured key"
+                  />
+                </div>
+                <p id="ai-api-key-status" class="field-hint ai-api-key-status" data-i18n="settings.ai.apiKeyMissing">API key not configured</p>
+              </div>
+              <div class="settings-form-group">
+                <h3 class="ai-models-title"></h3>
+                <p class="hint ai-models-hint"></p>
+                <p class="hint ai-models-empty" hidden></p>
+                <ul class="model-settings-list" role="list"></ul>
+                <div class="row">
+                  <label for="ai-model" data-i18n="settings.ai.model">Model identifier</label>
+                  <div class="model-picker">
+                    <div class="model-combobox">
+                      <input
+                        id="ai-model"
+                        type="text"
+                        autocomplete="off"
+                        data-i18n-attr="placeholder:settings.ai.modelPlaceholder"
+                        placeholder="Select or type a model name"
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-expanded="false"
+                        aria-controls="ai-model-options"
+                      />
+                      <button
+                        id="ai-model-toggle"
+                        class="model-combobox-toggle"
+                        type="button"
+                        tabindex="-1"
+                        aria-expanded="false"
+                        aria-controls="ai-model-options"
+                        data-i18n-attr="aria-label:settings.ai.expandModels"
+                        aria-label="Expand model list"
+                      ></button>
+                      <ul id="ai-model-options" class="model-combobox-options" role="listbox" data-i18n-attr="aria-label:settings.ai.availableModels" aria-label="Available models" hidden></ul>
+                    </div>
+                    <button class="btn ai-model-add" type="button"></button>
+                  </div>
+                </div>
+              </div>
+              <div class="ai-actions">
+                <button id="ai-save" class="btn primary" type="button" data-i18n="settings.ai.save">Save AI settings</button>
+                <button id="ai-refresh-models" class="btn" type="button" data-i18n="settings.ai.refreshModels">Refresh model list</button>
+                <button id="ai-check" class="btn" type="button" data-i18n="settings.ai.check">Save and test first model</button>
+                <button id="ai-clear-key" class="btn" type="button" data-i18n="settings.ai.clearKey">Clear API key</button>
+              </div>
+            </fieldset>
             <p id="ai-model-status" class="status ai-model-status" role="status" aria-live="polite" data-i18n="settings.ai.modelsNotLoaded">Model list not loaded</p>
             <p id="ai-status" class="status ai-status" role="status" aria-live="polite" data-i18n="settings.ai.notChecked">Not tested</p>
           </section>
@@ -686,16 +697,33 @@
           <header class="settings-panel-heading">
             <h2 data-i18n="settings.tab.translationServices">Translation Services</h2>
           </header>
+          <section>
+            <h2 data-i18n="settings.channels.title">Selection translation channel order</h2>
+            <p class="hint" data-i18n="settings.channels.hint">In automatic mode, available channels are tried from top to bottom. Drag a channel by its handle to the top or bottom half of another row, or use the up and down buttons. Changes are saved immediately.</p>
+            <ol class="channel-order-list"></ol>
+            <details>
+              <summary class="translation-service-notes"></summary>
+              <ul class="channels">
+                <li><b data-i18n="settings.channels.biliIndexName">Bilibili Index-Translate</b> — <span data-i18n="settings.channels.biliIndexDesc">free and enabled by default</span></li>
+                <li><b data-i18n="settings.channels.dingTalkName">DingTalk</b> — <span data-i18n="settings.channels.dingTalkDesc">requires enterprise credentials</span></li>
+                <li><b data-i18n="settings.channels.microsoftName">Microsoft Translator</b> — <span data-i18n="settings.channels.microsoftDesc">no subscription required</span></li>
+                <li><b data-i18n="settings.channels.selfHostedName">Self-hosted DeepLX</b> — <span data-i18n="settings.channels.selfHostedDesc">configurable and the most stable (recommended)</span></li>
+                <li><b data-i18n="settings.channels.publicName">Public DeepLX</b> — <span data-i18n="settings.channels.publicDesc">free, may be rate-limited</span></li>
+                <li><b data-i18n="settings.channels.googleName">Google</b> — <span data-i18n="settings.channels.googleDesc">free; some networks require a proxy</span></li>
+                <li><b data-i18n="settings.channels.myMemoryName">MyMemory</b> — <span data-i18n="settings.channels.myMemoryDesc">fallback with no registration but a free quota limit</span></li>
+              </ul>
+            </details>
+          </section>
           <section id="translation-service-bili-index" class="service-section" data-service-anchor="bili-index">
             <h2 data-i18n="settings.biliIndex.title">Bilibili Index-Translate</h2>
             <p class="hint" data-i18n="settings.biliIndex.hint">
-              Bilibili's open-source Index-Translate online models are enabled by default after AI Translation. No API key is required; the app explicitly uses a browser User-Agent and omits Origin to avoid the WAF.
+              Bilibili's online Index-Translate channel is enabled by default and needs no API key.
             </p>
             <div class="row">
               <label for="bili-index-enabled" data-i18n="settings.biliIndex.enabled">Enable channel</label>
               <label class="checkbox-control" for="bili-index-enabled">
                 <input id="bili-index-enabled" type="checkbox" checked />
-                <span data-i18n="settings.biliIndex.enabledLabel">Use Bilibili translation before DingTalk, Microsoft, and free channels</span>
+                <span data-i18n="settings.biliIndex.enabledLabel">Use Bilibili translation</span>
               </label>
             </div>
             <div class="row">
@@ -723,7 +751,7 @@
               <label for="dingtalk-enabled" data-i18n="settings.dingTalk.enabled">Enable channel</label>
               <label class="checkbox-control" for="dingtalk-enabled">
                 <input id="dingtalk-enabled" type="checkbox" />
-                <span data-i18n="settings.dingTalk.enabledLabel">Prefer DingTalk translation</span>
+                <span data-i18n="settings.dingTalk.enabledLabel">Use DingTalk translation</span>
               </label>
             </div>
             <div class="row">
@@ -761,7 +789,7 @@
               <label for="microsoft-enabled" data-i18n="settings.microsoft.enabled">Enable channel</label>
               <label class="checkbox-control" for="microsoft-enabled">
                 <input id="microsoft-enabled" type="checkbox" checked />
-                <span data-i18n="settings.microsoft.enabledLabel">Use Microsoft Translator before free channels such as DeepLX</span>
+                <span data-i18n="settings.microsoft.enabledLabel">Use Microsoft Translator</span>
               </label>
             </div>
             <p class="field-hint" data-i18n="settings.microsoft.warning">
@@ -773,44 +801,32 @@
             <p id="microsoft-status" class="status microsoft-status" role="status" aria-live="polite" data-i18n="settings.microsoft.notChecked">Not tested</p>
           </section>
           <section id="translation-service-deeplx" class="service-section" data-service-anchor="deeplx">
-            <h2 data-i18n="settings.channels.title">Translation Channels</h2>
-            <p class="hint" data-i18n="settings.channels.hint">Channels are tried in the following order by default; you can also choose a preferred API at the bottom of the popup. If the preferred API fails or its circuit breaker opens, the app automatically switches to the next one and keeps your preference for future translations.</p>
-            <ol class="channels">
-              <li><b data-i18n="settings.channels.biliIndexName">Bilibili Index-Translate</b> — <span data-i18n="settings.channels.biliIndexDesc">enabled by default and free; after AI and before DingTalk</span></li>
-              <li><b data-i18n="settings.channels.dingTalkName">DingTalk</b> — <span data-i18n="settings.channels.dingTalkDesc">used first when enabled and fully configured</span></li>
-              <li><b data-i18n="settings.channels.microsoftName">Microsoft Translator</b> — <span data-i18n="settings.channels.microsoftDesc">no subscription required; used before free channels such as DeepLX when enabled</span></li>
-              <li><b data-i18n="settings.channels.selfHostedName">Self-hosted DeepLX</b> — <span data-i18n="settings.channels.selfHostedDesc">configurable and the most stable (recommended)</span></li>
-              <li><b data-i18n="settings.channels.publicName">Public DeepLX</b> — <span data-i18n="settings.channels.publicDesc">free, may be rate-limited</span></li>
-              <li><b data-i18n="settings.channels.googleName">Google</b> — <span data-i18n="settings.channels.googleDesc">free; some networks require a proxy</span></li>
-              <li><b data-i18n="settings.channels.myMemoryName">MyMemory</b> — <span data-i18n="settings.channels.myMemoryDesc">fallback with no registration but a free quota limit</span></li>
-            </ol>
-          </section>
-
-          <section id="translation-service-deeplx-config">
             <h2 data-i18n="settings.deepLx.title">Self-hosted DeepLX</h2>
-            <div class="row">
-              <label for="deeplx-url" data-i18n="settings.deepLx.url">Service URL</label>
-              <input
-                id="deeplx-url"
-                type="text"
-                data-i18n-attr="placeholder:settings.deepLx.urlPlaceholder"
-                placeholder="http://127.0.0.1:1189/translate, https://example.com/translate"
-              />
-            </div>
-            <p class="field-hint" data-i18n="settings.deepLx.urlHint">You can configure multiple service URLs, separated by English or Chinese commas. Translations rotate across the URLs and automatically switch on failure.</p>
-            <div class="provider-actions">
-              <button id="deeplx-save" class="btn primary" data-i18n="settings.deepLx.save">Save settings</button>
-              <button id="deeplx-check" class="btn" data-i18n="settings.deepLx.check">Check online status</button>
-            </div>
-            <p id="deeplx-status" class="status unknown" role="status" aria-live="polite" data-i18n="settings.deepLx.notChecked">Not tested</p>
-            <div class="deploy">
-              <p class="hint" data-i18n="settings.deepLx.deployHint">
-                Deploy with one Docker command: replace the dl_session placeholder in the command with the dl_session cookie from your DeepL login, then run it in a terminal.
-              </p>
-              <textarea id="docker-cmd" readonly rows="6" spellcheck="false"></textarea>
-              <div class="btn-row">
-                <button id="docker-copy" class="btn primary" data-i18n="settings.deepLx.copyCommand">Copy command</button>
-                <button id="open-doc" class="btn" data-i18n="settings.deepLx.openDoc">Open deployment docs</button>
+            <div id="translation-service-deeplx-config">
+              <div class="row">
+                <label for="deeplx-url" data-i18n="settings.deepLx.url">Service URL</label>
+                <input
+                  id="deeplx-url"
+                  type="text"
+                  data-i18n-attr="placeholder:settings.deepLx.urlPlaceholder"
+                  placeholder="http://127.0.0.1:1189/translate, https://example.com/translate"
+                />
+              </div>
+              <p class="field-hint" data-i18n="settings.deepLx.urlHint">You can configure multiple service URLs, separated by English or Chinese commas. Translations rotate across the URLs and automatically switch on failure.</p>
+              <div class="provider-actions">
+                <button id="deeplx-save" class="btn primary" data-i18n="settings.deepLx.save">Save settings</button>
+                <button id="deeplx-check" class="btn" data-i18n="settings.deepLx.check">Check online status</button>
+              </div>
+              <p id="deeplx-status" class="status unknown" role="status" aria-live="polite" data-i18n="settings.deepLx.notChecked">Not tested</p>
+              <div class="deploy">
+                <p class="hint" data-i18n="settings.deepLx.deployHint">
+                  Deploy with one Docker command: replace the dl_session placeholder in the command with the dl_session cookie from your DeepL login, then run it in a terminal.
+                </p>
+                <textarea id="docker-cmd" readonly rows="6" spellcheck="false"></textarea>
+                <div class="btn-row">
+                  <button id="docker-copy" class="btn primary" data-i18n="settings.deepLx.copyCommand">Copy command</button>
+                  <button id="open-doc" class="btn" data-i18n="settings.deepLx.openDoc">Open deployment docs</button>
+                </div>
               </div>
             </div>
           </section>

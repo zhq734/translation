@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import test from 'node:test'
 import { createTranslationHistoryController } from '../src/main/translationHistoryController'
+import { createTranslationRequestLifecycle } from '../src/main/translationRequestLifecycle'
 import type { TranslatePayload, TranslationHistoryEntry } from '../src/shared/types'
 
 const ts = createRequire(`${process.cwd()}/package.json`)('typescript')
@@ -54,6 +55,25 @@ test('controller.record 存储异常仅告警并返回 null', async () => {
   }
 })
 
+test('弹窗真实关闭开始回调先取消翻译请求并保留既有窗口焦点生命周期', async () => {
+  const { createTranslationRequestLifecycle } = await import('../src/main/translationRequestLifecycle')
+  const lifecycle = createTranslationRequestLifecycle()
+  const request = lifecycle.begin()
+  const order: string[] = []
+  const source = readFileSync('src/main/index.ts', 'utf8')
+  const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
+  const declaration = ast.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === 'handlePopupCloseStart')
+  assert.ok(declaration)
+  const code = ts.transpileModule(declaration.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  runInNewContext(`${code}; handlePopupCloseStart(7)`, {
+    translationRequestLifecycle: lifecycle,
+    handlePopupInternalWindowTransition: () => { assert.equal(request.signal.aborted, true); order.push('transition') },
+    suspendSettingsWindowFocusForPopupClose: (token: number) => order.push(`suspend:${token}`)
+  })
+  assert.equal(request.signal.aborted, true)
+  assert.deepEqual(order, ['transition', 'suspend:7'])
+})
+
 /**
  * 提取并执行真实 translateText，以可控历史 Promise 复现主进程竞态。
  * @param record 可控的历史存储替身。
@@ -74,6 +94,7 @@ function createHarness(record: (...args: any[]) => Promise<unknown>, translation
   const shown: TranslatePayload[] = []
   const deltas: unknown[] = []
   const errors: unknown[] = []
+  const lifecycle = createTranslationRequestLifecycle()
   let onDelta: (delta: string) => void = () => undefined
   const runtime = runInNewContext(`
     let latestTranslationRequest = 0;
@@ -83,7 +104,7 @@ function createHarness(record: (...args: any[]) => Promise<unknown>, translation
     let lastSelectedText = '';
     let lastSelectionAnchor;
     ${code}
-    ({ translateText, invalidate: clearSelectionTranslation, close: () => ++closeVersion,
+    ({ translateText, invalidate: clearSelectionTranslation, close: () => { ++closeVersion; translationRequestLifecycle.cancel() },
        currentCloseVersion: () => closeVersion });
   `, {
     invalidateSelectionFlowWithFocusCleanup() {},
@@ -91,12 +112,15 @@ function createHarness(record: (...args: any[]) => Promise<unknown>, translation
     selectionCapture: { invalidate() {} },
     lastOcrEngine: 'system',
     applicationServicesGate: { isReady: () => true },
+    translationRequestLifecycle: lifecycle,
+    legacyTranslationSettings: (settings: unknown) => settings,
     getSettings: () => ({ sourceLang: 'EN', targetLang: 'ZH', autoHideMs: 0 }),
     resolveLanguagePair: () => ({ sourceLang: 'EN', targetLang: 'ZH' }),
     getPopupCloseVersion: () => runtime.currentCloseVersion(),
     showPopup: (payload: TranslatePayload) => shown.push(payload),
     translateStream: async (_text: string, _settings: unknown, _ding: unknown, _ai: unknown, callbacks: any) => {
       onDelta = callbacks.onDelta
+      assert.ok(callbacks.signal, '真实入口必须传入请求级取消信号')
       return { translation, provider: 'microsoft' }
     },
     translationHistory: { record },
@@ -191,6 +215,30 @@ test('新请求先完成、旧历史后返回时只关联新请求的历史 ID',
   assert.equal(successes.length, 1)
   assert.equal(successes[0].historyId, 'fresh-id')
   assert.equal(successes[0].original, 'Fresh')
+})
+
+test('真实翻译入口在新请求和关闭弹窗时 abort 在途运行时请求', async () => {
+  let firstSignal: AbortSignal | undefined
+  const source = readFileSync('src/main/index.ts', 'utf8')
+  const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
+  const declaration = ast.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === 'translateText')
+  assert.ok(declaration)
+  const code = ts.transpileModule(declaration.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const lifecycle = createTranslationRequestLifecycle()
+  const harness = runInNewContext(`let latestTranslationRequest=0; let latestTranslationOrigin='selection'; ${code}; ({translateText})`, {
+    applicationServicesGate: { isReady: () => true }, getSettings: () => ({ sourceLang: 'EN', targetLang: 'ZH', autoHideMs: 0 }),
+    resolveLanguagePair: () => ({ sourceLang: 'EN', targetLang: 'ZH' }), getPopupCloseVersion: () => 0,
+    translationRequestLifecycle: lifecycle,
+    showPopup() {}, getDingTalkConfiguration: () => ({ getCredentialsSnapshot: () => null }), getAiConfiguration: () => ({ getApiKey: () => null }),
+    translateStream: (_text: string, _settings: unknown, _ding: unknown, _ai: unknown, options: any) => {
+      if (!firstSignal) firstSignal = options.signal
+      return new Promise(() => undefined)
+    }
+  }) as { translateText: (...args: any[]) => Promise<void> }
+  void harness.translateText('first')
+  assert.ok(firstSignal)
+  void harness.translateText('second')
+  assert.equal(firstSignal.aborted, true)
 })
 
 for (const origin of ['ocr', 'manual'] as const) {

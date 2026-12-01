@@ -167,7 +167,17 @@ export type TranslationProviderId =
   | 'mymemory'
 
 /** 翻译 API 选择偏好，auto 表示沿用默认降级顺序。 */
-export type TranslationProviderPreference = 'auto' | TranslationProviderId
+export type TranslationProviderPreference = 'auto' | TranslationProviderId | `ai:${string}`
+
+/** 独立的 AI 翻译模型实例。 */
+export interface AiTranslationModel {
+  /** 稳定模型实例标识。 */
+  id: string
+  /** 面向用户展示的模型名称。 */
+  name: string
+  /** 实际请求使用的模型名。 */
+  model: string
+}
 
 /** AI 翻译支持的协议类型。 */
 export type AiProtocol = 'ollama' | 'openai' | 'claude-code'
@@ -333,6 +343,8 @@ export interface TranslatePayload {
   targetPreference?: string
   /** 实际完成本次翻译的 API，用于弹窗展示降级结果。 */
   provider?: TranslationProviderId
+  /** 实际使用的稳定翻译通道标识。 */
+  channelId?: string
   channel?: string
   /** 是否渐进揭示译文；关闭 AI 流式开关时为 false，弹窗一次性显示完整译文。 */
   progressive?: boolean
@@ -345,6 +357,20 @@ export interface TranslatePayload {
   /** OCR 识别失败时的细分错误分类，仅 OCR 翻译结果携带。 */
   ocrCode?: OcrErrorCode
   error?: string
+}
+
+/** 主进程翻译服务的单次翻译结果契约。 */
+export interface TranslateOutput {
+  /** 翻译后的文本。 */
+  translation: string
+  /** 自动检测到的源语言。 */
+  detectedLang?: string
+  /** 实际完成翻译的服务商。 */
+  provider?: TranslationProviderId
+  /** 展示用通道名称。 */
+  channel?: string
+  /** 实际使用的稳定翻译通道标识。 */
+  channelId?: string
 }
 
 /** 流式翻译增量事件负载，用于划词、手动与 OCR 翻译的渐进展示。 */
@@ -1131,6 +1157,10 @@ export interface Settings {
   aiBaseUrl: string
   /** AI 模型名称，允许手动输入。 */
   aiModel: string
+  /** AI 模型实例列表；空数组表示明确删除全部模型。 */
+  aiTranslationModels: AiTranslationModel[]
+  /** 划词翻译通道的用户排序。 */
+  translationChannelOrder: string[]
   /** AI 翻译是否使用流式输出；关闭时一次性返回完整译文。 */
   aiStreamEnabled: boolean
   /** 是否已安全保存 AI API Key。 */
@@ -1468,6 +1498,8 @@ export interface AiConfigPatch {
   baseUrl?: string
   /** AI 模型名称。 */
   model?: string
+  /** 多模型配置；空数组表示删除全部模型。 */
+  models?: AiTranslationModel[]
   /** 是否使用流式输出。 */
   stream?: boolean
   /** 新 API Key；空字符串表示保留旧值。 */

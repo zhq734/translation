@@ -7,6 +7,8 @@ import {
   type WebPageTranslationCacheContext
 } from '../src/main/webPageTranslationCache.ts'
 import type { ExtractedWebTextUnit } from '../src/shared/webPageTranslation.ts'
+import { legacyTranslationSettings } from '../src/main/translate.ts'
+import { DEFAULT_SETTINGS } from '../src/shared/settingsDefaults.ts'
 
 /**
  * 创建页面缓存测试上下文。
@@ -111,4 +113,13 @@ test('页面内容指纹应忽略当前选择器变化并感知原文变化', ()
 
   assert.equal(createWebPageContentFingerprint([original]), createWebPageContentFingerprint([relocated]))
   assert.notEqual(createWebPageContentFingerprint([original]), createWebPageContentFingerprint([changed]))
+})
+
+test('网页缓存上下文使用实际 legacy 首选模型而不记录兼容策略会忽略的具体 B 首选', () => {
+  const configured = { ...DEFAULT_SETTINGS, aiEnabled: true, aiTranslationModels: [
+    { id: 'a', name: 'A', model: 'model-a' }, { id: 'b', name: 'B', model: 'model-b' }
+  ], preferredTranslationProvider: 'ai:b' as const }
+  const compatible = legacyTranslationSettings(configured)
+  assert.equal(compatible.aiTranslationModels[0]?.id, 'a')
+  assert.equal(compatible.preferredTranslationProvider, 'ai')
 })

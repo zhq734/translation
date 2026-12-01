@@ -1,6 +1,6 @@
 import type { AiProtocol, OcrEnginePreference, ProxyMode, Settings, SpeechProvider, TriggerMode, WebTranslationMode, WebTranslationScope } from './types'
 import { DEFAULT_AI_BASE_URL, isAiProtocol, isOcrEnginePreference, normalizeOcrScale } from './types'
-import { isTranslationProviderPreference } from './translationProviders'
+import { isTranslationProviderPreference, normalizeTranslationChannelOrder } from './translationProviders'
 import { isWebImageOverlayPlacement } from './webPageTranslation'
 import { normalizeUiLocale } from './i18n/locale'
 import { isAudioSource, isDisplayMode, isRealtimeSubtitleAsrProvider } from './subtitleSession'
@@ -219,6 +219,8 @@ export const DEFAULT_SETTINGS: Settings = {
   aiProtocol: 'ollama',
   aiBaseUrl: DEFAULT_AI_BASE_URL,
   aiModel: '',
+  aiTranslationModels: [],
+  translationChannelOrder: [],
   aiStreamEnabled: true,
   aiApiKeyConfigured: false,
   preferredTranslationProvider: 'auto',
@@ -263,6 +265,24 @@ function isThemeMode(value: unknown): value is Settings['themeMode'] {
 type LegacySettings = Partial<Settings> & {
   /** 第二版及更早版本使用的自动触发开关。 */
   autoTrigger?: boolean
+}
+
+/** 规范化 AI 模型列表并按模型名去重。 @param value 未知模型列表。 @returns 可安全持久化的模型列表。 @author zhenghq */
+export function normalizeAiTranslationModels(value: unknown): Settings['aiTranslationModels'] {
+  if (!Array.isArray(value)) return []
+  const seenModels = new Set<string>()
+  const seenIds = new Set<string>()
+  return value.flatMap((entry) => {
+    if (!entry || typeof entry !== 'object') return []
+    const item = entry as Record<string, unknown>
+    const model = typeof item.model === 'string' ? item.model.trim() : ''
+    const id = typeof item.id === 'string' ? item.id.trim() : ''
+    const name = typeof item.name === 'string' ? item.name.trim() : ''
+    if (!id || !model || seenModels.has(model.toLocaleLowerCase()) || seenIds.has(id)) return []
+    seenModels.add(model.toLocaleLowerCase())
+    seenIds.add(id)
+    return [{ id, name: name || model, model }]
+  })
 }
 
 /**
@@ -489,14 +509,20 @@ function normalizeRealtimeModel(value: unknown, fallback: string): string {
 }
 
 /**
- * 将磁盘中的设置规范化为当前版本，并兼容旧版 autoTrigger 配置。
- * @param rawSettings 磁盘读取到的未知版本设置。
+ * 规范化读取或待保存的设置，兼容旧版配置并同步 AI 首模型和通道顺序。
+ * @param rawSettings 读取到的旧版设置或合并补丁后的设置。
  * @returns 当前版本的完整设置。
  * @author zhenghq
  */
 export function normalizeSettings(rawSettings: LegacySettings = {}): Settings {
   const schemaVersion = Number(rawSettings.schemaVersion ?? 1)
   const merged = { ...DEFAULT_SETTINGS, ...rawSettings }
+  // 仅在缺少模型列表时迁移旧模型；显式空列表不能回退到兼容字段。
+  const legacyModel = rawSettings.aiTranslationModels === undefined ? String(rawSettings.aiModel || '').trim() : ''
+  const models = legacyModel
+    ? [{ id: `legacy-${legacyModel}`, name: legacyModel, model: legacyModel }]
+    : normalizeAiTranslationModels(rawSettings.aiTranslationModels)
+  const channelSettings = { ...merged, aiTranslationModels: models }
   let triggerMode: TriggerMode = isTriggerMode(rawSettings.triggerMode)
     ? rawSettings.triggerMode
     : rawSettings.autoTrigger
@@ -665,15 +691,20 @@ export function normalizeSettings(rawSettings: LegacySettings = {}): Settings {
     biliIndexTranslateModel: isBilibiliIndexModel(rawSettings.biliIndexTranslateModel)
       ? rawSettings.biliIndexTranslateModel
       : DEFAULT_SETTINGS.biliIndexTranslateModel,
-    preferredTranslationProvider: isTranslationProviderPreference(
-      rawSettings.preferredTranslationProvider
+    preferredTranslationProvider: rawSettings.preferredTranslationProvider === 'ai' && models.length
+      ? `ai:${models[0].id}`
+      : isTranslationProviderPreference(
+      rawSettings.preferredTranslationProvider,
+      channelSettings
     )
       ? rawSettings.preferredTranslationProvider
       : 'auto',
     aiEnabled: rawSettings.aiEnabled === true,
     aiProtocol: isAiProtocol(rawSettings.aiProtocol) ? rawSettings.aiProtocol : 'ollama',
     aiBaseUrl: normalizeAiBaseUrl(rawSettings.aiBaseUrl === undefined ? DEFAULT_AI_BASE_URL : String(merged.aiBaseUrl || "").trim()),
-    aiModel: String(merged.aiModel || '').trim(),
+    aiModel: models[0]?.model ?? '',
+    aiTranslationModels: models,
+    translationChannelOrder: normalizeTranslationChannelOrder(rawSettings.translationChannelOrder, channelSettings),
     // 流式输出默认开启；仅显式关闭才切换为一次性返回完整译文。
     aiStreamEnabled: rawSettings.aiStreamEnabled !== false,
     aiApiKeyConfigured: rawSettings.aiApiKeyConfigured === true,

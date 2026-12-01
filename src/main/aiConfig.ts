@@ -1,4 +1,5 @@
 import type { AiConfigPatch, Settings } from '../shared/types'
+import { normalizeAiTranslationModels } from '../shared/settingsDefaults'
 import type { AiApiKeyReadResult } from './aiCredentials'
 
 /** AI 配置服务使用的凭证存储最小接口。 */
@@ -61,11 +62,21 @@ export class AiConfigurationService {
     const submittedKey = typeof patch.apiKey === 'string' ? patch.apiKey.trim() : ''
     const nextApiKey = submittedKey || previousApiKey
     const keyChanged = Boolean(submittedKey) && submittedKey !== previousApiKey
+    const nextModels = patch.models !== undefined
+      ? normalizeAiTranslationModels(patch.models)
+      : patch.model !== undefined
+        ? patch.model.trim()
+          ? previousSettings.aiTranslationModels.length
+            ? [{ ...previousSettings.aiTranslationModels[0], model: patch.model.trim(), name: previousSettings.aiTranslationModels[0].name === previousSettings.aiTranslationModels[0].model ? patch.model.trim() : previousSettings.aiTranslationModels[0].name }, ...previousSettings.aiTranslationModels.slice(1)]
+            : [{ id: `legacy-${patch.model.trim()}`, name: patch.model.trim(), model: patch.model.trim() }]
+          : []
+        : previousSettings.aiTranslationModels
     const nextPatch: Partial<Settings> = {
       aiEnabled: typeof patch.enabled === 'boolean' ? patch.enabled : previousSettings.aiEnabled,
       aiProtocol: patch.protocol === undefined ? previousSettings.aiProtocol : patch.protocol,
       aiBaseUrl: patch.baseUrl === undefined ? previousSettings.aiBaseUrl : patch.baseUrl,
-      aiModel: patch.model === undefined ? previousSettings.aiModel : patch.model,
+      aiModel: patch.models !== undefined ? nextModels[0]?.model ?? '' : patch.model === undefined ? previousSettings.aiModel : patch.model,
+      aiTranslationModels: nextModels,
       aiStreamEnabled: patch.stream === undefined ? previousSettings.aiStreamEnabled : patch.stream,
       aiApiKeyConfigured: nextApiKey != null
     }
@@ -75,6 +86,7 @@ export class AiConfigurationService {
       nextPatch.aiProtocol !== previousSettings.aiProtocol ||
       nextPatch.aiBaseUrl !== previousSettings.aiBaseUrl ||
       nextPatch.aiModel !== previousSettings.aiModel
+      || JSON.stringify(nextPatch.aiTranslationModels ?? previousSettings.aiTranslationModels) !== JSON.stringify(previousSettings.aiTranslationModels)
 
     if (keyChanged) this.dependencies.credentialStore.saveApiKey(submittedKey)
     let settings: Settings

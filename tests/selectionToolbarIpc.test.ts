@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 import test from 'node:test'
+import { createTranslationRequestLifecycle } from '../src/main/translationRequestLifecycle.ts'
 import { SelectionInteractionController } from '../src/shared/selectionInteraction'
 
 const ts = createRequire(`${process.cwd()}/package.json`)('typescript')
@@ -48,6 +49,7 @@ function createCaptureHarness(waitSnapshot = false) {
        newButton: () => { lastSelectionAnchor = { x: 300, y: 400 }; selectionInteraction.showButton(); },
        state: () => ({ latestTranslationRequest, latestSelectionGesture, lastSelectedText, lastSelectionAnchor }) });
   `, {
+    translationRequestLifecycle: createTranslationRequestLifecycle(),
     process: { platform: 'linux' }, selectionInteraction,
     selectionWindowSnapshotTask: snapshot,
     waitForSelectionWindowSnapshot: () => snapshot,
@@ -187,7 +189,9 @@ test('主进程清空使划词请求失效、清原文和锚点，不隐藏窗�
   const code = ts.transpileModule(declaration.getText(ast), {
     compilerOptions: { target: ts.ScriptTarget.ES2022 }
   }).outputText
+  let cancellations = 0
   const clearDependencies = {
+    translationRequestLifecycle: { cancel() { cancellations += 1 } },
     invalidateSelectionFlowWithFocusCleanup: () => new SelectionInteractionController().invalidateSelectionFlow(),
     hideSelectionButton() {},
     selectionCapture: { invalidate() {} }
@@ -204,6 +208,7 @@ test('主进程清空使划词请求失效、清原文和锚点，不隐藏窗�
     const barrier = clearSelectionTranslation();
     ({ barrier, latestTranslationRequest, lastSelectedText, lastSelectionAnchor, lastOcrText, lastOcrAnchor });
   `, { ...clearDependencies })
+  assert.equal(cancellations, 1, '清空必须取消在途划词请求')
   assert.equal(state.barrier, 8)
   assert.equal(state.latestTranslationRequest, 8)
   assert.equal(state.lastSelectedText, '')
@@ -221,6 +226,7 @@ test('主进程清空使划词请求失效、清原文和锚点，不隐藏窗�
     const barrier = clearSelectionTranslation();
     ({ barrier, latestTranslationRequest, lastSelectedText, lastSelectionAnchor });
   `, { ...clearDependencies })
+  assert.equal(cancellations, 1, 'OCR 不应被选区清空取消')
   assert.equal(ocr.latestTranslationRequest, 9, '清选区不能取消正在进行的 OCR')
   assert.equal(ocr.barrier, 9)
   assert.equal(ocr.lastSelectedText, '')

@@ -8,6 +8,7 @@ import type {
   AiCheckStatus,
   AiModelListResult,
   AiProtocol,
+  AiTranslationModel,
   BilibiliIndexCheckStatus,
   DingTalkCheckStatus,
   MicrosoftCheckStatus,
@@ -31,7 +32,8 @@ import { localizedLanguages } from '../../shared/langs'
 import type { ThemeMode, ThemePreset } from '../../shared/types'
 import type { Locale, UiLocale } from '../../shared/i18n/locale'
 import type { DocumentGlossary, DocumentGlossaryEntry } from '../../shared/documentTranslation'
-import { normalizeDocumentGlossary } from '../../shared/settingsDefaults'
+import { normalizeAiTranslationModels, normalizeDocumentGlossary } from '../../shared/settingsDefaults'
+import { getTranslationChannels, isTranslationChannelAvailable, translationChannelLabel } from '../../shared/translationProviders'
 
 startThemeRuntime(window.api)
 const localeRuntime = startLocaleRuntime(window.api)
@@ -163,6 +165,7 @@ const biliIndexModel = document.getElementById('bili-index-model') as HTMLSelect
 const biliIndexCheck = document.getElementById('bili-index-check') as HTMLButtonElement
 const biliIndexStatus = document.getElementById('bili-index-status') as HTMLElement
 // AI 翻译配置控件
+const aiFields = document.querySelector<HTMLFieldSetElement>('.ai-fields')!
 const aiEnabled = document.getElementById('ai-enabled') as HTMLInputElement
 const aiStream = document.getElementById('ai-stream') as HTMLInputElement
 const aiProtocol = document.getElementById('ai-protocol') as HTMLSelectElement
@@ -172,11 +175,18 @@ const aiApiKeyStatus = document.getElementById('ai-api-key-status') as HTMLEleme
 const aiModel = document.getElementById('ai-model') as HTMLInputElement
 const aiModelToggle = document.getElementById('ai-model-toggle') as HTMLButtonElement
 const aiModelOptions = document.getElementById('ai-model-options') as HTMLUListElement
+const aiModelAdd = document.querySelector<HTMLButtonElement>('.ai-model-add')!
+const aiModelsList = document.querySelector<HTMLUListElement>('.model-settings-list')!
+const aiModelsTitle = document.querySelector<HTMLHeadingElement>('.ai-models-title')!
+const aiModelsHint = document.querySelector<HTMLParagraphElement>('.ai-models-hint')!
+const aiModelsEmpty = document.querySelector<HTMLParagraphElement>('.ai-models-empty')!
 const aiSave = document.getElementById('ai-save') as HTMLButtonElement
 const aiRefreshModels = document.getElementById('ai-refresh-models') as HTMLButtonElement
 const aiCheck = document.getElementById('ai-check') as HTMLButtonElement
 const aiClearKey = document.getElementById('ai-clear-key') as HTMLButtonElement
 const aiModelStatus = document.getElementById('ai-model-status') as HTMLElement
+const translationChannelOrderList = document.querySelector<HTMLOListElement>('.channel-order-list')!
+const translationServiceNotes = document.querySelector<HTMLElement>('.translation-service-notes')!
 const aiStatus = document.getElementById('ai-status') as HTMLElement
 const ocrEnginePreference = document.getElementById('ocr-engine-preference') as HTMLSelectElement
 const ocrWin7Hint = document.getElementById('ocr-win7-hint') as HTMLElement
@@ -964,9 +974,16 @@ function updateSpeechProviderHint(provider: SpeechProvider): void {
  * AI 配置表单是否存在尚未保存成功的用户输入。
  *
  * 设置页会因语言、主题或其它配置广播触发整体重绘。若在用户输入期间无条件回填
- * 主进程旧值，Base URL 和 Model 会被还原、API Key 会被清空，表现为输入框“不能改”。
+ * 主进程旧值，连接信息和模型列表会被还原、API Key 会被清空。
+ * @author zhenghq
  */
 let aiFormDirty = false
+let aiBusy = false
+let aiModelsDraft: AiTranslationModel[] = []
+let translationChannelOrderBusy = false
+const translationChannelDragType = 'application/x-selection-translator-channel'
+let translationChannelDragSource: HTMLLIElement | null = null
+let translationChannelDropTarget: HTMLLIElement | null = null
 
 /**
  * 把 AI 配置表单标记为未保存草稿，阻止后续设置广播覆盖当前输入。
@@ -1143,24 +1160,8 @@ function renderSettings(settings: Settings): void {
   dingTalkClearSecret.disabled = !settings.dingTalkSecretConfigured
   biliIndexEnabled.checked = settings.biliIndexTranslateEnabled
   biliIndexModel.value = settings.biliIndexTranslateModel
-  // AI 表单存在未保存输入时只刷新密钥状态，不回填主进程旧配置。设置页会持续
-  // 收到语言、主题、快捷键等无关广播；无条件回填会让用户刚输入的 Base URL 和
-  // Model 被覆盖，并清空刚填写的 API Key。
-  if (!aiFormDirty) {
-    aiEnabled.checked = settings.aiEnabled
-    aiStream.checked = settings.aiStreamEnabled
-    aiProtocol.value = settings.aiProtocol
-    aiBaseUrl.value = settings.aiBaseUrl
-    aiModel.value = settings.aiModel
-    aiApiKey.value = ''
-  }
-  aiApiKeyStatus.textContent = settings.aiApiKeyConfigured
-    ? t('settings.ai.secretConfigured')
-    : t('settings.ai.apiKeyMissing')
-  aiApiKeyStatus.className = settings.aiApiKeyConfigured
-    ? 'field-hint ai-api-key-status configured'
-    : 'field-hint ai-api-key-status'
-  aiClearKey.disabled = !settings.aiApiKeyConfigured
+  renderAiSettings(settings)
+  renderTranslationChannelOrder(settings)
   microsoftEnabled.checked = settings.microsoftEnabled
   ocrEnginePreference.value = settings.ocrEnginePreference
   ocrHotkey.value = settings.ocrHotkey
@@ -2118,16 +2119,115 @@ function saveProxyBypassRules(): void {
 }
 
 /**
- * 设置 AI 操作按钮的忙碌状态，避免用户重复提交请求。
+ * 切换 AI 表单忙碌状态，防止请求期间产生新草稿或重复提交。
  * @param busy 是否正在执行异步操作。
  * @returns 无返回值。
  * @author zhenghq
  */
 function setAiBusy(busy: boolean): void {
-  aiSave.disabled = busy
-  aiCheck.disabled = busy
-  aiClearKey.disabled = busy || !aiApiKeyStatus.classList.contains('configured')
-  aiRefreshModels.disabled = busy
+  aiBusy = busy
+  aiFields.disabled = busy
+  if (busy) closeAiModelOptions()
+}
+
+/**
+ * 仅在没有草稿时回填 AI 配置；密钥状态总是反映已保存设置。
+ * @param settings 主进程公开设置。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function renderAiSettings(settings: Settings): void {
+  if (!aiFormDirty) {
+    aiEnabled.checked = settings.aiEnabled
+    aiStream.checked = settings.aiStreamEnabled
+    aiProtocol.value = settings.aiProtocol
+    aiBaseUrl.value = settings.aiBaseUrl
+    aiModel.value = ''
+    aiApiKey.value = ''
+    aiModelsDraft = settings.aiTranslationModels.map((model) => ({ ...model }))
+    renderAiModels()
+  }
+  aiFields.setAttribute('aria-label', t('settings.ai.title'))
+  aiModelsTitle.textContent = t('settings.multiAi.title')
+  aiModelsHint.textContent = t('settings.multiAi.hint')
+  aiModelsEmpty.textContent = t('settings.multiAi.empty')
+  aiModelsList.setAttribute('aria-label', aiModelsTitle.textContent)
+  aiModelAdd.textContent = t('settings.multiAi.add')
+  aiFields.disabled = aiBusy
+  aiApiKeyStatus.textContent = settings.aiApiKeyConfigured
+    ? t('settings.ai.secretConfigured')
+    : t('settings.ai.apiKeyMissing')
+  aiApiKeyStatus.className = settings.aiApiKeyConfigured
+    ? 'field-hint ai-api-key-status configured'
+    : 'field-hint ai-api-key-status'
+  aiClearKey.disabled = !settings.aiApiKeyConfigured
+  if (isAiModelOpen()) renderAiModelOptions()
+}
+
+/**
+ * 渲染模型草稿行。编辑字段仅更新数据，不重建正在输入的节点，也不修改稳定 ID。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function renderAiModels(): void {
+  aiModelsEmpty.hidden = aiModelsDraft.length > 0
+  aiModelsList.replaceChildren(...aiModelsDraft.map((model, index) => {
+    const row = document.createElement('li')
+    row.className = 'model-settings-row'
+    for (const [field, key] of [['name', 'settings.multiAi.displayName'], ['model', 'settings.ai.model']] as const) {
+      const label = document.createElement('label')
+      const caption = document.createElement('span')
+      caption.dataset.i18n = key
+      caption.textContent = t(key)
+      const input = document.createElement('input')
+      input.type = 'text'
+      input.value = model[field]
+      input.autocomplete = 'off'
+      input.addEventListener('input', () => {
+        model[field] = input.value
+        markAiFormDirty()
+      })
+      label.append(caption, input)
+      row.append(label)
+    }
+    const remove = document.createElement('button')
+    remove.type = 'button'
+    remove.className = 'btn'
+    remove.dataset.i18n = 'settings.multiAi.remove'
+    remove.textContent = t('settings.multiAi.remove')
+    remove.addEventListener('click', () => {
+      aiModelsDraft = aiModelsDraft.filter((entry) => entry.id !== model.id)
+      markAiFormDirty()
+      renderAiModels()
+      const next = aiModelsList.children[Math.min(index, aiModelsDraft.length - 1)]
+      const focusTarget = next?.lastElementChild as HTMLButtonElement | undefined
+      if (focusTarget) focusTarget.focus()
+      else aiModelAdd.focus()
+    })
+    row.append(remove)
+    return row
+  }))
+}
+
+/**
+ * 将手输或发现的模型加入草稿，为新行分配与名称无关的稳定 ID。
+ * @param value 模型标识原始值。
+ * @returns 添加成功返回 true；为空或重复返回 false。
+ * @author zhenghq
+ */
+function addAiModel(value: string): boolean {
+  const model = value.trim()
+  if (!model) return false
+  if (aiModelsDraft.some((entry) => entry.model.trim().toLocaleLowerCase() === model.toLocaleLowerCase())) {
+    flash(t('settings.multiAi.duplicate'), 'warning')
+    return false
+  }
+  aiModelsDraft.push({ id: crypto.randomUUID(), name: model, model })
+  aiModel.value = ''
+  markAiFormDirty()
+  renderAiModels()
+  closeAiModelOptions()
+  return true
 }
 
 // 模型组合框状态：候选模型全量列表、当前展示列表与键盘高亮下标
@@ -2156,27 +2256,25 @@ function isAiModelOpen(): boolean {
 }
 
 /**
- * 按当前输入值过滤候选模型并渲染可滚动的下拉选项。
- * 输入为空或与某个候选完全一致时展示全部候选，方便继续切换模型。
+ * 按当前输入值过滤尚未添加的候选模型，并渲染可滚动下拉选项。
  * @returns 无返回值。
  * @author zhenghq
  */
 function renderAiModelOptions(): void {
   const keyword = aiModel.value.trim().toLowerCase()
-  const showAll = keyword === '' || aiModelCandidates.some((model) => model.toLowerCase() === keyword)
-  aiModelVisibleOptions = showAll
-    ? [...aiModelCandidates]
-    : aiModelCandidates.filter((model) => model.toLowerCase().includes(keyword))
+  const added = new Set(aiModelsDraft.map(({ model }) => model.trim().toLocaleLowerCase()))
+  aiModelVisibleOptions = aiModelCandidates.filter((model) =>
+    !added.has(model.trim().toLocaleLowerCase()) && model.toLowerCase().includes(keyword))
 
-  aiModelOptions.innerHTML = ''
+  aiModelOptions.replaceChildren()
   if (aiModelVisibleOptions.length === 0) {
     const empty = document.createElement('li')
     empty.className = 'model-combobox-empty'
     empty.textContent = aiModelCandidates.length === 0
       ? t('settings.ai.modelsEmpty')
       : t('settings.ai.modelsNoMatch')
-    aiModelOptions.appendChild(empty)
-    aiModelActiveIndex = -1
+    aiModelOptions.append(empty)
+    setAiModelActiveIndex(-1)
     return
   }
 
@@ -2188,12 +2286,10 @@ function renderAiModelOptions(): void {
     option.setAttribute('role', 'option')
     option.setAttribute('aria-selected', model === currentModel ? 'true' : 'false')
     option.textContent = model
-    // 使用 pointerdown 抢在 input 失焦之前处理，避免下拉先被收起
-    option.addEventListener('pointerdown', (event) => {
-      event.preventDefault()
-      commitAiModelOption(index)
-    })
-    aiModelOptions.appendChild(option)
+    // 鼠标选择保留输入焦点；触屏仍可滚动列表，不在按下瞬间提交。
+    option.addEventListener('mousedown', (event) => event.preventDefault())
+    option.addEventListener('click', () => commitAiModelOption(index))
+    aiModelOptions.append(option)
   })
 
   const selectedIndex = aiModelVisibleOptions.indexOf(currentModel)
@@ -2263,7 +2359,7 @@ function closeAiModelOptions(): void {
 }
 
 /**
- * 选中指定下标的候选模型，写回输入框并收起下拉。
+ * 将选中的候选模型加入草稿列表。
  * @param index 候选模型在当前展示列表中的下标。
  * @returns 无返回值。
  * @author zhenghq
@@ -2271,9 +2367,10 @@ function closeAiModelOptions(): void {
 function commitAiModelOption(index: number): void {
   const model = aiModelVisibleOptions[index]
   if (!model) return
-  aiModel.value = model
-  closeAiModelOptions()
-  aiModel.focus()
+  if (addAiModel(model)) {
+    aiModel.focus()
+    closeAiModelOptions()
+  }
 }
 
 /**
@@ -2283,6 +2380,7 @@ function commitAiModelOption(index: number): void {
  * @author zhenghq
  */
 function handleAiModelKeydown(event: KeyboardEvent): void {
+  if (event.isComposing) return
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
     if (!isAiModelOpen()) {
@@ -2301,9 +2399,10 @@ function handleAiModelKeydown(event: KeyboardEvent): void {
     setAiModelActiveIndex(nextIndex)
     return
   }
-  if (event.key === 'Enter' && isAiModelOpen() && aiModelActiveIndex >= 0) {
+  if (event.key === 'Enter') {
     event.preventDefault()
-    commitAiModelOption(aiModelActiveIndex)
+    if (isAiModelOpen() && aiModelActiveIndex >= 0) commitAiModelOption(aiModelActiveIndex)
+    else addAiModel(aiModel.value)
     return
   }
   if (event.key === 'Escape' && isAiModelOpen()) {
@@ -2364,30 +2463,50 @@ function renderAiModelListResult(result: AiModelListResult): void {
 }
 
 /**
- * 保存 AI 启用状态、协议、Base URL、模型和可选的新 API Key。
- * 保存成功后自动加载模型列表。
- * @returns 保存完成后的 Promise。
+ * 按操作需要保存共享连接，或一并保存模型草稿；只有写入成功才清除已提交的输入。
+ * @param includeModels 是否同时提交模型列表和 AI 通道选项。
+ * @returns 写入成功返回 true；校验或保存失败返回 false。
+ * @author zhenghq
+ */
+async function persistAiConfig(includeModels: boolean): Promise<boolean> {
+  const pending = includeModels ? aiModel.value.trim() : ''
+  // 未点击添加的手输项只进入提交快照，写入失败时保留原输入和模型列表。
+  const draft = pending ? [...aiModelsDraft, { id: crypto.randomUUID(), name: pending, model: pending }] : aiModelsDraft
+  const models = includeModels ? normalizeAiTranslationModels(draft) : undefined
+  if (models && models.length !== draft.length) {
+    const missing = draft.some(({ model }) => !model.trim())
+    flash(t(missing ? 'settings.multiAi.missingModel' : 'settings.multiAi.duplicate'), 'warning')
+    return false
+  }
+  try {
+    const settings = await window.api.setAiConfig({
+      protocol: aiProtocol.value as AiProtocol,
+      baseUrl: aiBaseUrl.value.trim(),
+      apiKey: aiApiKey.value,
+      ...(models ? { enabled: aiEnabled.checked, stream: aiStream.checked, models } : {})
+    })
+    if (includeModels) aiFormDirty = false
+    aiApiKey.value = ''
+    renderSettings(settings)
+    return true
+  } catch (error) {
+    flash(t('settings.ai.saveFailed', { message: (error as Error).message || t('common.unknownError') }), 'error')
+    return false
+  }
+}
+
+/**
+ * 保存 AI 表单和模型草稿，确认成功后更新发现列表。
+ * @returns 保存及发现完成后的 Promise。
  * @author zhenghq
  */
 async function saveAiConfig(): Promise<void> {
+  if (aiBusy) return
   setAiBusy(true)
   try {
-    const settings = await window.api.setAiConfig({
-      enabled: aiEnabled.checked,
-      stream: aiStream.checked,
-      protocol: aiProtocol.value as AiProtocol,
-      baseUrl: aiBaseUrl.value.trim(),
-      model: aiModel.value.trim(),
-      apiKey: aiApiKey.value
-    })
-    // 主进程会在 IPC Promise 返回前广播 settings:changed；保存期间必须继续保持
-    // 草稿保护，待确认写入成功后再清除，避免广播把刚提交的 Key 提前清空。
-    aiFormDirty = false
-    renderSettings(settings)
+    if (!await persistAiConfig(true)) return
     flash(t('settings.ai.saved'))
     await listAiModels()
-  } catch (error) {
-    flash(t('settings.ai.saveFailed', { message: (error as Error).message || t('common.unknownError') }), 'error')
   } finally {
     setAiBusy(false)
   }
@@ -2399,7 +2518,7 @@ async function saveAiConfig(): Promise<void> {
  * @author zhenghq
  */
 async function clearAiApiKey(): Promise<void> {
-  if (!window.confirm(t('settings.ai.clearConfirm'))) return
+  if (aiBusy || !window.confirm(t('settings.ai.clearConfirm'))) return
 
   setAiBusy(true)
   try {
@@ -2417,12 +2536,18 @@ async function clearAiApiKey(): Promise<void> {
 }
 
 /**
- * 刷新模型列表：先保存当前页面配置再加载，确保使用最新 Base URL、协议和 API Key。
+ * 刷新模型列表前保存共享连接，避免把尚未确认的模型草稿一并保存。
  * @returns 刷新完成后的 Promise。
  * @author zhenghq
  */
 async function refreshAiModels(): Promise<void> {
-  await saveAiConfig()
+  if (aiBusy) return
+  setAiBusy(true)
+  try {
+    if (await persistAiConfig(false)) await listAiModels()
+  } finally {
+    setAiBusy(false)
+  }
 }
 
 /**
@@ -2435,13 +2560,7 @@ async function listAiModels(): Promise<void> {
   aiModelStatus.className = 'status ai-model-status'
   delete aiModelStatus.dataset.state
   try {
-    const result = await window.api.listAiModels()
-    renderAiModelListResult(result)
-    // 若当前模型不在列表中且列表非空，保留用户手动输入的值
-    const currentModel = aiModel.value.trim()
-    if (currentModel && result.models.length > 0 && !result.models.includes(currentModel)) {
-      // 不替换用户手动输入的模型名称
-    }
+    renderAiModelListResult(await window.api.listAiModels())
   } catch (error) {
     renderAiModelListResult({
       state: 'error',
@@ -2452,29 +2571,19 @@ async function listAiModels(): Promise<void> {
 }
 
 /**
- * 检测 AI 配置能否完成一次最小翻译请求。
+ * 确认当前 AI 配置和模型已保存，再检测首个模型，避免把旧配置的检测误报成成功。
  * @returns 检测完成后的 Promise。
  * @author zhenghq
  */
 async function checkAi(): Promise<void> {
+  if (aiBusy) return
   setAiBusy(true)
-  // 先保存当前页面配置，确保主进程使用最新的协议、Base URL 和 API Key
   try {
-    const settings = await window.api.setAiConfig({
-      enabled: aiEnabled.checked,
-      protocol: aiProtocol.value as AiProtocol,
-      baseUrl: aiBaseUrl.value.trim(),
-      model: aiModel.value.trim(),
-      apiKey: aiApiKey.value
-    })
-    renderSettings(settings)
-  } catch {
-    // 保存失败时仍允许尝试检测
-  }
-  aiStatus.textContent = t('settings.ai.checking')
-  aiStatus.className = 'status ai-status'
-  delete aiStatus.dataset.code
-  try {
+    aiStatus.textContent = ''
+    aiStatus.className = 'status ai-status'
+    delete aiStatus.dataset.code
+    if (!await persistAiConfig(true)) return
+    aiStatus.textContent = t('settings.ai.checking')
     renderAiStatus(await window.api.checkAi())
   } catch (error) {
     renderAiStatus({
@@ -2484,6 +2593,228 @@ async function checkAi(): Promise<void> {
     })
   } finally {
     setAiBusy(false)
+  }
+}
+
+/**
+ * 显示独立 AI 模型通道和其他 API；不可用通道仍可通过拖放或按钮调整顺序。
+ * @param settings 当前已保存设置。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function renderTranslationChannelOrder(settings: Settings): void {
+  finishTranslationChannelDrag()
+  translationServiceNotes.textContent = t('settings.channelOrder.serviceNotes')
+  translationChannelOrderList.setAttribute('aria-label', t('settings.channels.title'))
+  translationChannelOrderList.setAttribute('aria-busy', String(translationChannelOrderBusy))
+  const channels = getTranslationChannels(settings)
+  translationChannelOrderList.replaceChildren(...channels.map(({ id, model }, index) => {
+    const row = document.createElement('li')
+    row.dataset.channelId = id
+    const content = document.createElement('div')
+    content.className = 'channel-order-row'
+    const label = document.createElement('span')
+    label.className = 'channel-order-label'
+    const name = translationChannelLabel(id, settings, localeRuntime.translator)
+    const channel = model ? t('settings.channelOrder.aiModel', { name }) : name
+    label.textContent = channel
+    if (!isTranslationChannelAvailable(id, settings)) {
+      const unavailable = document.createElement('span')
+      unavailable.className = 'channel-order-unavailable'
+      unavailable.textContent = t('settings.channelOrder.unavailable')
+      label.append(unavailable)
+    }
+    const handle = document.createElement('span')
+    handle.className = 'channel-order-handle'
+    handle.textContent = '⠿'
+    handle.title = t('settings.channelOrder.drag', { channel })
+    handle.setAttribute('aria-hidden', 'true')
+    handle.draggable = !translationChannelOrderBusy
+    bindTranslationChannelDrag(row, handle, id)
+    const identity = document.createElement('div')
+    identity.className = 'channel-order-identity'
+    identity.append(handle, label)
+    const actions = document.createElement('div')
+    actions.className = 'channel-order-actions'
+    for (const direction of [-1, 1] as const) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'btn'
+      button.textContent = direction < 0 ? '↑' : '↓'
+      const description = t(direction < 0 ? 'settings.channelOrder.up' : 'settings.channelOrder.down', { channel })
+      button.setAttribute('aria-label', description)
+      button.title = description
+      button.disabled = translationChannelOrderBusy || index + direction < 0 || index + direction >= channels.length
+      button.addEventListener('click', () => void moveTranslationChannel(id, direction))
+      actions.append(button)
+    }
+    content.append(identity, actions)
+    row.append(content)
+    return row
+  }))
+}
+
+/**
+ * 清除退离、取消或放置时的目标位置反馈。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function clearTranslationChannelDropTarget(): void {
+  if (translationChannelDropTarget) delete translationChannelDropTarget.dataset.dropPosition
+  translationChannelDropTarget = null
+}
+
+/**
+ * 结束当前列表拖动；设置广播重绘时也取消旧行上的拖动。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function finishTranslationChannelDrag(): void {
+  clearTranslationChannelDropTarget()
+  if (translationChannelDragSource) delete translationChannelDragSource.dataset.dragging
+  translationChannelDragSource = null
+}
+
+/**
+ * 校验拖动确实来自本列表当前行；悬停时只检查 MIME 类型，放置时再校验载荷。
+ * @param event 原生拖放事件。
+ * @param target 放置目标行。
+ * @returns 合法的源行，否则为空。
+ * @author zhenghq
+ */
+function getTranslationChannelDragSource(event: DragEvent, target: HTMLLIElement): HTMLLIElement | null {
+  const source = translationChannelDragSource
+  if (translationChannelOrderBusy || !source || source === target
+    || source.parentElement !== translationChannelOrderList || target.parentElement !== translationChannelOrderList
+    || !event.dataTransfer?.types.includes(translationChannelDragType)) return null
+  if (event.type === 'drop' && event.dataTransfer.getData(translationChannelDragType) !== source.dataset.channelId) return null
+  return source
+}
+
+/**
+ * 判断指针是否在目标行的上半部，用于决定插入方向。
+ * @param event 原生拖放事件。
+ * @param row 目标行。
+ * @returns 是否应插入到目标之前。
+ * @author zhenghq
+ */
+function isTranslationChannelDropBefore(event: DragEvent, row: HTMLLIElement): boolean {
+  const { top, height } = row.getBoundingClientRect()
+  return event.clientY < top + height / 2
+}
+
+/**
+ * 将手柄连接到本列表的原生拖放事件，并显示行前或行后的插入位置。
+ * @param row 当前通道行。
+ * @param handle 拖动手柄。
+ * @param id 当前行的稳定通道 ID。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function bindTranslationChannelDrag(row: HTMLLIElement, handle: HTMLElement, id: string): void {
+  handle.addEventListener('dragstart', (event) => {
+    if (translationChannelOrderBusy || row.parentElement !== translationChannelOrderList || !event.dataTransfer) {
+      event.preventDefault()
+      return
+    }
+    finishTranslationChannelDrag()
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData(translationChannelDragType, id)
+    translationChannelDragSource = row
+    row.dataset.dragging = 'true'
+  })
+  handle.addEventListener('dragend', () => {
+    if (translationChannelDragSource === row) finishTranslationChannelDrag()
+  })
+  row.addEventListener('dragover', (event) => {
+    if (!getTranslationChannelDragSource(event, row) || !event.dataTransfer) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    if (translationChannelDropTarget !== row) clearTranslationChannelDropTarget()
+    translationChannelDropTarget = row
+    row.dataset.dropPosition = isTranslationChannelDropBefore(event, row) ? 'before' : 'after'
+  })
+  row.addEventListener('dragleave', (event) => {
+    if (translationChannelDropTarget !== row || (event.relatedTarget instanceof Node && row.contains(event.relatedTarget))) return
+    clearTranslationChannelDropTarget()
+  })
+  row.addEventListener('drop', (event) => {
+    const source = getTranslationChannelDragSource(event, row)
+    if (!source) return
+    event.preventDefault()
+    finishTranslationChannelDrag()
+    void dropTranslationChannel(source.dataset.channelId ?? '', id, isTranslationChannelDropBefore(event, row))
+  })
+}
+
+/**
+ * 将源通道抽出并插入目标的前后，保留其他通道的相对顺序。
+ * @param id 源通道 ID。
+ * @param targetId 目标通道 ID。
+ * @param before 是否插入到目标之前。
+ * @returns 保存完成后的 Promise；无效或不改变顺序时不写入。
+ * @author zhenghq
+ */
+async function dropTranslationChannel(id: string, targetId: string, before: boolean): Promise<void> {
+  if (!latestSettings || translationChannelOrderBusy || id === targetId) return
+  const order = getTranslationChannels(latestSettings).map((channel) => channel.id)
+  const index = order.indexOf(id)
+  if (index < 0) return
+  order.splice(index, 1)
+  const target = order.indexOf(targetId)
+  if (target < 0) return
+  const destination = before ? target : target + 1
+  if (destination === index) return
+  order.splice(destination, 0, id)
+  await saveTranslationChannelOrder(order, id)
+}
+
+/**
+ * 通过键盘可操作的按钮将通道与相邻项交换。
+ * @param id 要移动的稳定通道 ID。
+ * @param direction 移动方向：-1 上移，1 下移。
+ * @returns 保存完成后的 Promise。
+ * @author zhenghq
+ */
+async function moveTranslationChannel(id: string, direction: -1 | 1): Promise<void> {
+  if (!latestSettings || translationChannelOrderBusy) return
+  const order = getTranslationChannels(latestSettings).map((channel) => channel.id)
+  const index = order.indexOf(id)
+  const destination = index + direction
+  if (index < 0 || destination < 0 || destination >= order.length) return
+  order[index] = order[destination]
+  order[destination] = id
+  await saveTranslationChannelOrder(order, id, direction)
+}
+
+/**
+ * 串行保存排序，仅回显确认顺序；失败时保留最新已确认的列表。
+ * @param order 待保存的完整通道顺序。
+ * @param id 移动的通道 ID，用于恢复键盘焦点。
+ * @param direction 键盘移动方向；拖放时不传入。
+ * @returns 保存完成后的 Promise。
+ * @author zhenghq
+ */
+async function saveTranslationChannelOrder(order: string[], id: string, direction?: -1 | 1): Promise<void> {
+  if (!latestSettings || translationChannelOrderBusy) return
+  const restoreFocus = direction !== undefined && translationChannelOrderList.contains(document.activeElement)
+  translationChannelOrderBusy = true
+  renderTranslationChannelOrder(latestSettings)
+  try {
+    renderSettings(await window.api.setSettings({ translationChannelOrder: order }))
+    flash(t('settings.saved'))
+  } catch (error) {
+    flash(t('settings.saveFailed', { message: (error as Error).message || t('common.unknownError') }), 'error')
+  } finally {
+    translationChannelOrderBusy = false
+    renderTranslationChannelOrder(latestSettings)
+    if (restoreFocus && direction !== undefined && document.activeElement === document.body) {
+      const row = Array.from(translationChannelOrderList.children).find((item) => (item as HTMLElement).dataset.channelId === id)
+      const buttons = row?.querySelectorAll<HTMLButtonElement>('button')
+      const preferred = buttons?.[direction < 0 ? 0 : 1]
+      const focusTarget = preferred?.disabled ? row?.querySelector<HTMLButtonElement>('button:not(:disabled)') : preferred
+      focusTarget?.focus()
+    }
   }
 }
 
@@ -2980,6 +3311,16 @@ aiSave.addEventListener('click', () => void saveAiConfig())
 aiRefreshModels.addEventListener('click', () => void refreshAiModels())
 aiCheck.addEventListener('click', () => void checkAi())
 aiClearKey.addEventListener('click', () => void clearAiApiKey())
+aiModelAdd.addEventListener('click', () => {
+  if (!aiModel.value.trim()) {
+    aiModel.focus()
+    return
+  }
+  if (addAiModel(aiModel.value)) {
+    aiModel.focus()
+    closeAiModelOptions()
+  }
+})
 // 任一可编辑 AI 字段变化后都视为未保存草稿；在保存成功前，设置广播不得回填旧值。
 aiEnabled.addEventListener('change', markAiFormDirty)
 aiStream.addEventListener('change', markAiFormDirty)
@@ -2987,6 +3328,7 @@ aiProtocol.addEventListener('change', markAiFormDirty)
 aiBaseUrl.addEventListener('input', markAiFormDirty)
 aiApiKey.addEventListener('input', markAiFormDirty)
 // 模型组合框交互：点击箭头展开、输入实时过滤、键盘导航、点击外部收起
+aiModelToggle.addEventListener('mousedown', (event) => event.preventDefault())
 aiModelToggle.addEventListener('click', toggleAiModelOptions)
 aiModel.addEventListener('input', () => {
   markAiFormDirty()
@@ -3000,6 +3342,7 @@ aiModel.addEventListener('click', () => {
   if (!isAiModelOpen()) openAiModelOptions()
 })
 aiModel.addEventListener('keydown', handleAiModelKeydown)
+aiModel.addEventListener('blur', closeAiModelOptions)
 document.addEventListener('pointerdown', (event) => {
   // 设置窗口可能是后台可见窗口，且其矩形与其它应用划词区域重叠。主进程
   // 全局钩子无法区分真实点击与矩形重叠；只有事件送达本页面才能安全恢复

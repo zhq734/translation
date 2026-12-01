@@ -73,6 +73,35 @@ test('applyPatch 应原子保存公共字段和凭证，成功后广播脱敏设
   assert.equal(h.resetCount(), 1)
 })
 
+test('applyPatch 应保存多模型且模型变化重置运行时，旧单模型 API 保持兼容', () => {
+  const h = createHarness(baseSettings())
+  const service = new AiConfigurationService(h.deps)
+  service.initialize()
+  service.applyPatch({ models: [{ id: 'm1', name: 'A', model: 'gpt-4o' }, { id: 'm2', name: 'B', model: 'claude-3' }] })
+  assert.equal(h.settings().aiTranslationModels.length, 2)
+  assert.equal(h.settings().aiModel, 'gpt-4o')
+  service.applyPatch({ model: 'gpt-4.1' })
+  assert.equal(h.settings().aiTranslationModels[0].model, 'gpt-4.1')
+})
+
+test('首次使用旧单模型 API 应创建稳定模型实例', () => {
+  const h = createHarness(baseSettings())
+  const service = new AiConfigurationService(h.deps)
+  service.initialize()
+  service.applyPatch({ enabled: true, model: 'gpt-4o' })
+  assert.equal(h.settings().aiTranslationModels[0]?.model, 'gpt-4o')
+})
+
+test('旧单模型 API 显式传空或空白模型应删除全部模型实例', () => {
+  const h = createHarness(baseSettings())
+  const service = new AiConfigurationService(h.deps)
+  service.initialize()
+  service.applyPatch({ model: 'gpt-4o' })
+  const cleared = service.applyPatch({ model: '  ' })
+  assert.equal(cleared.aiModel, '')
+  assert.deepEqual(cleared.aiTranslationModels, [])
+})
+
 test('空 apiKey 应保留旧凭证且不触发 reset', () => {
   const h = createHarness(baseSettings())
   const service = new AiConfigurationService(h.deps)

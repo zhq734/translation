@@ -142,6 +142,7 @@ test('配置完整且语言对受支持时应优先使用钉钉且不调用后�
     translation: 'DingTalk result',
     detectedLang: 'ZH',
     provider: 'dingtalk',
+    channelId: 'dingtalk',
     channel: tForTest('zh-CN', 'translate.channel.dingtalk')
   })
   assert.equal(calls.length, 2)

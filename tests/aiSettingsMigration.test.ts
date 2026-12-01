@@ -157,6 +157,48 @@ test('ai 应作为合法翻译 Provider 偏好被接受', () => {
   assert.equal(settings.preferredTranslationProvider, 'ai')
 })
 
+/** 验证旧单模型、旧首选和默认顺序迁移后保持稳定。 @author zhenghq */
+test('旧单模型迁移为稳定实例，并补齐默认顺序', () => {
+  const legacy = normalizeSettings({ schemaVersion: 29, aiModel: '  gpt-4o  ', preferredTranslationProvider: 'ai' })
+  assert.deepEqual(legacy.aiTranslationModels, [{ id: 'legacy-gpt-4o', name: 'gpt-4o', model: 'gpt-4o' }])
+  assert.equal(legacy.aiModel, 'gpt-4o')
+  assert.equal(legacy.preferredTranslationProvider, 'ai:legacy-gpt-4o')
+  assert.equal(legacy.translationChannelOrder[0], 'ai:legacy-gpt-4o')
+  assert.deepEqual(normalizeSettings(legacy), legacy)
+})
+
+/** 验证显式删空后兼容字段与已删除通道一并清理，凭证标记不变。 @author zhenghq */
+test('显式空模型列表清空旧模型字段且不复活旧模型', () => {
+  const previous = normalizeSettings({ aiModel: 'gpt-4o', aiApiKeyConfigured: true })
+  const deleted = normalizeSettings({ ...previous, aiTranslationModels: [] })
+  assert.deepEqual(deleted.aiTranslationModels, [])
+  assert.equal(deleted.aiModel, '')
+  assert.ok(!deleted.translationChannelOrder.includes('ai:legacy-gpt-4o'))
+  assert.ok(deleted.translationChannelOrder.includes('ai'))
+  assert.equal(deleted.aiApiKeyConfigured, true)
+  assert.deepEqual(normalizeSettings(deleted), deleted)
+})
+
+/** 验证模型去重后旧首选与兼容字段均指向首个有效模型。 @author zhenghq */
+test('重复实例 ID 去重且旧 ai 首选映射首模型', () => {
+  const settings = normalizeSettings({ schemaVersion: 30, aiModel: 'gpt-4o', preferredTranslationProvider: 'ai', aiTranslationModels: [
+    { id: 'invalid', name: '无效', model: ' ' },
+    { id: 'same', name: 'A', model: ' m1 ' },
+    { id: 'same', name: 'B', model: 'm2' }
+  ] })
+  assert.equal(settings.aiTranslationModels.length, 1)
+  assert.equal(settings.aiModel, 'm1')
+  assert.equal(settings.preferredTranslationProvider, 'ai:same')
+})
+
+test('模型名与实例 ID 使用独立去重空间', () => {
+  const settings = normalizeSettings({ aiTranslationModels: [
+    { id: 'one', name: 'A', model: 'id:one' },
+    { id: 'two', name: 'B', model: 'm2' }
+  ] } as never)
+  assert.equal(settings.aiTranslationModels.length, 2)
+})
+
 test('schema 低于 18 的历史 bilingual 应迁移为原位译文模式', () => {
   const settings = normalizeSettings({ schemaVersion: 17, webTranslationDefaultMode: 'bilingual' } as never)
   assert.equal(settings.webTranslationDefaultMode, 'target')

@@ -1,7 +1,8 @@
 import { LANGUAGES, langLabel, localizedLanguages } from '../../shared/langs'
 import {
-  isTranslationProviderAvailable,
-  TRANSLATION_PROVIDERS,
+  getTranslationChannels,
+  isTranslationChannelAvailable,
+  translationChannelLabel,
   translationProviderLabel
 } from '../../shared/translationProviders'
 import {
@@ -197,6 +198,8 @@ let manualProvider: TranslatePayload['provider'] | undefined
 let statusTimer: ReturnType<typeof setTimeout> | null = null
 let pinned = false
 let currentSettings: Settings | null = null
+/** 保留已知通道的原始模型名，避免模型删除后仍展示的译文丢失来源；不缓存本地化前缀。 @author zhenghq */
+const popupAiModelNames = new Map<string, string>()
 let documentTranslationCapability: DocumentPlatformCapability | null = null
 let mode: 'selection' | 'manual' = 'selection'
 /** 历史面板是否打开；独立于翻译模式，关闭后恢复此前视图。 */
@@ -455,7 +458,26 @@ async function initializeSelectors(): Promise<void> {
 }
 
 /**
- * 根据设置渲染翻译 API 选项并回显首选项。
+ * 复用共享名称与现有 AI 词条，保留已删除模型的名称以展示尚存的译文来源。
+ * @param id 通道或旧 API 标识。
+ * @param settings 当前完整设置。
+ * @returns 当前界面语言下的通道名称。
+ * @author zhenghq
+ */
+function popupTranslationChannelLabel(id: string, settings: Settings): string {
+  const label = translationChannelLabel(id, settings, localeRuntime.locale)
+  if (!id.startsWith('ai:')) return label
+  const model = settings.aiTranslationModels.find((item) => `ai:${item.id}` === id)
+  if (model) popupAiModelNames.set(id, model.name)
+  const modelName = popupAiModelNames.get(id)
+  const aiLabel = translationProviderLabel('ai', localeRuntime.locale)
+  return modelName
+    ? `${aiLabel}（${modelName}）`
+    : aiLabel
+}
+
+/**
+ * 根据设置按用户顺序渲染独立模型和 API，自动选项固定置顶。
  * @param settings 当前完整设置。
  * @returns 无返回值。
  * @author zhenghq
@@ -463,50 +485,65 @@ async function initializeSelectors(): Promise<void> {
 function renderTranslationProviderOptions(settings: Settings): void {
   translationProviderEl.replaceChildren()
   translationProviderEl.add(new Option(t('popup.autoSelect'), 'auto'))
-  for (const provider of TRANSLATION_PROVIDERS) {
-    const available = isTranslationProviderAvailable(provider.id, settings)
-    const providerLabel = translationProviderLabel(provider.id, localeRuntime.locale)
+  for (const channel of getTranslationChannels(settings)) {
+    const available = isTranslationChannelAvailable(channel.id, settings)
+    const providerLabel = popupTranslationChannelLabel(channel.id, settings)
     const option = new Option(
       available ? providerLabel : t('popup.providerDisabledLabel', { provider: providerLabel }),
-      provider.id
+      channel.id
     )
     option.disabled = !available
     translationProviderEl.add(option)
   }
-  translationProviderEl.value = settings.preferredTranslationProvider
+  translationProviderEl.value = normalizePopupTranslationPreference(settings.preferredTranslationProvider, settings)
   if (!translationProviderEl.value) translationProviderEl.value = 'auto'
-  renderTranslationProviderResult()
+  renderTranslationProviderResult(
+    mode === 'manual' ? manualProvider : selectionProvider,
+    mode === 'manual' ? manualChannelId : selectionChannelId
+  )
 }
 
 /**
  * 显示首选翻译 API 与实际命中的翻译通道。
  * @param actualProvider 本次实际完成翻译的 API。
+ * @param channelId 本次实际完成翻译的具体模型通道，优先于旧 API 字段。
  * @returns 无返回值。
  * @author zhenghq
  */
-function renderTranslationProviderResult(actualProvider?: TranslatePayload['provider']): void {
-  const preferredProvider = currentSettings?.preferredTranslationProvider ?? 'auto'
+function renderTranslationProviderResult(
+  actualProvider?: TranslatePayload['provider'],
+  channelId?: TranslatePayload['channelId']
+): void {
+  if (!currentSettings) return
+  const preferredProvider = translationProviderEl.value || 'auto'
   const selectedOption = translationProviderEl.selectedOptions[0]
   if (!selectedOption) return
-  const preferredLabel = translationProviderLabel(preferredProvider, localeRuntime.locale)
-  if (!actualProvider) {
-    selectedOption.textContent = preferredLabel
+  const preferredLabel = popupTranslationChannelLabel(preferredProvider, currentSettings)
+  const actualChannel = channelId || actualProvider
+  if (!actualChannel) {
+    selectedOption.textContent = selectedOption.disabled
+      ? t('popup.providerDisabledLabel', { provider: preferredLabel })
+      : preferredLabel
     translationProviderEl.title = t('popup.providerPreferred', { provider: preferredLabel })
     return
   }
-  const actualLabel = translationProviderLabel(actualProvider, localeRuntime.locale)
+  const actualLabel = popupTranslationChannelLabel(actualChannel, currentSettings)
+  // 旧结果只携带 ai 时无法断言命中具体模型，不凭当前首选臆测同类降级。
+  const legacyAiResult = !channelId && actualProvider === 'ai' && preferredProvider.startsWith('ai:')
   if (preferredProvider === 'auto') {
     selectedOption.textContent = t('popup.providerAutoActualShort', { provider: actualLabel })
     translationProviderEl.title = t('popup.providerAutoActual', { provider: actualLabel })
-  } else if (preferredProvider !== actualProvider) {
+  } else if (preferredProvider !== actualChannel && !legacyAiResult) {
     selectedOption.textContent = `${preferredLabel} → ${actualLabel}`
     translationProviderEl.title = t('popup.providerFallbackActual', {
       preferred: preferredLabel,
       actual: actualLabel
     })
   } else {
-    selectedOption.textContent = preferredLabel
-    translationProviderEl.title = t('popup.providerPreferredActual', { provider: preferredLabel })
+    selectedOption.textContent = legacyAiResult ? actualLabel : preferredLabel
+    translationProviderEl.title = t('popup.providerPreferredActual', {
+      provider: legacyAiResult ? actualLabel : preferredLabel
+    })
   }
 }
 
@@ -1629,6 +1666,7 @@ function renderSelection(payload: TranslatePayload): void {
     lastTranslation = ''
     selectionSpeechLanguage = ''
     selectionProvider = undefined
+    selectionChannelId = undefined
     selectionSourceLangCode = null
     selectionOriginalSpeechLanguage = 'auto'
     selectionTargetLangCode = payload.targetLang ?? ''
@@ -1686,6 +1724,7 @@ function renderSelection(payload: TranslatePayload): void {
     lastTranslation = ''
     selectionSpeechLanguage = ''
     selectionProvider = undefined
+    selectionChannelId = undefined
     selectionSourceLangCode = null
     selectionOriginalSpeechLanguage = 'auto'
     selectionTargetLangCode = payload.targetLang ?? ''
@@ -1717,8 +1756,9 @@ function renderSelection(payload: TranslatePayload): void {
   selectionOriginalSpeechLanguage = payload.detectedLang ?? payload.sourceLang ?? 'auto'
   selectionTargetLangCode = payload.targetLang ?? ''
   selectionProvider = payload.provider
+  selectionChannelId = payload.channelId
   selectionStatus = `${sourceName} → ${targetName}`
-  if (visible) renderTranslationProviderResult(selectionProvider)
+  if (visible) renderTranslationProviderResult(selectionProvider, selectionChannelId)
   const finalTranslation = payload.translation ?? ''
   lastTranslation = finalTranslation
   if (payload.origin !== 'ocr' && finalTranslation && payload.historyId) {
@@ -1919,7 +1959,10 @@ function renderMode(): void {
   manualCopyBtn.hidden = !manual || !manualState.translation || manualState.loading || Boolean(manualState.error) || manualState.stale
   translationProviderEl.disabled = false
   statusEl.textContent = manual ? manualStatus : selectionStatus
-  renderTranslationProviderResult(manual ? manualProvider : selectionProvider)
+  renderTranslationProviderResult(
+    manual ? manualProvider : selectionProvider,
+    manual ? manualChannelId : selectionChannelId
+  )
   renderManualState()
   syncSpeechButton()
   requestAutoResize()
@@ -2491,6 +2534,8 @@ let pendingPopupRetranslation: PopupRetranslation | null = null
 let popupRetranslationTask: Promise<void> | null = null
 let popupRetranslationRunning = false
 let activeManualSubmission: Promise<void> | null = null
+let selectionChannelId: TranslatePayload['channelId']
+let manualChannelId: TranslatePayload['channelId']
 let manualResultsInvalidated = false
 let selectionResultsInvalidated = false
 let latestManualResultRequestId = 0
@@ -2559,6 +2604,7 @@ async function clearSelectionTranslation(): Promise<void> {
   selectionSourceLangCode = null
   selectionTargetLangCode = ''
   selectionProvider = undefined
+  selectionChannelId = undefined
   selectionStatus = ''
   originalEl.textContent = ''
   resultEl.textContent = ''
@@ -2880,6 +2926,28 @@ async function changeTranslationProvider(): Promise<void> {
 }
 
 /**
+ * 将旧 AI 首选映射到首模型，已删除的模型通道安全回退到自动。
+ * @param preference 待回显的通道首选。
+ * @param settings 当前完整设置。
+ * @returns 可在下拉框中安全回显的首选。
+ * @author zhenghq
+ */
+function normalizePopupTranslationPreference(
+  preference: Settings['preferredTranslationProvider'],
+  settings: Settings
+): Settings['preferredTranslationProvider'] {
+  if (preference === 'auto') return preference
+  if (preference === 'ai') {
+    const firstModel = settings.aiTranslationModels?.[0]
+    return firstModel ? `ai:${firstModel.id}` : 'auto'
+  }
+  if (preference.startsWith('ai:')) {
+    return settings.aiTranslationModels?.some((model) => `ai:${model.id}` === preference) ? preference : 'auto'
+  }
+  return preference
+}
+
+/**
  * 同步外部设置；本地保存的广播仅同步非翻译设置，避免重复请求或回滚新选择。
  * @param settings 主进程广播的最新设置。
  * @returns 无返回值。
@@ -2888,6 +2956,10 @@ async function changeTranslationProvider(): Promise<void> {
 function syncSettings(settings: Settings): void {
   const previousSettings = currentSettings
   const ownEcho = consumePopupSettingsEcho(popupTranslationSettingsKey(settings))
+  settings = {
+    ...settings,
+    preferredTranslationProvider: normalizePopupTranslationPreference(settings.preferredTranslationProvider, settings)
+  }
   const speechProviderChanged = currentSettings?.speechProvider !== settings.speechProvider
   if (speechProviderChanged) stopSpeech()
   if (ownEcho) {
@@ -2895,8 +2967,11 @@ function syncSettings(settings: Settings): void {
       ...settings,
       sourceLang: sourceLangEl.value,
       targetLang: targetLangEl.value,
-      preferredTranslationProvider: translationProviderEl.value as Settings['preferredTranslationProvider']
+      preferredTranslationProvider: normalizePopupTranslationPreference(
+        translationProviderEl.value as Settings['preferredTranslationProvider'], settings
+      )
     }
+    renderTranslationProviderOptions(currentSettings)
     renderMode()
     return
   }
@@ -3171,6 +3246,8 @@ window.api.onResult((payload) => {
         requestId: payload.requestId ?? manualState.requestId
       }
       manualProvider = undefined
+      manualChannelId = undefined
+      if (manualVisible) renderTranslationProviderResult()
       manualSourceLangCode = null
       manualTargetLangCode = payload.targetLang ?? ''
       manualStatus = payload.targetLang
@@ -3189,6 +3266,8 @@ window.api.onResult((payload) => {
       )
       manualStatus = t('popup.translationFailed')
       manualProvider = undefined
+      manualChannelId = undefined
+      if (manualVisible) renderTranslationProviderResult()
       manualSourceLangCode = null
       manualTargetLangCode = payload.targetLang ?? ''
       manualStatus = t('popup.translationFailed')
@@ -3204,9 +3283,14 @@ window.api.onResult((payload) => {
       }
       manualSpeechLanguage = payload.targetLang ?? targetLangEl.value
       manualProvider = payload.provider
+      manualChannelId = payload.channelId
       manualSourceLangCode = payload.detectedLang ?? payload.sourceLang ?? 'auto'
       manualTargetLangCode = payload.targetLang ?? ''
-      if (manualVisible) renderTranslationProviderResult(payload.provider)
+      if (payload.channelId) {
+        if (manualVisible) renderTranslationProviderResult(payload.provider, payload.channelId)
+      } else {
+        if (manualVisible) renderTranslationProviderResult(payload.provider)
+      }
       const sourceName = payload.detectedLang
         ? langLabel(payload.detectedLang, localeRuntime.locale)
         : payload.sourceLang === 'auto'

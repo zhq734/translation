@@ -33,6 +33,7 @@ import type { DocumentWorkspaceTaskServiceLike } from './documentWorkspaceTaskSe
 import { createDocumentWorkerSourceAccess } from './documentWorkerSourceAccess'
 import { loadSettings, saveSettings, getSettings } from './settings'
 import { createTranslationHistoryController } from './translationHistoryController'
+import { createTranslationRequestLifecycle } from './translationRequestLifecycle'
 import { markHotkeyTrigger, recordTranslationUsage, recordWebPageUsage } from './usageReporter'
 import { maybeSendInstallUpgradeNotification } from './installUpgradeNotification'
 import { createAppLogger, type LogEntry } from './logging'
@@ -64,6 +65,7 @@ import {
   resetMicrosoftTranslationRuntime,
   resetAiTranslationRuntime,
   resetDeepLxTranslationRuntime,
+  legacyTranslationSettings,
   translate,
   translateStream
 } from './translate'
@@ -612,6 +614,8 @@ const pronunciationService = new PronunciationService({
 /** 当前 Renderer 发起且尚未完成的音标查询与音频请求。 */
 const pronunciationRequests = new PronunciationRequestRegistry()
 let latestTranslationRequest = 0
+/** 当前弹窗翻译运行时请求的取消控制器。 */
+const translationRequestLifecycle = createTranslationRequestLifecycle()
 /** 最近一次翻译请求的展示来源，清空选区时避免误伤 OCR 或手动翻译。 */
 let latestTranslationOrigin: TranslationOrigin = 'selection'
 let latestSelectionGesture = 0
@@ -1075,7 +1079,9 @@ function initializeRealtimeSubtitle(): void {
       ? getGeminiLiveConfiguration().getApiKey()
       : null,
     getNetworkErrorMessage: () => t('settings.realtimeSubtitle.error.network'),
-    translateStream,
+    translateStream: (text, settings, dingTalkCredentials, aiApiKey, options) => translateStream(
+      text, legacyTranslationSettings(settings), dingTalkCredentials, aiApiKey, options
+    ),
     onSnapshot: (snapshot) => {
       const settingsTarget = settingsWin
       if (settingsTarget && !settingsTarget.isDestroyed()) {
@@ -1283,11 +1289,11 @@ async function createDocumentWorkspaceTaskService(): Promise<DocumentWorkspaceTa
     },
     translate: async (request, signal, onDelta) => {
       const settingsSnapshot = getSettings()
-      const translationSettings = {
+      const translationSettings = legacyTranslationSettings({
         ...settingsSnapshot,
         sourceLang: request.languagePair.sourceLang,
         targetLang: request.languagePair.targetLang
-      }
+      })
       const dingTalkCredentials = translationSettings.dingTalkEnabled
         ? getDingTalkConfiguration().getCredentialsSnapshot()
         : null
@@ -1742,6 +1748,12 @@ function releaseSelectionFocusLeaseIfIdle(): void {
   releaseSelectionFocusLease()
 }
 
+/** 关闭开始同步取消翻译、回收临时层级并保护设置页焦点，不能等待异步 handBack。 @param token 关闭轮次。 @returns 无返回值。 @author zhenghq */
+function handlePopupCloseStart(token: number): void {
+  translationRequestLifecycle.cancel()
+  handlePopupInternalWindowTransition()
+  suspendSettingsWindowFocusForPopupClose(token)
+}
 /**
  * 为一次弹窗关闭取得设置页焦点保护租约。
  * @param token 弹窗关闭轮次。
@@ -1813,20 +1825,6 @@ function releaseSettingsWindowFocusAfterPopupHide(token: number): void {
     restoreSettingsWindowFocusAfterPopupFrontRecheck = null
   }
   releaseSelectionFocusLeaseIfIdle()
-}
-
-/**
- * 处理翻译弹窗关闭开始。
- *
- * 先回收设置页临时层级并挂起后台设置页的 key window 候选资格，再让弹窗进入
- * 异步前台交还；两个动作都必须在关闭入口同步完成，不能等待 handBack。
- * @param token 本次关闭的弹窗生命周期 token。
- * @returns 无返回值。
- * @author zhenghq
- */
-function handlePopupCloseStart(token: number): void {
-  handlePopupInternalWindowTransition()
-  suspendSettingsWindowFocusForPopupClose(token)
 }
 
 /**
@@ -2704,7 +2702,7 @@ async function initializeDeferredStartupServices(): Promise<void> {
           showOwnWindowForInteraction(window, { raiseLevel: true })
         },
         translate: async (text, sourceLang, targetLang) => {
-          const settings = { ...getSettings(), sourceLang, targetLang }
+          const settings = legacyTranslationSettings({ ...getSettings(), sourceLang, targetLang })
           const dingTalkCredentials = settings.dingTalkEnabled
             ? getDingTalkConfiguration().getCredentialsSnapshot()
             : null
@@ -3689,7 +3687,10 @@ function clearSelectionTranslation(): number {
   invalidateSelectionFlowWithFocusCleanup()
   hideSelectionButton()
   selectionCapture.invalidate()
-  if (latestTranslationOrigin === 'selection') ++latestTranslationRequest
+  if (latestTranslationOrigin === 'selection') {
+    ++latestTranslationRequest
+    translationRequestLifecycle.cancel()
+  }
   lastSelectedText = ''
   lastSelectionAnchor = undefined
   return latestTranslationRequest
@@ -3699,7 +3700,7 @@ function clearSelectionTranslation(): number {
  * @param text 待翻译文本。
  * @param anchor 首次展示弹窗时使用的选区锚点。
  * @param preferences 可选的语言偏好。
- * @param origin 当前翻译结果使用的展示来源。
+ * @param origin 当前展示来源；仅划词使用用户通道排序，其他来源沿用兼容策略。
  * @param interactionToken 当前选区交互 token；省略时不释放选区交互状态。
  * @param historyOrigin 写入统一历史时使用的来源；默认与展示来源一致。
  * @returns 翻译流程完成后的 Promise。
@@ -3720,8 +3721,13 @@ async function translateText(
   const sourcePreference = preferences?.sourceLang ?? settings.sourceLang
   const targetPreference = preferences?.targetLang ?? settings.targetLang
   const pair = resolveLanguagePair(text, sourcePreference, targetPreference)
-  const requestSettings: Settings = { ...settings, sourceLang: pair.sourceLang, targetLang: pair.targetLang }
+  const requestSettings: Settings = {
+    ...(origin === 'selection' ? settings : legacyTranslationSettings(settings, origin === 'manual')),
+    sourceLang: pair.sourceLang,
+    targetLang: pair.targetLang
+  }
   const requestId = ++latestTranslationRequest
+  const abortController = translationRequestLifecycle.begin()
   latestTranslationOrigin = origin
   const closeVersion = getPopupCloseVersion()
   if (origin === 'selection') {
@@ -3758,6 +3764,7 @@ async function translateText(
     const output = await translateStream(
       text, requestSettings, dingTalkCredentials, aiApiKey,
       {
+        signal: abortController.signal,
         onDelta: (delta) => {
           if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
           const payload: TranslateDeltaPayload = {
@@ -3791,6 +3798,7 @@ async function translateText(
         targetPreference,
         provider: output.provider,
         channel: output.channel,
+        channelId: output.channelId,
         ocrText: origin === 'ocr' ? text : undefined,
         ocrRawText: origin === 'ocr' ? text : undefined,
         ocrEngine: origin === 'ocr' ? lastOcrEngine : undefined
@@ -3807,6 +3815,7 @@ async function translateText(
       { origin, requestId, original: text }
     )
   } finally {
+    translationRequestLifecycle.finish(abortController)
     if (interactionToken !== undefined) releaseSelectionInteraction(interactionToken)
   }
 }
@@ -4991,7 +5000,7 @@ async function getOcrStatus(): Promise<OcrStatus> {
 
 /**
  * 根据 OCR 翻译结果更新弹窗。
- * @param result OCR 翻译结果。
+ * @param result OCR 翻译结果，包含本次请求运行时返回的实际通道标识。
  * @param settings 当前设置。
  * @param requestId 请求序号。
  * @param anchor 弹窗锚点。
@@ -5044,6 +5053,7 @@ function showOcrTranslationResult(
     targetPreference,
     provider: result.provider,
     channel: result.channel,
+    channelId: result.channelId,
     ocrText: result.ocrText,
     ocrRawText: result.ocrRawText,
     ocrEngine: result.ocrEngine
@@ -5098,7 +5108,7 @@ function showRecognizedOcrText(
  * @param settings 当前设置。
  * @param onRecognized 有效原文就绪时的可选回调。
  * @param onDelta 翻译安全增量就绪时的可选回调。
- * @returns OCR 翻译结果。
+ * @returns OCR 翻译结果及本次运行时实际通道标识。
  * @author zhenghq
  */
 async function translateRecognizedOcrResult(
@@ -5115,23 +5125,18 @@ async function translateRecognizedOcrResult(
       onDelta
     ))
   }
-  return translateOcrResult(ocr, settings, {
+  const result = await translateOcrResult(ocr, settings, {
     onRecognized,
     onDelta,
-    translate: async (text, requestSettings, _dingTalkCredentials, _aiApiKey, streamDelta) => {
-      const dingTalkCredentials = settings.dingTalkEnabled
-        ? getDingTalkConfiguration().getCredentialsSnapshot()
-        : null
+    translate: async (text, requestSettings, _dingTalkCredentials, _aiApiKey, streamDelta, signal) => {
+      const dingTalkCredentials = settings.dingTalkEnabled ? getDingTalkConfiguration().getCredentialsSnapshot() : null
       const aiApiKey = settings.aiEnabled ? getAiConfiguration().getApiKey() : null
-      return translateStream(
-        text,
-        requestSettings ?? settings,
-        dingTalkCredentials,
-        aiApiKey,
-        { onDelta: streamDelta ?? (() => undefined) }
-      )
+      return translateStream(text, legacyTranslationSettings(requestSettings ?? settings), dingTalkCredentials, aiApiKey, {
+        onDelta: streamDelta ?? (() => undefined), signal
+      })
     }
   })
+  return result
 }
 
 /**
@@ -7611,7 +7616,7 @@ function registerIpc(): void {
     submitOcrSelection,
     recognizeOcrSelectionAction,
     translateOcrSelectionAction,
-    translateOcrPanelText: (text, onDelta) => translateOcrPanelText(text, whenApplicationServicesReady, getSettings, getDingTalkConfiguration, getAiConfiguration, onDelta),
+    translateOcrPanelText: (text, onDelta) => translateOcrPanelText(text, whenApplicationServicesReady, () => legacyTranslationSettings(getSettings()), getDingTalkConfiguration, getAiConfiguration, onDelta),
     copyOcrSelectionImageAction,
     saveOcrSelectionImageAction,
     copyAnnotatedOcrSelectionImageAction,

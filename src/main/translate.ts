@@ -3,8 +3,10 @@ import type {
   DingTalkCheckStatus,
   MicrosoftCheckStatus,
   Settings,
+  AiTranslationModel,
   TranslationProviderId
 } from '../shared/types'
+import { getTranslationChannels, TRANSLATION_PROVIDERS } from '../shared/translationProviders'
 import type { DingTalkCredentials } from './dingtalkConfig'
 import { DingTalkError, toDingTalkCheckStatus } from './dingtalkErrors'
 import { resolveDingTalkLanguagePair } from './dingtalkLanguage'
@@ -41,6 +43,8 @@ export interface TranslateOutput {
   detectedLang?: string
   provider?: TranslationProviderId
   channel?: string
+  /** 本次实际命中的稳定翻译通道标识。 */
+  channelId?: string
 }
 
 /** 翻译运行时依赖。 */
@@ -68,12 +72,38 @@ interface MyMemoryResponse {
 }
 
 interface TranslationChannel {
-  id: TranslationProviderId
+  id: string
+  providerId?: TranslationProviderId
+  model?: AiTranslationModel
   name: string
   breakerKey: string
   cooldownMs: number
   maxChars: number
   run: () => Promise<TranslateOutput>
+}
+
+/**
+ * 为网页、文档等非弹窗入口保留原单模型和固定降级顺序，不复制或更改 AI 凭证。
+ * @param settings 当前公开设置。
+ * @returns 仅使用兼容首模型、保留原提供商首选的设置快照。
+ * @author zhenghq
+ */
+export function legacyTranslationSettings(settings: Settings, preserveExplicitModel = false): Settings {
+  const explicitModel = preserveExplicitModel && settings.preferredTranslationProvider.startsWith('ai:')
+    ? settings.aiTranslationModels.find(({ id }) => `ai:${id}` === settings.preferredTranslationProvider)
+    : undefined
+  const firstModel = explicitModel ?? settings.aiTranslationModels[0]
+  return {
+    ...settings,
+    aiTranslationModels: firstModel ? [firstModel] : [],
+    translationChannelOrder: [
+      ...(firstModel ? [`ai:${firstModel.id}`] : []),
+      ...TRANSLATION_PROVIDERS.filter(({ id }) => id !== 'ai').map(({ id }) => id)
+    ],
+    preferredTranslationProvider: !preserveExplicitModel && settings.preferredTranslationProvider.startsWith('ai:')
+      ? 'ai'
+      : settings.preferredTranslationProvider
+  }
 }
 
 /** 流式翻译增量回调。 */
@@ -166,7 +196,7 @@ export function parseDeepLxUrls(value: string): string[] {
  * @author zhenghq
  */
 function estimateCachedTranslationBytes(key: string, value: CachedTranslation): number {
-  return (key.length + value.translation.length + (value.detectedLang?.length ?? 0) + value.provider.length + value.channel.length) * 2
+  return (key.length + value.translation.length + (value.detectedLang?.length ?? 0) + value.provider.length + value.channel.length + (value.channelId?.length ?? 0)) * 2
 }
 
 /**
@@ -230,10 +260,13 @@ export class TranslationRuntime {
       settings.aiBaseUrl,
       settings.aiModel,
       settings.biliIndexTranslateEnabled,
-      settings.biliIndexTranslateModel
+      settings.biliIndexTranslateModel,
+      undefined,
+      settings.aiTranslationModels,
+      settings.translationChannelOrder
     )
     const hit = this.cache.get(key)
-    if (hit) return { ...hit, channel: translateMain('translate.channel.cached') }
+    if (hit) return { ...hit, channel: hit.provider === 'ai' ? `${translateMain('translate.channel.cached')}: ${hit.channel}` : translateMain('translate.channel.cached') }
 
     const channels = this.createChannels(
       input,
@@ -257,10 +290,12 @@ export class TranslationRuntime {
         const successful: CachedTranslation = {
           ...output,
           channel: channel.name,
-          provider: channel.id
+          provider: channel.providerId ?? channel.id as TranslationProviderId,
+          channelId: channel.id
         }
         if (settings.preferredTranslationProvider === 'auto' ||
-            settings.preferredTranslationProvider === channel.id) {
+            settings.preferredTranslationProvider === channel.id ||
+            (settings.preferredTranslationProvider === 'ai' && channel.id === `ai:${settings.aiTranslationModels[0]?.id}`)) {
           this.cache.set(key, successful)
         }
         console.log(`[translate] 成功，通道 = ${channel.name}`)
@@ -294,6 +329,7 @@ export class TranslationRuntime {
     aiApiKey: string | null,
     options: TranslateStreamOptions,
   ): Promise<TranslateOutput> {
+    options.signal?.throwIfAborted()
     if (text.length > MAX_CHARS) {
       throw new Error(translateMain('translate.error.tooLong', { max: MAX_CHARS }))
     }
@@ -309,10 +345,12 @@ export class TranslationRuntime {
       settings.aiModel,
       settings.biliIndexTranslateEnabled,
       settings.biliIndexTranslateModel,
-      options.context
+      options.context,
+      settings.aiTranslationModels,
+      settings.translationChannelOrder
     )
     const hit = options.bypassCache ? undefined : this.cache.get(key)
-    if (hit) return { ...hit, channel: translateMain('translate.channel.cached') }
+    if (hit) return { ...hit, channel: hit.provider === 'ai' ? `${translateMain('translate.channel.cached')}: ${hit.channel}` : translateMain('translate.channel.cached') }
 
     const channels = this.createChannels(
       input,
@@ -322,31 +360,40 @@ export class TranslationRuntime {
     )
     let lastError = translateMain('translate.error.allChannelsFailed')
     let structuredError: StructuredTranslationError | null = null
+    let aiAlreadyVisible = false
     for (const channel of channels) {
+      options.signal?.throwIfAborted()
+      // 已展示模型的片段不能与另一个模型的增量拼接；原超时/语言守卫仍可降级到完整结果通道。
+      if (aiAlreadyVisible && channel.providerId === 'ai') continue
       if (input.length > channel.maxChars) continue
       if (this.isTripped(channel.breakerKey)) continue
       let visibleDeltaCount = 0
       try {
-        const output = channel.id === 'ai'
+        const output = channel.providerId === 'ai'
           ? (settings.aiStreamEnabled === false
-            ? await this.aiChannel(text, settings, aiApiKey)
+            ? await this.aiChannel(text, settings, aiApiKey, channel.model)
             : await this.aiStreamChannel(text, settings, aiApiKey, (delta) => {
               visibleDeltaCount += 1
+              aiAlreadyVisible = true
               options.onDelta(delta)
-            }, options.signal, options.context))
+            }, options.signal, options.context, channel.model))
           : await channel.run()
+        options.signal?.throwIfAborted()
         this.resetBreaker(channel.breakerKey)
         const successful: CachedTranslation = {
           ...output,
           channel: channel.name,
-          provider: channel.id
+          provider: channel.providerId ?? channel.id as TranslationProviderId,
+          channelId: channel.id
         }
         if (settings.preferredTranslationProvider === 'auto' ||
-            settings.preferredTranslationProvider === channel.id) {
+            settings.preferredTranslationProvider === channel.id ||
+            (settings.preferredTranslationProvider === 'ai' && channel.id === `ai:${settings.aiTranslationModels[0]?.id}`)) {
           this.cache.set(key, successful)
         }
         return successful
       } catch (error) {
+        options.signal?.throwIfAborted()
         const message = error instanceof Error ? error.message : translateMain('translate.error.unknown')
         lastError = `${channel.name}: ${message}`
         const details = structuredTranslationError(error)
@@ -495,17 +542,20 @@ export class TranslationRuntime {
     aiApiKey: string | null,
   ): TranslationChannel[] {
     const channels: TranslationChannel[] = []
-    if (settings.aiEnabled &&
-        settings.aiBaseUrl.trim() &&
-        settings.aiModel.trim()) {
-      channels.push({
-        id: 'ai',
-        name: translateMain('translate.channel.ai'),
-        breakerKey: AI_CHANNEL,
-        cooldownMs: 60_000,
-        maxChars: MAX_CHARS,
-        run: () => this.aiChannel(text, settings, aiApiKey)
-      })
+    if (settings.aiEnabled && settings.aiBaseUrl.trim()) {
+      for (const model of settings.aiTranslationModels) {
+        if (!model.model.trim()) continue
+        channels.push({
+          id: `ai:${model.id}`,
+          providerId: 'ai',
+          name: `${translateMain('translate.channel.ai')} (${model.name === model.model ? model.model : `${model.name}: ${model.model}`})`,
+          breakerKey: `ai:${JSON.stringify([model.id, settings.aiProtocol, settings.aiBaseUrl, model.model])}`,
+          cooldownMs: 60_000,
+          maxChars: MAX_CHARS,
+          model,
+          run: () => this.aiChannel(text, settings, aiApiKey, model)
+        })
+      }
     }
     if (settings.biliIndexTranslateEnabled) {
       const model = settings.biliIndexTranslateModel
@@ -592,26 +642,34 @@ export class TranslationRuntime {
       maxChars: MYMEMORY_MAX_CHARS,
       run: () => this.myMemoryChannel(text, settings)
     })
+    const orderedChannels = getTranslationChannels(settings)
+    const rank = new Map(orderedChannels.map(({ id }, index) => [id, index]))
+    channels.sort((a, b) => (rank.get(a.id) ?? rank.get(a.providerId ?? a.id) ?? orderedChannels.length) -
+      (rank.get(b.id) ?? rank.get(b.providerId ?? b.id) ?? orderedChannels.length))
     const preferred = settings.preferredTranslationProvider
     if (preferred === 'auto') return channels
-    const preferredChannels = channels.filter((channel) => channel.id === preferred)
-    if (preferredChannels.length === 0 || channels[0]?.id === preferred) return channels
-    return [...preferredChannels, ...channels.filter((channel) => channel.id !== preferred)]
+    const preferredId = preferred === 'ai' && settings.aiTranslationModels[0]
+      ? `ai:${settings.aiTranslationModels[0].id}`
+      : preferred
+    const preferredChannels = channels.filter((channel) => channel.id === preferredId)
+    if (!preferredChannels.length || channels[0] === preferredChannels[0]) return channels
+    return [...preferredChannels, ...channels.filter((channel) => !preferredChannels.includes(channel))]
   }
 
   /**
    * 执行 AI 翻译请求，主进程从安全存储读取 API Key。
- * @param text 待翻译文本。
- * @param settings 当前公开设置。
- * @param apiKey 主进程解密后的 AI API Key。
- * @returns AI 翻译结果。
- * @author zhenghq
+   * @param text 待翻译文本。
+   * @param settings 当前公开设置。
+   * @param apiKey 主进程解密后的 AI API Key。
+   * @param model 当前通道的独立模型配置，省略时使用兼容首模型。
+   * @returns AI 翻译结果。
+   * @author zhenghq
    */
-  private async aiChannel(text: string, settings: Settings, apiKey: string | null): Promise<TranslateOutput> {
+  private async aiChannel(text: string, settings: Settings, apiKey: string | null, model?: AiTranslationModel): Promise<TranslateOutput> {
     const translation = await this.aiClient.translate({
       protocol: settings.aiProtocol,
       baseUrl: settings.aiBaseUrl,
-      model: settings.aiModel,
+      model: model?.model ?? settings.aiModel,
       apiKey,
       text,
       sourceLang: settings.sourceLang,
@@ -649,6 +707,8 @@ export class TranslationRuntime {
    * @param apiKey 主进程解密后的 AI API Key。
    * @param onDelta 安全增量回调。
    * @param signal 可选外部取消信号。
+   * @param context 可选文档术语和相邻上下文。
+   * @param model 当前通道的独立模型配置。
    * @returns AI 翻译结果。
    * @author zhenghq
    */
@@ -658,12 +718,13 @@ export class TranslationRuntime {
     apiKey: string | null,
     onDelta: (delta: string) => void,
     signal?: AbortSignal,
-    context?: DocumentTranslationRequestContext
+    context?: DocumentTranslationRequestContext,
+    model?: AiTranslationModel
   ): Promise<TranslateOutput> {
     const translation = await this.aiClient.stream({
       protocol: settings.aiProtocol,
       baseUrl: settings.aiBaseUrl,
-      model: settings.aiModel,
+      model: model?.model ?? settings.aiModel,
       apiKey,
       text,
       sourceLang: settings.sourceLang,
@@ -680,7 +741,9 @@ export class TranslationRuntime {
    */
   resetAiRuntime(): void {
     this.cache.clear()
-    this.resetBreaker(AI_CHANNEL)
+    for (const key of this.breaker.keys()) {
+      if (key === AI_CHANNEL || key.startsWith('ai:')) this.breaker.delete(key)
+    }
   }
 
   /**
@@ -805,6 +868,8 @@ export class TranslationRuntime {
    * @param biliIndexEnabled 是否启用 Bilibili Index-Translate。
    * @param biliIndexModel Bilibili Index-Translate 模型。
    * @param context 可选的文档上下文。
+   * @param aiTranslationModels 包含稳定标识、展示名和请求模型的独立模型配置。
+   * @param translationChannelOrder 用户通道顺序，调整后隔离旧缓存。
    * @returns 缓存键。
    * @author zhenghq
    */
@@ -819,13 +884,15 @@ export class TranslationRuntime {
     aiModel: string,
     biliIndexEnabled: boolean,
     biliIndexModel: Settings['biliIndexTranslateModel'],
-    context?: DocumentTranslationRequestContext
+    context?: DocumentTranslationRequestContext,
+    aiTranslationModels: AiTranslationModel[] = [],
+    translationChannelOrder: string[] = []
   ): string {
     const documentContextKey = context
       ? `doc:${context.glossaryVersion}:${context.glossaryContext}:${context.contextSummary ?? ''}`
       : ''
     const biliIndexKey = biliIndexEnabled ? `bili-index:${biliIndexModel}` : 'bili-index:off'
-    return `${preferredProvider}|${source}|${target}|${aiEnabled ? `ai:${aiProtocol}:${aiBaseUrl}:${aiModel}` : 'ai:off'}|${biliIndexKey}|${documentContextKey}|${text}`
+    return `${preferredProvider}|${source}|${target}|${aiEnabled ? `ai:${aiProtocol}:${aiBaseUrl}:${aiModel}` : 'ai:off'}|${JSON.stringify(aiTranslationModels)}|${JSON.stringify(translationChannelOrder)}|${biliIndexKey}|${documentContextKey}|${text}`
   }
 
   /**

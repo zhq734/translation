@@ -35,6 +35,7 @@ import {
   type WebImageProgressSummary
 } from '../shared/webImageOcr'
 import { WEB_TRANSLATION_MAX_CHARS_PER_SEGMENT } from '../shared/webBlockSplitter'
+import { legacyTranslationSettings } from './translate'
 import { buildWebBilingualOperations } from '../shared/webBilingualRender'
 import {
   mergeWebImageResults,
@@ -882,12 +883,15 @@ export class WebReaderManager {
     targetLang: string
   ): WebPageTranslationCacheContext {
     const settings = this.options.getSettings()
+    const compatibleSettings = legacyTranslationSettings(settings)
     const translationContext = JSON.stringify({
-      preferredTranslationProvider: settings.preferredTranslationProvider,
+      preferredTranslationProvider: compatibleSettings.preferredTranslationProvider,
       aiEnabled: settings.aiEnabled,
       aiProtocol: settings.aiProtocol,
       aiBaseUrl: settings.aiBaseUrl,
       aiModel: settings.aiModel,
+      aiTranslationModels: compatibleSettings.aiTranslationModels,
+      translationChannelOrder: compatibleSettings.translationChannelOrder,
       microsoftEnabled: settings.microsoftEnabled,
       deepLxUrl: settings.deepLxUrl,
       dingTalkEnabled: settings.dingTalkEnabled

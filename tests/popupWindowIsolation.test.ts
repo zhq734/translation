@@ -185,6 +185,7 @@ function createHarness() {
       }
     `, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
     const context: any = {
+      translationRequestLifecycle: { cancel() {} },
       isMac: true, process: { platform: 'darwin' }, settingsWin: target,
       isMacAppActiveByEvents: foreground.isMacAppActiveByEvents,
       suspendSettingsWindowFocusForPopupHide: guard.suspendSettingsWindowFocusForPopupHide,

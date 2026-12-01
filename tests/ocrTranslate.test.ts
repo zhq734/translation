@@ -51,6 +51,20 @@ test('translateOcrResult 应清洗 OCR 文本后调用翻译并返回结果', as
   assert.equal(result.ocrEngine, 'system')
 })
 
+test('translateOcrResult 将请求 signal 直接透传给翻译依赖并保留 channelId', async () => {
+  const controller = new AbortController()
+  let received: AbortSignal | undefined
+  const result = await translateOcrResult(makeOcrResult('普通 OCR 文本内容'), makeSettings(), {
+    signal: controller.signal,
+    translate: async (_text, _settings, _ding, _key, _delta, signal) => {
+      received = signal
+      return { translation: '译文', provider: 'ai' as never, channelId: 'ai:model-b' }
+    }
+  })
+  assert.equal(received, controller.signal)
+  assert.equal(result.channelId, 'ai:model-b')
+})
+
 /**
  * 校验带构建链接的英文日志在翻译输入、原文回调及返回结果中均保留正常空格。
  * @returns 无返回值。
