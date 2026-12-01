@@ -545,63 +545,76 @@
                   <label for="ai-base-url" data-i18n="settings.ai.baseUrl">Base URL</label>
                   <input id="ai-base-url" type="text" autocomplete="off" data-i18n-attr="placeholder:settings.ai.baseUrlPlaceholder" placeholder="e.g. http://127.0.0.1:11434" />
                 </div>
-                <div class="row">
+                <div class="row ai-key-row">
                   <label for="ai-api-key" data-i18n="settings.ai.apiKey">API Key</label>
-                  <input
-                    id="ai-api-key"
-                    type="password"
-                    autocomplete="new-password"
-                    data-i18n-attr="placeholder:settings.ai.apiKeyPlaceholder"
-                    placeholder="Leave blank to keep the configured key"
-                  />
-                </div>
-                <p id="ai-api-key-status" class="field-hint ai-api-key-status" data-i18n="settings.ai.apiKeyMissing">API key not configured</p>
-              </div>
-              <div class="settings-form-group">
-                <h3 class="ai-models-title"></h3>
-                <p class="hint ai-models-hint"></p>
-                <p class="hint ai-models-empty" hidden></p>
-                <ul class="model-settings-list" role="list"></ul>
-                <div class="row">
-                  <label for="ai-model" data-i18n="settings.ai.model">Model identifier</label>
-                  <div class="model-picker">
-                    <div class="model-combobox">
-                      <input
-                        id="ai-model"
-                        type="text"
-                        autocomplete="off"
-                        data-i18n-attr="placeholder:settings.ai.modelPlaceholder"
-                        placeholder="Select or type a model name"
-                        role="combobox"
-                        aria-autocomplete="list"
-                        aria-expanded="false"
-                        aria-controls="ai-model-options"
-                      />
-                      <button
-                        id="ai-model-toggle"
-                        class="model-combobox-toggle"
-                        type="button"
-                        tabindex="-1"
-                        aria-expanded="false"
-                        aria-controls="ai-model-options"
-                        data-i18n-attr="aria-label:settings.ai.expandModels"
-                        aria-label="Expand model list"
-                      ></button>
-                      <ul id="ai-model-options" class="model-combobox-options" role="listbox" data-i18n-attr="aria-label:settings.ai.availableModels" aria-label="Available models" hidden></ul>
+                  <div class="ai-key-field">
+                    <input
+                      id="ai-api-key"
+                      type="password"
+                      autocomplete="new-password"
+                      aria-describedby="ai-api-key-status"
+                      data-i18n-attr="placeholder:settings.ai.apiKeyPlaceholder"
+                      placeholder="Leave blank to keep the configured key"
+                    />
+                    <div class="ai-key-meta">
+                      <p id="ai-api-key-status" class="ai-api-key-status" data-i18n="settings.ai.apiKeyMissing">API key not configured</p>
+                      <button id="ai-clear-key" class="btn ai-quiet-action" type="button" data-i18n="settings.ai.clearKey" hidden>Clear API key</button>
                     </div>
-                    <button class="btn ai-model-add" type="button"></button>
                   </div>
                 </div>
               </div>
-              <div class="ai-actions">
-                <button id="ai-save" class="btn primary" type="button" data-i18n="settings.ai.save">Save AI settings</button>
-                <button id="ai-refresh-models" class="btn" type="button" data-i18n="settings.ai.refreshModels">Refresh model list</button>
-                <button id="ai-check" class="btn" type="button" data-i18n="settings.ai.check">Save and test first model</button>
-                <button id="ai-clear-key" class="btn" type="button" data-i18n="settings.ai.clearKey">Clear API key</button>
+              <div class="settings-form-group">
+                <div class="ai-models-heading">
+                  <h3 class="ai-models-title"></h3>
+                  <button id="ai-refresh-models" class="btn ai-quiet-action" type="button" data-i18n="settings.ai.refreshModels">Refresh models</button>
+                </div>
+                <p class="hint ai-models-hint"></p>
+                <div class="ai-model-table">
+                  <div class="ai-model-columns" aria-hidden="true" hidden>
+                    <span data-i18n="settings.multiAi.displayName">Display name</span>
+                    <span data-i18n="settings.ai.model">Model identifier</span>
+                  </div>
+                  <p class="hint ai-models-empty" hidden></p>
+                  <ul class="model-settings-list" role="list"></ul>
+                </div>
+                <div class="model-picker">
+                  <div class="model-combobox">
+                    <input
+                      id="ai-model"
+                      type="text"
+                      autocomplete="off"
+                      data-i18n-attr="placeholder:settings.ai.modelPlaceholder;aria-label:settings.ai.model"
+                      placeholder="Select or enter a model ID"
+                      aria-label="Model identifier"
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded="false"
+                      aria-controls="ai-model-options"
+                    />
+                    <button
+                      id="ai-model-toggle"
+                      class="model-combobox-toggle"
+                      type="button"
+                      tabindex="-1"
+                      aria-expanded="false"
+                      aria-controls="ai-model-options"
+                      data-i18n-attr="aria-label:settings.ai.expandModels"
+                      aria-label="Expand model list"
+                    ></button>
+                    <ul id="ai-model-options" class="model-combobox-options" role="listbox" data-i18n-attr="aria-label:settings.ai.availableModels" aria-label="Available models" hidden></ul>
+                  </div>
+                  <button class="btn ai-model-add" type="button"></button>
+                </div>
+                <p id="ai-model-status" class="status ai-model-status" role="status" aria-live="polite"></p>
+              </div>
+              <div class="ai-footer">
+                <div class="ai-actions">
+                  <button id="ai-check" class="btn" type="button" data-i18n="settings.multiAi.saveAndTest" data-i18n-attr="aria-label:settings.ai.check;title:settings.ai.check" aria-label="Save and test first model" title="Save and test first model">Save and test</button>
+                  <button id="ai-save" class="btn primary" type="button" data-i18n="settings.ai.save">Save AI settings</button>
+                </div>
+                <p id="ai-status" class="status ai-status" role="status" aria-live="polite"></p>
               </div>
             </fieldset>
-            <p id="ai-model-status" class="status ai-model-status" role="status" aria-live="polite" data-i18n="settings.ai.modelsNotLoaded">Model list not loaded</p>
-            <p id="ai-status" class="status ai-status" role="status" aria-live="polite" data-i18n="settings.ai.notChecked">Not tested</p>
           </section>
         </div>
 

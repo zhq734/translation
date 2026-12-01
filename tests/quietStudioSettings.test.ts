@@ -62,8 +62,15 @@ test('Quiet Studio 八分类均有本地化面板标题与扁平分组，不删�
   const portableBindings = ['settings.portable.title', 'settings.portable.restrictions', 'settings.portable.dataDirectory']
   for (const key of portableBindings) assert.ok(bindings.includes(key), `便携新增本地化绑定必须存在：${key}`)
   const channelOrderBindings = ['settings.channelOrder.reorderHint']
-  const addedBindings = [...portableBindings, ...channelOrderBindings]
-  assert.equal(contractFingerprint(bindings.filter((key) => !addedBindings.includes(key))), '140d9ac75dbcc6c9e5ccbb79e3ec96ae1b732c080576bd209ef947916b4dfef5', '除已声明的改动外，保留其他本地化绑定')
+  const aiModelBindings = [
+    'settings.multiAi.displayName', 'settings.multiAi.saveAndTest', 'aria-label:settings.ai.check;title:settings.ai.check',
+    'placeholder:settings.ai.modelPlaceholder;aria-label:settings.ai.model'
+  ]
+  const retiredAiBindings = ['settings.ai.modelsNotLoaded', 'settings.ai.notChecked', 'settings.ai.check', 'placeholder:settings.ai.modelPlaceholder']
+  for (const key of aiModelBindings) assert.ok(bindings.includes(key), `模型编辑器本地化绑定必须存在：${key}`)
+  for (const key of retiredAiBindings) assert.ok(!bindings.includes(key), `模型编辑器不再使用旧绑定：${key}`)
+  const addedBindings = [...portableBindings, ...channelOrderBindings, ...aiModelBindings]
+  assert.equal(contractFingerprint([...bindings.filter((key) => !addedBindings.includes(key)), ...retiredAiBindings]), '140d9ac75dbcc6c9e5ccbb79e3ec96ae1b732c080576bd209ef947916b4dfef5', '除已声明的改动外，保留其他本地化绑定')
   for (const match of source.matchAll(/getElementById\(['"]([^'"]+)['"]\)/gu)) {
     assert.ok(ids.includes(match[1]), `控制器引用的 #${match[1]} 必须保留`)
   }
@@ -136,6 +143,16 @@ test('通道优先级使用共享边框、细分隔线和独立的排序说明',
   assert.match(rule('.channel-order-name'), /overflow-wrap:\s*anywhere/u)
   assert.match(rule('.channel-order-move'), /background:\s*transparent/u)
   assert.match(rule('.channel-order-move:disabled'), /background:\s*transparent\s*!important/u)
+})
+
+/** 校验模型编辑器采用共享外框和行分隔线，无状态时不预留空间。 @returns 无返回值。 @author zhenghq */
+test('AI 模型编辑器共用外框和表头，窄窗切回字段标签', () => {
+  assert.match(panel('ai'), /class="ai-model-columns"[^>]*aria-hidden="true"/u)
+  assert.match(rule('.ai-model-table'), /border:.*var\(--border-subtle\)/u)
+  assert.match(rule('.model-settings-row + .model-settings-row'), /border-block-start:.*var\(--border-subtle\)/u)
+  assert.match(rule('.ai-model-remove'), /background:\s*transparent/u)
+  assert.match(css, /@media\s*\(max-width:\s*480px\)\s*\{[\s\S]*?\.ai-model-columns\s*\{\s*display:\s*none/u)
+  assert.match(rule('.ai-status:empty'), /margin:\s*0/u)
 })
 
 test('Quiet Studio 填满窗口、独立滚动、键盘焦点与全部 hidden 状态兼容', () => {

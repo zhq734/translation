@@ -758,9 +758,7 @@ input[type='number']:disabled {
 
 .dingtalk-status,
 .bili-index-status,
-.microsoft-status,
-.ai-status,
-.ai-model-status {
+.microsoft-status {
   min-height: 20px;
   margin-top: 10px;
   text-align: right;
@@ -772,7 +770,7 @@ input[type='number']:disabled {
   overflow-wrap: anywhere;
 }
 
-/* AI 翻译配置区域样式 */
+/* 作者：zhenghq。模型列表共用表头和外框，状态贴近对应操作。 */
 .ai-fields {
   min-inline-size: 0;
   margin: 0;
@@ -780,42 +778,170 @@ input[type='number']:disabled {
   border: 0;
 }
 
-.model-picker,
-.model-settings-row {
-  display: grid;
-  align-items: end;
+.ai-models-heading,
+.ai-key-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+.ai-models-title {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.ai-key-row > label {
+  align-self: start;
+  padding-block-start: var(--space-2);
+}
+
+.ai-key-field {
+  min-width: 0;
+}
+
+.ai-key-meta {
+  margin-block-start: var(--space-1);
+}
+
+.ai-api-key-status {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.ai-models-heading .ai-quiet-action,
+.ai-key-meta .ai-quiet-action {
+  min-height: var(--control-height-compact);
+  padding: 2px var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.ai-quiet-action:not(:disabled):hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
 }
 
 .model-picker {
+  display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}
+
+.ai-model-table {
+  --model-columns: minmax(0, 1fr) minmax(0, 1.25fr) var(--control-height);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
 }
 
 .model-settings-list {
-  display: grid;
-  gap: var(--space-2);
-  margin-block: var(--space-2) var(--space-3);
   padding-inline-start: 0;
   list-style: none;
 }
 
+.ai-model-columns,
 .model-settings-row {
-  padding: var(--space-2);
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius-panel);
-  background: var(--surface-subtle);
+  display: grid;
+  grid-template-columns: var(--model-columns);
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
 }
 
-.model-settings-row {
-  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+.ai-model-columns {
+  border-block-end: var(--border-width) solid var(--border-subtle);
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.ai-model-columns > span {
+  padding-inline-start: var(--space-2);
+}
+
+.model-settings-row + .model-settings-row {
+  border-block-start: var(--border-width) solid var(--border-subtle);
 }
 
 .model-settings-row label {
-  display: grid;
-  gap: var(--space-1);
   min-width: 0;
-  color: var(--text-secondary);
   font-size: 13px;
+}
+
+.ai-model-caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.model-settings-row input[type='text'] {
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  border-color: transparent;
+  background: transparent;
+}
+
+.model-settings-row input[type='text']:hover:not(:disabled) {
+  border-color: var(--border-control);
+  background: var(--control-bg);
+}
+
+.model-settings-row input[type='text']:focus {
+  border-color: var(--button-bg);
+  background: var(--control-bg);
+}
+
+.ai-model-remove {
+  inline-size: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.ai-model-remove:not(:disabled):hover {
+  background: var(--surface-hover);
+  color: var(--status-error);
+}
+
+.ai-models-empty {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+}
+
+.ai-footer {
+  padding-block-start: var(--space-3);
+  border-block-start: var(--border-width) solid var(--border-subtle);
+}
+
+.ai-footer .ai-actions {
+  margin-top: 0;
+}
+
+.ai-status,
+.ai-model-status {
+  margin-block-start: var(--space-2);
+}
+
+.ai-status {
+  text-align: end;
+}
+
+.ai-model-status:empty,
+.ai-status:empty {
+  margin: 0;
 }
 
 /* 作者：zhenghq。通道共享边框和操作列，长名称在列内折行而不挤走箭头。 */
@@ -996,6 +1122,7 @@ input[type='number']:disabled {
 }
 
 .ai-fields:disabled .btn,
+.ai-fields:disabled .ai-model-remove,
 .ai-fields .btn:disabled {
   cursor: not-allowed;
   opacity: 0.55;
@@ -1003,10 +1130,6 @@ input[type='number']:disabled {
 
 .ai-api-key-status.configured {
   color: var(--status-success);
-}
-
-.ai-model-status[data-state='loading'] {
-  color: var(--text-muted);
 }
 
 .ai-model-status[data-state='success'] {
@@ -1372,9 +1495,7 @@ input[type='number']:disabled {
 
   .dingtalk-status,
   .bili-index-status,
-  .microsoft-status,
-  .ai-status,
-  .ai-model-status {
+  .microsoft-status {
     text-align: left;
   }
 
@@ -1416,6 +1537,10 @@ input[type='number']:disabled {
 
   .tab-panel {
     padding: 18px 14px;
+  }
+
+  .ai-key-row > label {
+    padding-block-start: 0;
   }
 
   .theme-preset-grid {
@@ -1464,17 +1589,34 @@ input[type='number']:disabled {
 }
 
 @media (max-width: 480px) {
-  .model-picker,
+  .ai-model-columns {
+    display: none;
+  }
+
   .model-settings-row {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) var(--control-height);
+    padding-block: var(--space-2);
   }
 
-  .ai-actions {
-    align-items: stretch;
+  .model-settings-row label {
+    grid-column: 1;
   }
 
-  .ai-actions .btn {
-    flex: 1 1 100%;
+  .ai-model-caption {
+    position: static;
+    display: block;
+    width: auto;
+    height: auto;
+    padding-inline: var(--space-2);
+    clip-path: none;
+    white-space: normal;
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+
+  .ai-model-remove {
+    grid-column: 2;
+    grid-row: 1 / span 2;
   }
 }
 

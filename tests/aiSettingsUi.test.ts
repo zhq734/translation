@@ -61,6 +61,21 @@ test('AI Tab 应包含协议选择、Base URL、API Key、模型输入与操作�
   assert.ok(html.includes('id="ai-api-key-status"'))
 })
 
+/** 确认操作与对应设置相邻，且未操作时不显示占位状态。 @returns 无返回值。 @author zhenghq */
+test('AI 操作按凭证、模型和提交分组，空状态区域保留实时播报能力', () => {
+  const credentials = html.slice(html.indexOf('id="ai-api-key"'), html.indexOf('class="ai-models-title"'))
+  const models = html.slice(html.indexOf('class="ai-models-title"'), html.indexOf('class="ai-actions"'))
+  const actions = html.slice(html.indexOf('class="ai-actions"'), html.indexOf('id="settings-panel-ocr"'))
+  assert.match(credentials, /id="ai-clear-key"/u)
+  assert.match(models, /id="ai-refresh-models"/u)
+  assert.match(models, /id="ai-model-status"[^>]+role="status"[^>]*><\/p>/u)
+  assert.match(actions, /id="ai-check"[\s\S]*id="ai-save"/u)
+  assert.match(actions, /id="ai-status"[^>]+role="status"[^>]*><\/p>/u)
+  assert.doesNotMatch(actions, /id="ai-(refresh-models|clear-key|model-status)"/u)
+  assert.doesNotMatch(models, /<label for="ai-model">/u, '添加区不再重复显示模型标识标签')
+  assert.match(getOpeningTag(models, 'ai-model'), /aria-label="[^"]+"/u)
+})
+
 test('设置页 Renderer 逻辑应包含 AI Tab 类型与事件绑定', () => {
   // SettingsTabId 包含 'ai'
   assert.match(ts, /type SettingsTabId/u)

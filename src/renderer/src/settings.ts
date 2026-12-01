@@ -180,6 +180,7 @@ const aiModelsList = document.querySelector<HTMLUListElement>('.model-settings-l
 const aiModelsTitle = document.querySelector<HTMLHeadingElement>('.ai-models-title')!
 const aiModelsHint = document.querySelector<HTMLParagraphElement>('.ai-models-hint')!
 const aiModelsEmpty = document.querySelector<HTMLParagraphElement>('.ai-models-empty')!
+const aiModelColumns = document.querySelector<HTMLElement>('.ai-model-columns')!
 const aiSave = document.getElementById('ai-save') as HTMLButtonElement
 const aiRefreshModels = document.getElementById('ai-refresh-models') as HTMLButtonElement
 const aiCheck = document.getElementById('ai-check') as HTMLButtonElement
@@ -2155,28 +2156,31 @@ function renderAiSettings(settings: Settings): void {
   aiModelAdd.textContent = t('settings.multiAi.add')
   aiFields.disabled = aiBusy
   aiApiKeyStatus.textContent = settings.aiApiKeyConfigured
-    ? t('settings.ai.secretConfigured')
+    ? t('settings.ai.apiKeyConfigured')
     : t('settings.ai.apiKeyMissing')
   aiApiKeyStatus.className = settings.aiApiKeyConfigured
-    ? 'field-hint ai-api-key-status configured'
-    : 'field-hint ai-api-key-status'
+    ? 'ai-api-key-status configured'
+    : 'ai-api-key-status'
   aiClearKey.disabled = !settings.aiApiKeyConfigured
+  aiClearKey.hidden = !settings.aiApiKeyConfigured
   if (isAiModelOpen()) renderAiModelOptions()
 }
 
 /**
- * 渲染模型草稿行。编辑字段仅更新数据，不重建正在输入的节点，也不修改稳定 ID。
+ * 渲染共享表头和模型草稿行。编辑字段仅更新数据，不重建正在输入的节点，也不修改稳定 ID。
  * @returns 无返回值。
  * @author zhenghq
  */
 function renderAiModels(): void {
   aiModelsEmpty.hidden = aiModelsDraft.length > 0
+  aiModelColumns.hidden = aiModelsDraft.length === 0
   aiModelsList.replaceChildren(...aiModelsDraft.map((model, index) => {
     const row = document.createElement('li')
     row.className = 'model-settings-row'
     for (const [field, key] of [['name', 'settings.multiAi.displayName'], ['model', 'settings.ai.model']] as const) {
       const label = document.createElement('label')
       const caption = document.createElement('span')
+      caption.className = 'ai-model-caption'
       caption.dataset.i18n = key
       caption.textContent = t(key)
       const input = document.createElement('input')
@@ -2192,9 +2196,11 @@ function renderAiModels(): void {
     }
     const remove = document.createElement('button')
     remove.type = 'button'
-    remove.className = 'btn'
-    remove.dataset.i18n = 'settings.multiAi.remove'
-    remove.textContent = t('settings.multiAi.remove')
+    remove.className = 'ai-model-remove'
+    remove.dataset.i18nAttr = 'aria-label:settings.multiAi.remove;title:settings.multiAi.remove'
+    remove.setAttribute('aria-label', t('settings.multiAi.remove'))
+    remove.title = t('settings.multiAi.remove')
+    remove.textContent = '×'
     remove.addEventListener('click', () => {
       aiModelsDraft = aiModelsDraft.filter((entry) => entry.id !== model.id)
       markAiFormDirty()

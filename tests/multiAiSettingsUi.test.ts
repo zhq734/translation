@@ -83,7 +83,7 @@ function fixture(initial: Settings, locale: Locale = 'en-US') {
   const controls = Object.fromEntries([
     'aiFields', 'aiEnabled', 'aiStream', 'aiProtocol', 'aiBaseUrl', 'aiApiKey', 'aiApiKeyStatus', 'aiClearKey',
     'aiModel', 'aiModelAdd', 'aiModelToggle', 'aiModelOptions', 'aiModelsList', 'aiModelsTitle', 'aiModelsHint',
-    'aiModelsEmpty', 'aiModelStatus', 'aiStatus', 'translationChannelOrderList', 'translationServiceNotes'
+    'aiModelsEmpty', 'aiModelColumns', 'aiModelStatus', 'aiStatus', 'translationChannelOrderList', 'translationServiceNotes'
   ].map((name) => [name, new Element()]))
   let stored = initial
   let uuid = 0
@@ -203,6 +203,29 @@ test('设置页提供可访问的模型列表、添加按钮及通道顺序区�
     assert.equal(handle.title, translator.t('settings.channelOrder.drag', { channel }))
     assert.equal(handle.attributes['aria-hidden'], 'true')
     assert.equal(row.children[1].children[1].attributes['aria-label'], translator.t('settings.channelOrder.down', { channel }))
+  }
+})
+
+/** 覆盖单一表头与空态切换、图标操作的本地化，以及仅在配置密钥后展示清除入口。 @returns 无返回值。 @author zhenghq */
+test('紧凑模型编辑器仅在有模型时显示表头，编辑和移除仍有中英文名称', () => {
+  for (const locale of ['en-US', 'zh-CN'] as const) {
+    const translator = translatorForTest(locale)
+    const ui = fixture({ ...initial, aiApiKeyConfigured: false, aiTranslationModels: [] }, locale)
+    assert.equal(ui.aiModelColumns.hidden, true)
+    assert.equal(ui.aiModelsEmpty.hidden, false)
+    assert.equal(ui.aiClearKey.hidden, true)
+    ui.run('addAiModel("demo")')
+    assert.equal(ui.aiModelColumns.hidden, false)
+    assert.equal(ui.aiModelsEmpty.hidden, true)
+    const [name, model, remove] = ui.aiModelsList.children[0].children
+    assert.equal(name.children[0].textContent, translator.t('settings.multiAi.displayName'))
+    assert.equal(model.children[0].textContent, translator.t('settings.ai.model'))
+    assert.equal(remove.attributes['aria-label'], translator.t('settings.multiAi.remove'))
+    assert.equal(remove.title, translator.t('settings.multiAi.remove'))
+    remove.dispatchEvent(new Event('click'))
+    assert.equal(ui.aiModelColumns.hidden, true)
+    ui.broadcast({ ...initial, aiApiKeyConfigured: true })
+    assert.equal(ui.aiClearKey.hidden, false)
   }
 })
 
