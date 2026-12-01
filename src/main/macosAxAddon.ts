@@ -19,6 +19,7 @@ export interface MacosAxAddon {
     windowNumber?: number
     pid?: number
     bounds?: { x: number; y: number; width: number; height: number }
+    selectionPoint?: { x: number; y: number }
     titleFingerprint?: string
   }): Promise<NativeSelectionReadResult>
 

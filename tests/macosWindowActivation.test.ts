@@ -1149,7 +1149,7 @@ test('取词入口上下文必须保留窗口定位失败状态', () => {
   const indexSource = readMainSource()
   const contextAssignments = [
     extractFunction(indexSource, 'function onHotkey(): void {'),
-    extractFunction(indexSource, 'function scheduleSelectionAction(anchor: { x: number; y: number }): void {')
+    extractFunction(indexSource, 'function scheduleSelectionAction(')
   ]
   for (const assignment of contextAssignments) {
     assert.match(assignment, /windowLocate:\s*recorded\.snapshot\.windowLocate/u,

@@ -743,7 +743,7 @@ test('按钮模式双击应与拖拽走同一条取词路径', () => {
   // 双击分支保留开关校验，然后落到与拖拽相同的 scheduleSelectionAction。
   assert.match(
     handlerSource,
-    /gesture\.clicks >= 2[\s\S]*?triggerMode === 'button'[\s\S]*?doubleClickSelectionButtonEnabled[\s\S]*?scheduleSelectionAction\(gesture\.anchor\)/u
+    /gesture\.clicks >= 2[\s\S]*?triggerMode === 'button'[\s\S]*?doubleClickSelectionButtonEnabled[\s\S]*?scheduleSelectionAction\(gesture\.anchor, gesture\.start\)/u
   )
   // 双击专用的严格确认链路必须彻底移除。
   assert.doesNotMatch(mainSource, /scheduleDoubleClickSelectionButton/u)

@@ -53,6 +53,8 @@ export interface SelectionCaptureContext {
   windowNumber?: number
   /** 窗口边界。 */
   bounds?: WindowBounds
+  /** 本次划选的固定屏幕坐标，防止读取同窗口其他控件的残留选区。 */
+  selectionPoint?: SelectionAnchor
   /** 窗口标题哈希指纹，仅用于本地匹配。 */
   titleFingerprint?: string
   /** 入口记录阶段的窗口定位结果；failed 表示不得退化为 open -b。 */

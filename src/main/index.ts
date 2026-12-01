@@ -3205,10 +3205,11 @@ function describeSuppressedOwnWindowHit(point: { x: number; y: number }): string
 /**
  * 安排一次选区处理动作；按钮模式显示图标，支持快速预取的平台后台只读取词。
  * @param anchor 选区按钮或翻译弹窗使用的屏幕锚点。
+ * @param selectionPoint 本次划选的真实鼠标起点，用于区分同窗口内的多个选区。
  * @returns 无返回值。
  * @author zhenghq
  */
-function scheduleSelectionAction(anchor: { x: number; y: number }): void {
+function scheduleSelectionAction(anchor: { x: number; y: number }, selectionPoint: { x: number; y: number }): void {
   // 外部划词开始前把后台设置页移出窗口服务器候选集合；仅设置不可聚焦或回收
   // 最高层级仍会让弹窗显隐、复制前交还和迟到 activate 重新选中普通窗口。
   suspendSettingsWindowForExternalSelection()
@@ -3230,7 +3231,6 @@ function scheduleSelectionAction(anchor: { x: number; y: number }): void {
   lastSelectionAnchor = anchor
   const action = decideSelectionAction(isPopupVisible(), getSettings().triggerMode)
   if (action === 'ignore') return
-
   // 记录本次划词时用户正在使用的源应用与源窗口：结果弹窗在 macOS 上会以
   // show() 激活本应用，隐藏时必须把前台交还给这个应用/窗口，否则下一次取词的
   // Command+C 会打在本应用或微信错误窗口上而超时。必须在显示“译”按钮 /
@@ -3248,6 +3248,7 @@ function scheduleSelectionAction(anchor: { x: number; y: number }): void {
       windowNumber: recorded.snapshot.windowNumber,
       bounds: recorded.snapshot.bounds,
       titleFingerprint: recorded.snapshot.titleFingerprint,
+      selectionPoint: { x: selectionPoint.x, y: selectionPoint.y },
       windowLocate: recorded.snapshot.windowLocate,
       // 入口层若已执行精确交还，复制链路不得再次激活同一窗口。
       windowActivationSettled: false
@@ -3314,7 +3315,7 @@ function handleSelectionGesture(gesture: SelectionGesture): void {
     if (!settings.doubleClickSelectionButtonEnabled) return
   }
 
-  scheduleSelectionAction(gesture.anchor)
+  scheduleSelectionAction(gesture.anchor, gesture.start)
 }
 
 /**

@@ -197,6 +197,19 @@ static bool ParseReadSelectionArguments(
     }
   }
 
+  napi_value selectionPoint = nullptr;
+  napi_valuetype pointType = napi_undefined;
+  if (napi_get_named_property(env, args[0], "selectionPoint", &selectionPoint) == napi_ok &&
+      napi_typeof(env, selectionPoint, &pointType) == napi_ok && pointType == napi_object) {
+    double x = 0;
+    double y = 0;
+    if (ReadOptionalNumber(env, selectionPoint, "x", &x) &&
+        ReadOptionalNumber(env, selectionPoint, "y", &y)) {
+      options->hasSelectionPoint = YES;
+      options->selectionPoint = CGPointMake(x, y);
+    }
+  }
+
   work->titleFingerprintUtf8 = ReadOptionalString(env, args[0], "titleFingerprint");
   return true;
 }

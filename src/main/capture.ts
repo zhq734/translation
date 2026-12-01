@@ -508,6 +508,7 @@ function isTrustedNativeSelection(
  * @param windowNumber 可选目标窗口编号。
  * @param pid 可选目标进程号；与窗口编号同时传入时绕过短暂焦点漂移。
  * @param bounds 可选目标窗口边界；窗口编号在 AX 中缺失时用于二级匹配。
+ * @param selectionPoint 本次划选的固定屏幕坐标。
  * @param titleFingerprint 可选窗口标题哈希指纹；用于消除同边界窗口歧义。
  * @returns 直读结果；helper 不存在或不可用时返回 null 以触发降级。
  * @author zhenghq
@@ -517,14 +518,16 @@ async function readSelectionViaMacosHelper(
   windowNumber?: number,
   pid?: number,
   bounds?: SelectionCaptureContext['bounds'],
-  titleFingerprint?: string
+  titleFingerprint?: string,
+  selectionPoint?: SelectionCaptureContext['selectionPoint']
 ): Promise<NativeSelectionReadResult | null> {
   const addonOutcome = await readSelectionViaMacosAxAddon(
     signal,
     windowNumber,
     pid,
     bounds,
-    titleFingerprint
+    titleFingerprint,
+    selectionPoint
   )
   if (addonOutcome.state === 'completed') return addonOutcome.value
   if (addonOutcome.state === 'failed') return null
@@ -546,7 +549,8 @@ async function readSelectionViaMacosHelper(
           windowNumber === undefined ? '-' : String(windowNumber),
           pid === undefined ? '-' : String(pid),
           bounds === undefined ? '-' : JSON.stringify(bounds),
-          titleFingerprint ?? '-'
+          titleFingerprint ?? '-',
+          selectionPoint === undefined ? '-' : JSON.stringify(selectionPoint)
         ]
     const { stdout, stderr } = await execFileP(
       helperPath,
@@ -583,6 +587,7 @@ async function readSelectionViaMacosHelper(
  * @param windowNumber 可选目标窗口编号。
  * @param pid 可选目标进程号。
  * @param bounds 可选目标窗口边界。
+ * @param selectionPoint 本次划选的固定屏幕坐标。
  * @param titleFingerprint 可选窗口标题哈希指纹。
  * @returns addon 结果；addon 不可用时由调用方回退旧 helper。
  * @author zhenghq
@@ -592,7 +597,8 @@ async function readSelectionViaMacosAxAddon(
   windowNumber?: number,
   pid?: number,
   bounds?: SelectionCaptureContext['bounds'],
-  titleFingerprint?: string
+  titleFingerprint?: string,
+  selectionPoint?: SelectionCaptureContext['selectionPoint']
 ): Promise<MacosAxAddonOutcome<NativeSelectionReadResult>> {
   const startedAt = Date.now()
   const outcome = await runMacosAxAddonOperation(
@@ -601,7 +607,8 @@ async function readSelectionViaMacosAxAddon(
       windowNumber,
       pid,
       bounds,
-      titleFingerprint
+      titleFingerprint,
+      selectionPoint
     }),
     signal
   )
@@ -807,7 +814,8 @@ export async function readSelectionByNative(
         context?.windowNumber,
         context?.pid,
         context?.bounds,
-        context?.titleFingerprint
+        context?.titleFingerprint,
+        context?.selectionPoint
       )
       if (helperResult) return withWindowDiagnostics(helperResult, context)
       const { stdout } = await execFileP(
@@ -1225,7 +1233,8 @@ async function captureByCopy(
       context?.windowNumber,
       context?.pid,
       context?.bounds,
-      context?.titleFingerprint
+      context?.titleFingerprint,
+      context?.selectionPoint
     )
     let nativeStatus = native?.status ?? 'unknown'
     if (native?.reason === 'api-disabled') apiDisabledDetected = true
@@ -1253,7 +1262,8 @@ async function captureByCopy(
               context?.windowNumber,
               context.pid,
               context?.bounds,
-              context?.titleFingerprint
+              context?.titleFingerprint,
+              context?.selectionPoint
             )
             const retriedStatus = retried?.status ?? 'unknown'
             if (retried?.reason === 'api-disabled') apiDisabledDetected = true
@@ -1293,7 +1303,8 @@ async function captureByCopy(
                 context.windowNumber,
                 context.pid,
                 context.bounds,
-                context.titleFingerprint
+                context.titleFingerprint,
+                context.selectionPoint
               )
             }
           )

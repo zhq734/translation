@@ -44,6 +44,8 @@ typedef struct {
   BOOL hasBounds;
   CGRect bounds;
   NSString *titleFingerprint;
+  BOOL hasSelectionPoint;
+  CGPoint selectionPoint;
 } WindowCaptureContext;
 
 /** 菜单复制动作的遍历状态与唯一候选结果。 */
@@ -98,6 +100,8 @@ typedef struct {
   BOOL hasBounds;
   CGRect bounds;
   NSString *titleFingerprint;
+  BOOL hasSelectionPoint;
+  CGPoint selectionPoint;
 } MacosAxReadOptions;
 
 /**
@@ -317,6 +321,48 @@ static NSString *CopySelectedTextFromAncestry(AXUIElementRef element, NSInteger 
       result = text;
       break;
     }
+    CFTypeRef parent = NULL;
+    AXError error = AXUIElementCopyAttributeValue(current, kAXParentAttribute, &parent);
+    CFRelease(current);
+    current = NULL;
+    if (error != kAXErrorSuccess || !parent ||
+        CFGetTypeID(parent) != AXUIElementGetTypeID()) {
+      if (parent) CFRelease(parent);
+      break;
+    }
+    current = (AXUIElementRef)parent;
+  }
+  if (current) CFRelease(current);
+  return result;
+}
+
+/**
+ * 读取固定划选位置所属控件的选区，禁止搜索同窗口的其他分栏。
+ * @param window 已精确定位的源窗口。
+ * @param point 本次鼠标划选起点；不是点击翻译按钮后的当前鼠标位置。
+ * @return 属于源窗口且位于点位祖先链上的选中文字；未命中返回 nil。
+ * @author zhenghq
+ */
+static NSString *CopySelectedTextAtSelectionPoint(AXUIElementRef window, CGPoint point) {
+  AXUIElementRef element = NULL;
+  if (AXUIElementCopyElementAtPosition(window, point.x, point.y, &element) !=
+        kAXErrorSuccess || !element) return nil;
+  // 先确认命中元素的窗口归属，避免按钮或覆盖窗口遮住划选点时串读。
+  CFTypeRef ownerWindow = NULL;
+  AXError ownerError = AXUIElementCopyAttributeValue(element, kAXWindowAttribute, &ownerWindow);
+  BOOL belongsToWindow = ownerError == kAXErrorSuccess && ownerWindow &&
+    CFEqual(ownerWindow, window);
+  if (ownerWindow) CFRelease(ownerWindow);
+  if (!belongsToWindow) {
+    CFRelease(element);
+    return nil;
+  }
+  AXUIElementRef current = element;
+  NSString *result = nil;
+  for (NSInteger level = 0; level < kMaxAncestorLevels && current; level += 1) {
+    if (CFEqual(current, window)) break;
+    result = CopySelectedTextFromAncestry(current, 1);
+    if (result) break;
     CFTypeRef parent = NULL;
     AXError error = AXUIElementCopyAttributeValue(current, kAXParentAttribute, &parent);
     CFRelease(current);
@@ -899,6 +945,14 @@ static NSString *CopySelectedTextFromWindow(
   NSInteger visitedCount = 0;
   TouchDescendantElements(window, kMaxAxTouchDepth, &visitedCount);
   NSString *result = nil;
+  // 同一 IDE 可同时保留编辑器和终端选区；有手势点时仅接受该控件，
+  // 即使读取失败也不能退回焦点控件或整窗搜索，否则会缓存终端旧选区。
+  if (context.hasSelectionPoint) {
+    result = CopySelectedTextAtSelectionPoint(window, context.selectionPoint);
+    if (focusStatus) *focusStatus = result ? @"ready" : @"target-mismatch";
+    CFRelease(window);
+    return result;
+  }
   // Chrome 等应用的选区挂在 application 的 focused UI element 上，而不是
   // window 元素本身。只有 focused window 已确认属于目标窗口时才读取该入口，
   // 防止同一进程的另一个窗口把错误选区返回给调用方。
@@ -970,6 +1024,8 @@ static MacosAxReadResult ReadMacosAxSelection(MacosAxReadOptions options) {
   BOOL completed = NO;
   if (options.hasWindowArgument) {
     WindowCaptureContext context = {0};
+    context.hasSelectionPoint = options.hasSelectionPoint;
+    context.selectionPoint = options.selectionPoint;
     if (options.hasWindowNumber) context.windowNumber = options.windowNumber;
     if (options.hasBounds) {
       context.hasBounds = YES;
@@ -1022,7 +1078,7 @@ static MacosAxReadResult ReadMacosAxSelection(MacosAxReadOptions options) {
   }
 
   // 第一级与第二级：聚焦元素及其祖先链上的 AXSelectedText、marker range 与 text range。
-  if (!completed) {
+  if (!completed && !options.hasSelectionPoint) {
     CFTypeRef focused = NULL;
     AXError focusedError = AXUIElementCopyAttributeValue(
       systemWide, kAXFocusedUIElementAttribute, &focused);
@@ -1050,7 +1106,7 @@ static MacosAxReadResult ReadMacosAxSelection(MacosAxReadOptions options) {
   }
 
   // 第三级：鼠标位置元素及其最多 kMaxAncestorLevels 层祖先的选中文本。
-  if (!completed) {
+  if (!completed && !options.hasSelectionPoint) {
     AXError hoverError = kAXErrorSuccess;
     AXUIElementRef hoverElement = CopyElementAtMousePosition(systemWide, &hoverError);
     RecordApiDisabledError(hoverError, &apiDisabled);
@@ -1093,7 +1149,7 @@ static MacosAxReadResult ReadMacosAxSelection(MacosAxReadOptions options) {
 /**
  * 入口：校验 Accessibility 授权后按三级顺序直读选区并输出协议结果。
  * @param argc 参数个数；可选 argv[1] 为目标窗口编号，argv[2] 为目标进程号，
- *             argv[3] 为窗口边界 JSON，argv[4] 为标题哈希指纹。
+ *             argv[3] 为窗口边界 JSON，argv[4] 为标题哈希指纹，argv[5] 为划选点 JSON。
  * @param argv 参数列表。
  * @return 进程退出码，恒为 0；状态通过 stdout 协议表达。
  * @author zhenghq
@@ -1186,6 +1242,18 @@ int main(int argc, const char *argv[]) {
           options.hasPid = YES;
           options.pid = (pid_t)pid;
         }
+      }
+    }
+
+    if (argc > 5 && argv[5] && strcmp(argv[5], "-") != 0) {
+      NSData *pointData = [[NSString stringWithUTF8String:argv[5]] dataUsingEncoding:NSUTF8StringEncoding];
+      id pointObject = [NSJSONSerialization JSONObjectWithData:pointData options:0 error:nil];
+      if ([pointObject isKindOfClass:NSDictionary.class] &&
+          [pointObject[@"x"] isKindOfClass:NSNumber.class] &&
+          [pointObject[@"y"] isKindOfClass:NSNumber.class]) {
+        options.hasSelectionPoint = YES;
+        options.selectionPoint = CGPointMake([pointObject[@"x"] doubleValue],
+                                              [pointObject[@"y"] doubleValue]);
       }
     }
 
