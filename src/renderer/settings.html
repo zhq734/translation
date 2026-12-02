@@ -13,11 +13,13 @@
     <link rel="stylesheet" href="./src/theme.css" />
     <link rel="stylesheet" href="./src/base.css" />
     <link rel="stylesheet" href="./src/settings.css" />
+    <link rel="stylesheet" href="./src/settingsBrandEgg.css" />
+    <link rel="stylesheet" href="./src/settingsLanguageConstellation.css" />
   </head>
   <body>
     <header id="settings-titlebar" class="window-titlebar" data-i18n-attr="aria-label:settings.titlebar" aria-label="Settings window title bar">
       <div class="window-titlebar-brand" data-i18n-attr="aria-label:settings.brand" aria-label="Selection Translator settings">
-        <span class="window-titlebar-mark" aria-hidden="true">译</span>
+        <button id="settings-brand-egg" class="window-titlebar-mark" type="button" data-i18n-attr="aria-label:settings.brandMark" aria-label="Translation mark">译</button>
         <span class="window-titlebar-title" data-i18n="settings.windowTitle">Selection Translator · Settings</span>
       </div>
       <div class="window-controls" data-i18n-attr="aria-label:common.windowControls" aria-label="Window controls">
@@ -1275,7 +1277,7 @@
             <div class="update-summary">
               <div>
                 <span class="update-label" data-i18n="settings.update.currentVersion">Current version</span>
-                <strong id="current-version" data-i18n="settings.ocr.loading">Loading…</strong>
+                <strong id="current-version" role="button" tabindex="0" aria-disabled="true" data-i18n="settings.ocr.loading">Loading…</strong>
               </div>
               <div>
                 <span class="update-label" data-i18n="settings.update.latestVersion">Latest version</span>
@@ -1309,6 +1311,44 @@
             <p id="update-install-hint" class="hint update-install-hint" data-i18n="settings.update.installHint">
               A macOS install in Applications downloads and verifies updates, then quits, replaces the app, and relaunches automatically. Running from a DMG or another path falls back to manual installation.
             </p>
+            <div id="language-constellation" class="language-constellation" hidden>
+              <div class="language-constellation-map">
+                <svg class="language-constellation-lines" viewBox="0 0 360 100" preserveAspectRatio="none" aria-hidden="true">
+                  <path data-constellation-link="2" d="M60 0 Q112 28 180 0" />
+                  <path data-constellation-link="3" d="M180 0 Q238 20 300 0" />
+                  <path data-constellation-link="4" d="M300 0 Q360 48 300 100" />
+                  <path data-constellation-link="5" d="M300 100 Q236 70 180 100" />
+                  <path data-constellation-link="6" d="M180 100 Q122 80 60 100" />
+                  <path class="language-constellation-echo" d="M60 100 Q0 52 60 0" />
+                  <path class="language-constellation-echo" d="M180 0 C124 26 224 66 180 100" />
+                </svg>
+                <span class="language-constellation-node" data-constellation-node="1">
+                  <span class="language-constellation-star" aria-hidden="true"></span>
+                  <span class="language-constellation-greeting" lang="zh-CN" data-constellation-message="settings.about.constellation.greetingZh"></span>
+                </span>
+                <span class="language-constellation-node" data-constellation-node="2">
+                  <span class="language-constellation-star" aria-hidden="true"></span>
+                  <span class="language-constellation-greeting" lang="en" data-constellation-message="settings.about.constellation.greetingEn"></span>
+                </span>
+                <span class="language-constellation-node" data-constellation-node="3">
+                  <span class="language-constellation-star" aria-hidden="true"></span>
+                  <span class="language-constellation-greeting" lang="ja" data-constellation-message="settings.about.constellation.greetingJa"></span>
+                </span>
+                <span class="language-constellation-node" data-constellation-node="4">
+                  <span class="language-constellation-star" aria-hidden="true"></span>
+                  <span class="language-constellation-greeting" lang="fr" data-constellation-message="settings.about.constellation.greetingFr"></span>
+                </span>
+                <span class="language-constellation-node" data-constellation-node="5">
+                  <span class="language-constellation-star" aria-hidden="true"></span>
+                  <span class="language-constellation-greeting" lang="es" data-constellation-message="settings.about.constellation.greetingEs"></span>
+                </span>
+                <span class="language-constellation-node" data-constellation-node="6">
+                  <span class="language-constellation-star" aria-hidden="true"></span>
+                  <span class="language-constellation-greeting" lang="ar" dir="rtl" data-constellation-message="settings.about.constellation.greetingAr"></span>
+                </span>
+              </div>
+              <p class="language-constellation-finale" role="status" aria-live="polite" data-constellation-message="settings.about.constellation.finale"></p>
+            </div>
           </section>
 
           <section>

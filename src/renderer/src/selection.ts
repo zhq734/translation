@@ -23,6 +23,7 @@ import {
 import { startThemeRuntime } from './theme'
 import { startLocaleRuntime } from './locale'
 import { applyWin7CompatibilityAttribute } from './runtimeCompatibility'
+import { bindSelectionGlyphEgg } from './selectionGlyphEgg'
 import { resolveScreenshotOcrPanelAutoSize } from './screenshotOcrPanelSize'
 import {
   clampScreenshotFloatingPosition,
@@ -2133,6 +2134,7 @@ function handleOcrSnapshotError(): void {
 
 /**
  * 进入 OCR 框选模式：立即显示半透明遮罩，此时屏幕快照尚未到达。
+ * 隐藏普通划词按钮前复位其字形彩蛋。
  * 用户可以马上拖动选区或按 Esc 取消；依赖图像的动作保持禁用，等 snapshot 到达后启用。
  * @param payload 框选开始负载（仅含覆盖窗口对应的屏幕区域）。
  * @returns 无返回值。
@@ -2146,6 +2148,7 @@ function enterOcrSelectionMode(payload: OcrSelectionBeginPayload): void {
   ocrMode = true
   document.documentElement.setAttribute('data-ocr-mode', 'true')
   document.documentElement.setAttribute('data-ocr-quick-mode', String(quickOcrAutoTranslate))
+  resetSelectionGlyphEgg()
   translateButton.hidden = true
   // 采集尚未完成：清掉上一次的背景图，避免残留旧画面误导用户。
   ocrOverlay.hidden = false
@@ -2533,6 +2536,7 @@ function handleTextInputBlur(): void {
 }
 
 translateButton.addEventListener('click', translateSelection)
+const resetSelectionGlyphEgg = bindSelectionGlyphEgg(translateButton)
 ocrOverlay.addEventListener('pointerdown', handleAnnotationPointerDown)
 ocrOverlay.addEventListener('pointermove', handleAnnotationPointerMove)
 ocrOverlay.addEventListener('pointerup', handleAnnotationPointerUp)

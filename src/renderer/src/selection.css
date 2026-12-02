@@ -18,31 +18,196 @@ body {
 }
 
 #translate {
+  position: relative;
+  display: grid;
+  place-items: center;
   width: 32px;
   height: 32px;
-  border: 1px solid var(--selection-button-border);
+  isolation: isolate;
+  border: 0;
   border-radius: var(--radius-control);
-  background: var(--selection-button-bg);
+  background: transparent;
   color: var(--button-bg);
   cursor: pointer;
   font-size: 17px;
   font-weight: 700;
   line-height: 30px;
   padding: 0;
-  transition: transform 120ms ease;
+  transition: none;
 }
 
 #translate:hover {
-  transform: scale(1.06);
-}
-
-#translate:active {
-  transform: scale(0.96);
+  color: var(--button-bg-hover);
 }
 
 #translate:focus-visible {
   outline: 2px solid var(--focus-outline);
   outline-offset: -3px;
+}
+
+/* 底牌与字一起移动，独立于命中盒，且在原按钮的焦点环下方绘制。@author zhenghq */
+.selection-surface {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  transform-origin: center bottom;
+  border-radius: inherit;
+  background: var(--selection-button-bg);
+  box-shadow: inset 0 0 0 1px var(--selection-button-border);
+}
+
+.selection-surface svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* 整字与裁剪片使用同一居中规则，较小的裁剪盒也不会被原行高撑偏。@author zhenghq */
+.selection-glyph,
+.selection-strokes > span {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  font: inherit;
+}
+
+.selection-glyph {
+  height: 100%;
+}
+
+.selection-strokes {
+  position: absolute;
+  inset: 0;
+  width: 1em;
+  height: 1em;
+  margin: auto;
+  visibility: hidden;
+}
+
+.selection-strokes > span {
+  position: absolute;
+  inset: 0;
+  clip-path: var(--glyph-clip);
+}
+
+.selection-ring,
+.selection-sparks {
+  opacity: 0;
+  transform-origin: center;
+  transform-box: view-box;
+}
+
+.selection-ring {
+  fill: none;
+  stroke: var(--focus-outline);
+  stroke-width: 0.8;
+}
+
+.selection-sparks {
+  fill: var(--button-bg-hover);
+}
+
+.selection-surface[data-phase='static'] {
+  outline: 1px solid var(--focus-outline);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .selection-surface[data-phase='bounce'] {
+    animation: selection-plate-bounce 1650ms var(--ease-standard) both;
+  }
+
+  .selection-surface[data-phase='burst'] {
+    --selection-burst-duration: 1650ms;
+    animation: selection-plate-burst var(--selection-burst-duration) ease-in-out both;
+  }
+
+  .selection-surface[data-phase='burst'] .selection-glyph {
+    visibility: hidden;
+  }
+
+  .selection-surface[data-phase='burst'] .selection-strokes {
+    visibility: visible;
+  }
+
+  .selection-surface[data-phase='burst'] .selection-strokes > span {
+    transform-origin: center;
+    animation: selection-stroke-burst var(--selection-burst-duration) linear both;
+  }
+
+  .selection-surface[data-phase='burst'] .selection-ring {
+    animation: selection-ring-burst var(--selection-burst-duration) var(--ease-standard) both;
+  }
+
+  .selection-surface[data-phase='burst'] .selection-sparks {
+    animation: selection-sparks-burst var(--selection-burst-duration) ease-out both;
+  }
+}
+
+/* 三次独立落地，腾空时拉长、最高处压低轮廓，给 36px 视窗留出上方余量。@author zhenghq */
+@keyframes selection-plate-bounce {
+  0%, 33%, 64%, 100% { transform: translateY(0px) scale(1, 1); }
+  5% { transform: translateY(0px) scale(1.10, 0.85); }
+  9% { transform: translateY(-2px) scale(0.91, 0.99); }
+  17% { transform: translateY(-7.4px) scale(0.98, 0.81); animation-timing-function: ease-in; }
+  25% { transform: translateY(-3px) scale(0.94, 0.95); }
+  29% { transform: translateY(0px) scale(1.09, 0.85); }
+
+  37% { transform: translateY(0px) scale(1.08, 0.87); }
+  41% { transform: translateY(-1.8px) scale(0.92, 1); }
+  48% { transform: translateY(-6.2px) scale(0.99, 0.85); animation-timing-function: ease-in; }
+  56% { transform: translateY(-2.6px) scale(0.95, 0.96); }
+  60% { transform: translateY(0px) scale(1.08, 0.87); }
+
+  68% { transform: translateY(0px) scale(1.07, 0.89); }
+  72% { transform: translateY(-1.5px) scale(0.94, 1.01); }
+  79% { transform: translateY(-5.2px) scale(0.99, 0.88); animation-timing-function: ease-in; }
+  86% { transform: translateY(-2.2px) scale(0.96, 0.97); }
+  90% { transform: translateY(0px) scale(1.06, 0.89); }
+  95% { transform: translateY(0px) scale(0.99, 1.015); }
+}
+
+/* 底牌只亮边，不带着整字下坠，并继续用动画结束事件驱动下一轮。@author zhenghq */
+@keyframes selection-plate-burst {
+  0%, 48%, 100% { box-shadow: inset 0 0 0 1px var(--selection-button-border); }
+  13% { box-shadow: inset 0 0 0 1px var(--focus-outline); }
+}
+
+/* 笔画从原位快散，随后加速下落、触底轻弹，停一拍再回拢。@author zhenghq */
+@keyframes selection-stroke-burst {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.16, 0.65, 0.42, 1); }
+  17% {
+    transform: translate(var(--selection-stroke-x), var(--selection-stroke-y))
+      rotate(var(--selection-stroke-turn));
+    animation-timing-function: ease-in;
+  }
+  43%, 51%, 61% {
+    transform: translate(var(--selection-land-x), var(--selection-land-y))
+      rotate(var(--selection-land-turn)) scale(0.72);
+    animation-timing-function: ease-in-out;
+  }
+  46% {
+    transform: translate(var(--selection-land-x), calc(var(--selection-land-y) - 1px))
+      rotate(var(--selection-land-turn)) scale(0.72);
+    animation-timing-function: ease-in;
+  }
+  92%, 100% { transform: none; }
+}
+
+@keyframes selection-ring-burst {
+  0% { transform: scale(0.45); opacity: 0; }
+  9% { opacity: 0.48; }
+  45%, 100% { transform: scale(1.2); opacity: 0; }
+}
+
+@keyframes selection-sparks-burst {
+  0%, 19% { transform: scale(0.60); opacity: 0; }
+  36% { opacity: 0.74; }
+  70%, 100% { transform: scale(1.08); opacity: 0; }
 }
 
 /* Win7 透明窗口可能在小图标四周合成黑边，兼容模式改用不透明平面外观。 */
@@ -54,6 +219,10 @@ body {
 
 :root[data-win7-compatibility='true'] #translate {
   border-radius: 0;
+  background: var(--panel-bg);
+}
+
+:root[data-win7-compatibility='true'] .selection-surface {
   background: var(--panel-bg);
 }
 
@@ -906,7 +1075,6 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .ocr-overlay,
-  #translate,
   .ocr-toolbar button {
     transition: none;
   }

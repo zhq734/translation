@@ -57,7 +57,10 @@ test('Quiet Studio 八分类均有本地化面板标题与扁平分组，不删�
   assert.equal(new Set(ids).size, ids.length, '设置 ID 不可重复')
   const portableIds = ['portable-notice', 'portable-data-directory']
   for (const id of portableIds) assert.ok(ids.includes(id), `便携新增 ID 必须存在：${id}`)
-  assert.equal(contractFingerprint(ids.filter((id) => !portableIds.includes(id))), '3ff478fb64150873538ef35a2d9dd90770ff17a97a89002b414ad8a78690d419', '保留改版前 225 个配置、状态和操作 ID')
+  const easterEggIds = ['settings-brand-egg', 'language-constellation']
+  for (const id of easterEggIds) assert.ok(ids.includes(id), `彩蛋新增 ID 必须存在：${id}`)
+  const addedIds = [...portableIds, ...easterEggIds]
+  assert.equal(contractFingerprint(ids.filter((id) => !addedIds.includes(id))), '3ff478fb64150873538ef35a2d9dd90770ff17a97a89002b414ad8a78690d419', '保留改版前 225 个配置、状态和操作 ID')
   const bindings = [...html.matchAll(/data-i18n(?:-attr)?="([^"]+)"/gu)].map((match) => match[1])
   const portableBindings = ['settings.portable.title', 'settings.portable.restrictions', 'settings.portable.dataDirectory']
   for (const key of portableBindings) assert.ok(bindings.includes(key), `便携新增本地化绑定必须存在：${key}`)
@@ -69,7 +72,9 @@ test('Quiet Studio 八分类均有本地化面板标题与扁平分组，不删�
   const retiredAiBindings = ['settings.ai.modelsNotLoaded', 'settings.ai.notChecked', 'settings.ai.check', 'placeholder:settings.ai.modelPlaceholder']
   for (const key of aiModelBindings) assert.ok(bindings.includes(key), `模型编辑器本地化绑定必须存在：${key}`)
   for (const key of retiredAiBindings) assert.ok(!bindings.includes(key), `模型编辑器不再使用旧绑定：${key}`)
-  const addedBindings = [...portableBindings, ...channelOrderBindings, ...aiModelBindings]
+  const easterEggBinding = 'aria-label:settings.brandMark'
+  assert.ok(bindings.includes(easterEggBinding))
+  const addedBindings = [...portableBindings, ...channelOrderBindings, ...aiModelBindings, easterEggBinding]
   assert.equal(contractFingerprint([...bindings.filter((key) => !addedBindings.includes(key)), ...retiredAiBindings]), '140d9ac75dbcc6c9e5ccbb79e3ec96ae1b732c080576bd209ef947916b4dfef5', '除已声明的改动外，保留其他本地化绑定')
   for (const match of source.matchAll(/getElementById\(['"]([^'"]+)['"]\)/gu)) {
     assert.ok(ids.includes(match[1]), `控制器引用的 #${match[1]} 必须保留`)

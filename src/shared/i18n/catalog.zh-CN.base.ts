@@ -2,6 +2,13 @@ import { defineCatalog } from './catalog.ts'
 
 /** 中文界面词条目录：基础领域。 */
 export const zhCNBase = defineCatalog({
+  'settings.about.constellation.greetingZh': '你好',
+  'settings.about.constellation.greetingEn': 'Hello',
+  'settings.about.constellation.greetingJa': 'こんにちは',
+  'settings.about.constellation.greetingFr': 'Bonjour',
+  'settings.about.constellation.greetingEs': 'Hola',
+  'settings.about.constellation.greetingAr': 'مرحبا',
+  'settings.about.constellation.finale': '世界很大，读到哪里，译到哪里。',
   "portable.startup.title": "划词翻译 · 便携版启动失败",
   "portable.startup.pathType": "便携路径类型无效：{{path}}",
   "portable.startup.shortWrite": "便携目录探写未完成：{{directory}}",
@@ -243,6 +250,7 @@ export const zhCNBase = defineCatalog({
   'settings.appearance.title': '外观',
   'settings.autoSaveHint': '所有修改都会自动保存并立即生效',
   'settings.brand': '划词翻译设置',
+  'settings.brandMark': '译字标识',
   'settings.shortcutGuide.entryTitle': '快捷动作指南',
   'settings.shortcutGuide.entryHint': '查看划词、快捷 OCR 与截图编辑的区别。',
   'settings.shortcutGuide.reopen': '查看快捷动作指南',

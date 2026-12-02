@@ -28,6 +28,8 @@ import type {
 } from '../../shared/types'
 import { startThemeRuntime } from './theme'
 import { startLocaleRuntime } from './locale'
+import { setupSettingsBrandEgg } from './settingsBrandEgg'
+import { createSettingsLanguageConstellation } from './settingsLanguageConstellation'
 import { localizedLanguages } from '../../shared/langs'
 import type { ThemeMode, ThemePreset } from '../../shared/types'
 import type { Locale, UiLocale } from '../../shared/i18n/locale'
@@ -215,6 +217,7 @@ const openDocumentTranslation = document.getElementById('open-document-translati
 const documentTranslationUnsupported = document.getElementById('document-translation-unsupported') as HTMLElement
 const stopServiceButton = document.getElementById('stop-service') as HTMLButtonElement
 const currentVersion = document.getElementById('current-version') as HTMLElement
+const languageConstellationHost = document.getElementById('language-constellation') as HTMLElement
 const latestVersion = document.getElementById('latest-version') as HTMLElement
 const buildIdentityRow = document.getElementById('build-identity-row') as HTMLElement
 const buildIdentity = document.getElementById('build-identity') as HTMLElement
@@ -233,6 +236,7 @@ const savedEl = document.getElementById('saved') as HTMLElement
 const savedIconEl = document.getElementById('saved-icon') as HTMLElement
 const savedMessageEl = document.getElementById('saved-message') as HTMLElement
 const settingsTitlebar = document.getElementById('settings-titlebar') as HTMLElement
+const settingsBrandMark = document.getElementById('settings-brand-egg') as HTMLButtonElement
 const windowMinimizeButton = document.getElementById('window-minimize') as HTMLButtonElement
 const windowMaximizeButton = document.getElementById('window-maximize') as HTMLButtonElement
 const windowCloseButton = document.getElementById('window-close') as HTMLButtonElement
@@ -274,6 +278,15 @@ const settingsTabPanels = [
 
 let flashTimer: ReturnType<typeof setTimeout> | null = null
 let latestUpdateStatus: UpdateStatus | null = null
+const languageConstellation = createSettingsLanguageConstellation({
+  target: currentVersion,
+  host: languageConstellationHost,
+  document,
+  window,
+  isAvailable: () => Boolean(latestUpdateStatus?.currentVersion?.trim()) &&
+    !document.hidden && !(document.getElementById('settings-panel-about') as HTMLElement).hidden,
+  getMessage: t
+})
 let latestOcrStatus: OcrStatus | null = null
 let latestSettings: Settings | null = null
 let documentTranslationCapability: DocumentPlatformCapability | null = null
@@ -369,6 +382,7 @@ function activateSettingsTab(
   focusTab: boolean,
   historyMode: SettingsTabHistoryMode
 ): void {
+  if (tabId !== 'about') languageConstellation.cancel()
   const activePanel = settingsTabPanels.find((panel) => !panel.hidden)
   const activeTabId = activePanel?.dataset.tabPanel as SettingsTabId | undefined
   if (activeTabId && activePanel) settingsGroupScrollPositions.set(activeTabId, activePanel.scrollTop)
@@ -480,11 +494,12 @@ function renderWindowMaximizedState(maximized: boolean): void {
  * @author zhenghq
  */
 async function initializeWindowTitlebar(): Promise<void> {
+  setupSettingsBrandEgg(settingsBrandMark)
   windowMinimizeButton.addEventListener('click', () => window.api.windowMinimize())
   windowMaximizeButton.addEventListener('click', () => window.api.windowToggleMaximize())
   windowCloseButton.addEventListener('click', () => window.api.windowClose())
   settingsTitlebar.addEventListener('dblclick', (event) => {
-    if ((event.target as HTMLElement).closest('.window-controls')) return
+    if ((event.target as HTMLElement).closest('.window-controls, #settings-brand-egg')) return
     window.api.windowToggleMaximize()
   })
   window.api.onWindowMaximizedChanged(renderWindowMaximizedState)
@@ -1398,7 +1413,9 @@ function renderOcrStatus(status: OcrStatus): void {
  */
 function renderUpdateStatus(status: UpdateStatus): void {
   latestUpdateStatus = status
+  currentVersion.removeAttribute('data-i18n')
   currentVersion.textContent = `v${status.currentVersion}`
+  currentVersion.setAttribute('aria-disabled', String(!status.currentVersion?.trim()))
   latestVersion.textContent = status.latestVersion ? `v${status.latestVersion}` : t('settings.update.notChecked')
   updateStatus.textContent = status.message
   updateStatus.className = status.phase === 'error'

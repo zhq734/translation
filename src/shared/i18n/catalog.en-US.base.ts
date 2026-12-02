@@ -2,6 +2,13 @@ import { defineCatalog } from './catalog.ts'
 
 /** 英文界面词条目录：基础领域。 */
 export const enUSBase = defineCatalog({
+  'settings.about.constellation.greetingZh': '你好',
+  'settings.about.constellation.greetingEn': 'Hello',
+  'settings.about.constellation.greetingJa': 'こんにちは',
+  'settings.about.constellation.greetingFr': 'Bonjour',
+  'settings.about.constellation.greetingEs': 'Hola',
+  'settings.about.constellation.greetingAr': 'مرحبا',
+  'settings.about.constellation.finale': 'The world is wide. Wherever you read, translate along the way.',
   "portable.startup.title": "Selection Translator · Portable startup failed",
   "portable.startup.pathType": "Invalid portable path type: {{path}}",
   "portable.startup.shortWrite": "Portable write probe did not complete: {{directory}}",
@@ -221,6 +228,7 @@ export const enUSBase = defineCatalog({
   'settings.appearance.title': 'Appearance',
   'settings.autoSaveHint': 'All changes are saved automatically and take effect immediately',
   'settings.brand': 'Selection Translator settings',
+  'settings.brandMark': 'Translation mark',
   'settings.shortcutGuide.entryTitle': 'Quick action guide',
   'settings.shortcutGuide.entryHint': 'Review the difference between text selection, quick OCR, and the screenshot editor.',
   'settings.shortcutGuide.reopen': 'View quick action guide',
