@@ -77,6 +77,7 @@ test('划词交互期间的 activate 事件不应打开设置窗口', () => {
   // 必须先判断是否为真正的 Dock 激活，否则划词过程中会突然弹出设置页并抢走原生选区。
   assert.match(source, /function shouldTreatActivateAsDockLaunch/u)
   const guardStart = source.indexOf('function shouldTreatActivateAsDockLaunch')
+  assert.ok(guardStart >= 0)
   const guardSource = source.slice(guardStart, source.indexOf('\n}', guardStart))
   // 选区按钮或翻译弹窗可见时属于划词交互，不能视为 Dock 激活
   assert.match(guardSource, /isSelectionButtonVisible\(\)/u)
@@ -84,6 +85,8 @@ test('划词交互期间的 activate 事件不应打开设置窗口', () => {
   // hiservices 自动修复执行期间仍可能有内部 activate，不能当作 Dock 启动。
   assert.match(guardSource, /hiServicesRepairRunning/u)
   assert.match(guardSource, /isOcrSelectionVisible\(\)/u)
+  assert.match(guardSource, /\.\.\.readContext\(\)/u,
+    'activate 判定必须消费统一的交互状态快照')
 
   const activateSource = extractActivateCallback(source)
   assert.match(

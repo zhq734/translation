@@ -185,6 +185,7 @@ import {
   canTreatActivateAsDockLaunch,
   classifySelectionPointerDown,
   SelectionInteractionController,
+  type DockActivationContext,
   type PointerDownResult
 } from '../shared/selectionInteraction'
 import {
@@ -311,7 +312,7 @@ import type {
 } from '../shared/types'
 import { WebReaderManager } from './webReaderWindow'
 import { DocumentWorkspaceManager } from './documentWorkspaceWindow'
-import { collectOwnedWindowCandidates, OwnedWindowFocusRecency, resolveOwnedWindowKind } from './dockWindowActivation'
+import { collectOwnedWindowCandidates, DeferredDockWindowActivation, OwnedWindowFocusRecency, resolveOwnedWindowKind } from './dockWindowActivation'
 import { createDocumentRuntimeController, type DocumentMainRuntime } from './documentRuntime'
 import {
   createScreenshotPinWindowManager,
@@ -642,6 +643,8 @@ let settingsBringToFrontEpoch = 0
  * 最新请求的补置前任务，避免旧任务在用户切换应用后又重新把设置页拉回最前。
  */
 let settingsDockActivationEpoch = 0
+/** 划词保护结束后待恢复窗口的单次 Dock 请求，与 Dock 图标定时器无关。 */
+const deferredDockWindowActivation = new DeferredDockWindowActivation()
 /** 保护期内被延后的 macOS Dock 显示定时器；重复请求时重置。 */
 let pendingMacOSDockShowTimer: ReturnType<typeof setTimeout> | null = null
 /** 保护期内被延后的 macOS Dock 呈现重放定时器；与仅显示 Dock 的定时器分开，避免互相取消。 */
@@ -1506,19 +1509,21 @@ function isSettingsWindowVisibleForProbe(): boolean {
  * “译”按钮与翻译弹窗。若不加区分就打开设置窗口，会在用户划词时突然抢走
  * 前台应用焦点，导致原生选区失效、随后取词失败。
  * @param probe activate 回调在进入异步边界前采集的同步指纹。
- * @returns 交互状态、内部窗口、OCR 暂停和激活租约均为空闲时返回 true。
+ * @returns 应立即恢复窗口时返回 true；内部激活或请求已延后时返回 false。
  * @author zhenghq
  */
 function shouldTreatActivateAsDockLaunch(probe: ActivateSourceProbe): boolean {
-  const decision = canTreatActivateAsDockLaunch({
+  /** 读取当前交互与保护期；无参数，返回不含旧事件可见标记的快照。@author zhenghq */
+  const readContext = (): DockActivationContext => ({
     interactionState: selectionInteraction.snapshot().state,
     selectionButtonVisible: isSelectionButtonVisible(),
     popupVisible: isPopupVisible(),
     hiServicesRepairRunning,
     ocrVisible: isOcrSelectionVisible(),
     listenerPausedForOcr: selectionListenerController.isPausedForOcr(),
-    selectionActivationSuppressUntil, hasVisibleWindows: probe.hasVisibleWindows
+    selectionActivationSuppressUntil
   })
+  const decision = canTreatActivateAsDockLaunch({ ...readContext(), hasVisibleWindows: probe.hasVisibleWindows })
   // 来源取证必须先于判定日志输出：同步栈已经由调用方在事件回调入口采集，
   // 这里只做校验与序列化；任何诊断异常都不得中断 activate 原有流程。
   try {
@@ -1547,7 +1552,11 @@ function shouldTreatActivateAsDockLaunch(probe: ActivateSourceProbe): boolean {
   } else {
     console.log(`[main] 忽略内部 activate: ${decision.reason ?? 'unknown'}`)
   }
-  return decision.allowed
+  return decision.allowed && !deferredDockWindowActivation.defer(probe.hasVisibleWindows, {
+    readContext, readEpoch: () => settingsBringToFrontEpoch, readToken: () => selectionInteraction.snapshot().token,
+    isAppActive: isMacAppActiveByEvents, hasFocusedWindow: () => Boolean(BrowserWindow.getFocusedWindow()?.isVisible()),
+    activate: activateExistingPageOrOpenSettings
+  })
 }
 
 /**
@@ -2105,6 +2114,7 @@ if (!gotLock) {
     app.on('did-resign-active', () => {
       settingsDockActivationEpoch += 1
       settingsBringToFrontEpoch += 1
+      deferredDockWindowActivation.cancel()
       forceLowerRaisedInteractionWindows()
     })
     app.on('browser-window-focus', (_event, window) => {
@@ -7859,6 +7869,7 @@ function refreshTrayMenu(): void {
  * @author zhenghq
  */
 function cleanupBeforeQuit(): void {
+  deferredDockWindowActivation.cancel()
   stopElectronMemoryMonitor?.()
   if (ocrSelectionIdleTimer) clearTimeout(ocrSelectionIdleTimer)
   cancelAccessibilityAuthorizationRecovery()

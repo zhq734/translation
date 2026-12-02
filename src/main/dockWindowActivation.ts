@@ -1,3 +1,54 @@
+import { canTreatActivateAsDockLaunch, type DockActivationContext } from '../shared/selectionInteraction'
+
+/** 延后 Dock 恢复时必须复核的运行时信号。 */
+interface DeferredDockActivationOptions {
+  readContext: () => DockActivationContext
+  readEpoch: () => number
+  readToken: () => number
+  isAppActive: () => boolean
+  hasFocusedWindow: () => boolean
+  activate: () => void
+}
+
+/** 仅保存一个保护期内的无窗口 Dock 请求，不轮询、不主动激活后台应用。 */
+export class DeferredDockWindowActivation {
+  private timer: ReturnType<typeof setTimeout> | null = null
+
+  /** 取消待恢复请求；无参数，无返回值。@author zhenghq */
+  cancel(): void {
+    if (this.timer === null) return
+    clearTimeout(this.timer)
+    this.timer = null
+  }
+
+  /**
+   * 合并无窗口重开请求，保护期结束后仅尝试恢复一次。
+   * @param hasVisibleWindows Electron 事件提供的窗口可见性。
+   * @param options 读取当前状态与执行原有恢复入口的回调。
+   * @returns 请求已延后时返回 true，否则由调用方沿用即时路径。
+   * @author zhenghq
+   */
+  defer(hasVisibleWindows: boolean | undefined, options: DeferredDockActivationOptions): boolean {
+    this.cancel()
+    if (hasVisibleWindows !== false) return false
+    const context = options.readContext()
+    const waitMs = (context.selectionActivationSuppressUntil ?? 0) - Date.now()
+    if (waitMs <= 0 || !canTreatActivateAsDockLaunch({ ...context, selectionActivationSuppressUntil: 0 }).allowed) return false
+
+    const epoch = options.readEpoch()
+    const token = options.readToken()
+    this.timer = setTimeout(() => {
+      this.timer = null
+      if (!options.isAppActive() || epoch !== options.readEpoch() || token !== options.readToken() ||
+        options.hasFocusedWindow() || !canTreatActivateAsDockLaunch(options.readContext()).allowed) return
+      console.log('[main] 划词保护结束，恢复待处理的 Dock 窗口请求')
+      options.activate()
+    }, waitMs + 1)
+    console.log('[main] Dock 窗口恢复已延后，等待划词保护结束')
+    return true
+  }
+}
+
 /** 可参与 Dock 最近窗口选择的常规应用窗口。 */
 export type OwnedWindowKind = 'settings' | 'web-reader' | 'document-workspace'
 /** Electron 窗口的最小必要接口。 */
