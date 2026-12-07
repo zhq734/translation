@@ -280,6 +280,7 @@ function isGlyphFilledGap(
  * @param scanTop 扫描带起始纵坐标。
  * @param scanBottom 扫描带结束纵坐标。
  * @param backgroundLuma 背景亮度。
+ * @param charCellWidth 平均字符格宽度，用于排除跨越相邻字形的标注边线。
  * @returns 最长的连续墨迹列数。
  * @author zhenghq
  */
@@ -288,10 +289,18 @@ function longestUnderlineRun(
   gap: BlankGap,
   scanTop: number,
   scanBottom: number,
-  backgroundLuma: number
+  backgroundLuma: number,
+  charCellWidth: number
 ): number {
   let longest = 0
   for (let y = scanTop; y <= scanBottom; y += 1) {
+    // 真正的下划线仅占词间字符格；向两侧贯穿多个字符的横线属于边框或装饰线。
+    let left = gap.start
+    let right = gap.end
+    while (left >= 0 && isInkPixel(image, (y * image.width + left) * 4, backgroundLuma)) left -= 1
+    while (right < image.width && isInkPixel(image, (y * image.width + right) * 4, backgroundLuma)) right += 1
+    if (right - left - 1 > gap.width + charCellWidth * 2) continue
+
     let current = 0
     for (let x = gap.start; x <= gap.end; x += 1) {
       const offset = (y * image.width + x) * 4
@@ -452,7 +461,7 @@ export function restorePaddleOcrUnderlines(
     // 下划线间隙通常至少接近一个字符宽；过窄的间隙往往是字形内部空隙，
     // 其中的下降笔画容易形成连续游程，必须先排除。
     if (gap.width < Math.max(3, range.height * 0.25)) return false
-    const run = longestUnderlineRun(image, gap, scanTop, scanBottom, backgroundLuma)
+    const run = longestUnderlineRun(image, gap, scanTop, scanBottom, backgroundLuma, charCellWidth)
     // 下划线只占一个字符格：间隙未合并空格时按间隙宽度取比例保持保守；
     // 间隙合并了相邻真实空格时，以字符格宽度为上限，避免短下划线被误判为空格。
     const referenceWidth = Math.min(gap.width, charCellWidth)

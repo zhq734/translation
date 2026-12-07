@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { restorePaddleOcrUnderlines } from '../src/main/paddleOcrUnderline.ts'
 import { PaddleOcrEngine } from '../src/main/paddleOcr.ts'
-import { encodePng } from '../src/main/pngCodec.ts'
+import { decodePng, encodePng } from '../src/main/pngCodec.ts'
 import type { RgbaImage } from '../src/shared/imagePreprocess.ts'
 
 /**
@@ -109,6 +111,54 @@ test('restorePaddleOcrUnderlines 无词间横线应保留空格', () => {
   drawWord(image, 50, 4, 6, 1, 20)
 
   assert.equal(restorePaddleOcrUnderlines('user name', LINE_BOX, image), 'user name')
+})
+
+/**
+ * 校验浅色与深色背景中的整行标注边线不能被当作词间下划线。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('restorePaddleOcrUnderlines 行盒下方的整行边线应保留空格', () => {
+  for (const background of [255, 20]) {
+    const ink = background === 255 ? 20 : 240
+    const image = makeImage(200, 60, background)
+    drawWord(image, 4, 4, 6, 1, ink)
+    drawWord(image, 50, 4, 6, 1, ink)
+    fillRect(image, 0, 45, 199, 47, ink)
+
+    assert.equal(restorePaddleOcrUnderlines('user name', LINE_BOX, image), 'user name')
+  }
+})
+
+/**
+ * 校验标注边线与真实下划线同时存在时仍能恢复真实下划线。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('restorePaddleOcrUnderlines 应排除标注边线并保留真实下划线', () => {
+  const image = makeImage(200, 60)
+  drawWord(image, 4, 4, 6, 1, 20)
+  drawWord(image, 50, 4, 6, 1, 20)
+  fillRect(image, 32, 32, 47, 34, 20)
+  fillRect(image, 0, 45, 199, 47, 20)
+
+  assert.equal(restorePaddleOcrUnderlines('user name', LINE_BOX, image), 'user_name')
+})
+
+/**
+ * 校验真实截图中红框的上下边线均不会把 YAML 注释前的空格改为下划线。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('restorePaddleOcrUnderlines 红框标注的 YAML 配置应保留注释前空格', () => {
+  const image = decodePng(readFileSync(join(process.cwd(), 'tests/fixtures/ocr-annotated-yaml.png')))
+  const lines = [
+    { text: 'sign-id: # 短信签名编码', box: { x: 56, y: 355, width: 308, height: 33 } },
+    { text: 'add-serial: #扩展码', box: { x: 55, y: 404, width: 263, height: 30 } }
+  ]
+  for (const { text, box } of lines) {
+    assert.equal(restorePaddleOcrUnderlines(text, box, image), text)
+  }
 })
 
 /**
@@ -460,4 +510,27 @@ test('PaddleOcrEngine 无下划线像素应保留空格', async () => {
   const result = await engine.recognize({ imageBytes, language: 'en' })
 
   assert.equal(result.text, 'user name')
+})
+
+/**
+ * 校验真实截图经过 PaddleOCR 引擎的行合并与下划线恢复后仍保留 YAML 注释前空格。
+ * @returns 测试完成后的 Promise。
+ * @author zhenghq
+ */
+test('PaddleOcrEngine 红框标注不应改写 YAML 注释前空格', async () => {
+  const imageBytes = readFileSync(join(process.cwd(), 'tests/fixtures/ocr-annotated-yaml.png'))
+  const engine = new PaddleOcrEngine({
+    writeFile: async () => undefined,
+    unlink: async () => undefined,
+    createOcrNode: async () => ({
+      detect: async () => [
+        { text: 'sign-id: # 短信签名编码', box: [[56, 357], [364, 355], [364, 386], [56, 388]], confidence: 0.97 },
+        { text: 'add-serial: #扩展码', box: [[55, 404], [318, 404], [318, 434], [55, 434]], confidence: 0.99 }
+      ]
+    })
+  })
+
+  const result = await engine.recognize({ imageBytes, language: 'auto' })
+
+  assert.equal(result.text, 'sign-id: # 短信签名编码\nadd-serial: #扩展码')
 })
