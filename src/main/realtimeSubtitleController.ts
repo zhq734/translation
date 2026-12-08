@@ -15,7 +15,8 @@ import {
 import { SubtitleSessionHost } from './subtitleSession'
 import {
   SubtitleTranslationCoordinator,
-  type SubtitleTranslationPhase
+  type SubtitleTranslationPhase,
+  type SubtitleTranslationUsage
 } from './subtitleTranslate'
 import {
   resolveSubtitleReconnectDelay,
@@ -125,6 +126,20 @@ export interface RealtimeSubtitleControllerOptions {
   translationDisplayHoldMs?: number
   /** 广播快照。 */
   onSnapshot: (snapshot: RealtimeSubtitleSnapshot) => void
+  /**
+   * 记录显式启动后首次就绪的字幕会话。
+   * @returns 无返回值。
+   * @author zhenghq
+   */
+  onSessionReady?: () => void
+  /**
+   * 记录已译成非空定稿的字幕段落。
+   * @param provider 产生译文的服务商，未知时为 undefined。
+   * @param targetLang 本段实际目标语言，未知时为 undefined。
+   * @returns 无返回值。
+   * @author zhenghq
+   */
+  onSegmentTranslated?: (provider: string | undefined, targetLang: string | undefined) => void
   /** 控制字幕窗口显隐。 */
   setWindowVisible: (visible: boolean) => void
   /** 同步字幕窗视觉设置。 */
@@ -146,6 +161,8 @@ export class RealtimeSubtitleController {
   private readonly host: RealtimeSubtitleHost
   private readonly translation: SubtitleTranslationCoordinator
   private generation = 0
+  private sessionUsagePending = false
+  private nativeTranslationContext?: { provider: RealtimeSubtitleAsrProvider; targetLang?: string }
   private disposed = false
   private appearanceSink?: (appearance: RealtimeSubtitleWindowAppearance) => void
   private latestSettings: Settings
@@ -216,7 +233,7 @@ export class RealtimeSubtitleController {
       onDelta: (segmentId, delta, phase, sourceText) =>
         this.applyDelta(segmentId, delta, phase, sourceText),
       onReset: (segmentId, phase) => this.applyReset(segmentId, phase),
-      onComplete: (segmentId) => this.applyComplete(segmentId),
+      onComplete: (segmentId, usage) => this.applyComplete(segmentId, usage),
       onError: (segmentId, error) => this.applyTranslationError(segmentId, error)
     })
     this.host = (options.createHost ?? ((onEvent) => new SubtitleSessionHost({
@@ -233,6 +250,7 @@ export class RealtimeSubtitleController {
   start(): RealtimeSubtitleSnapshot {
     this.assertActive()
     this.latestSettings = this.options.getSettings()
+    this.sessionUsagePending = true
     return this.startCurrentSession()
   }
 
@@ -264,6 +282,7 @@ export class RealtimeSubtitleController {
    * @author zhenghq
    */
   stop(): RealtimeSubtitleSnapshot {
+    this.sessionUsagePending = false
     this.clearReconnectTimer()
     this.clearHideTimer()
     this.clearTranslationDisplayHold()
@@ -348,11 +367,9 @@ export class RealtimeSubtitleController {
     this.clearHideTimer()
     this.clearTranslationDisplayHold()
     this.reconnectAttempts = 0
-    this.generation += 1
     this.translation.invalidate()
     this.startupError = null
-    const hostGeneration = this.host.start(this.createStartOptions())
-    this.generation = hostGeneration
+    this.startHost()
     const snapshot = this.host.snapshot()
     if (snapshot.state === 'idle') {
       this.options.setWindowVisible(false)
@@ -361,6 +378,18 @@ export class RealtimeSubtitleController {
     this.options.setWindowVisible(true)
     this.syncAppearance()
     return this.publish()
+  }
+
+  /**
+   * 启动宿主并冻结本轮原生翻译参数；提前推进代次以接收同步启动事件。
+   * @returns 无返回值。
+   * @author zhenghq
+   */
+  private startHost(): void {
+    const options = this.createStartOptions()
+    this.nativeTranslationContext = { provider: options.asr, targetLang: options.targetLang }
+    this.generation += 1
+    this.generation = this.host.start(options)
   }
 
   /**
@@ -451,6 +480,10 @@ export class RealtimeSubtitleController {
       // 只有真正收到 ready 才视为恢复成功，避免启动即失败时重置重试预算。
       this.reconnectAttempts = 0
       this.startupError = null
+      if (this.sessionUsagePending) {
+        this.sessionUsagePending = false
+        this.options.onSessionReady?.()
+      }
       this.publish()
       return
     }
@@ -482,7 +515,13 @@ export class RealtimeSubtitleController {
       else this.publishDisplayUpdate()
       if (!segment || segment.sourceText !== event.text) return
       // Gemini 等原生翻译渠道的 final 已带有最终译文，直接进入展示锁队列。
-      if (hasNativeTranslation) return
+      if (hasNativeTranslation) {
+        this.options.onSegmentTranslated?.(
+          this.nativeTranslationContext?.provider,
+          event.translatedLang ?? this.nativeTranslationContext?.targetLang
+        )
+        return
+      }
       this.translation.submit(event.text, event.lang, generation, segment.id)
       return
     }
@@ -558,11 +597,7 @@ export class RealtimeSubtitleController {
       this.latestSettings = this.options.getSettings()
       // 新一轮启动可能再次立即停止；先清除上一轮错误，才能继续安排下一档退避。
       this.startupError = null
-      // 宿主的同步启动错误会在 start() 返回前派发事件；先推进控制器代次，
-      // 让这类事件不会被误判为旧会话而丢弃。
-      this.generation += 1
-      const hostGeneration = this.host.start(this.createStartOptions())
-      this.generation = hostGeneration
+      this.startHost()
       const snapshot = this.host.snapshot()
       if (snapshot.state === 'idle') {
         this.logSink(
@@ -641,7 +676,7 @@ export class RealtimeSubtitleController {
         geminiUrl: this.latestSettings.realtimeSubtitleGeminiUrl,
         geminiModel: this.latestSettings.realtimeSubtitleGeminiModel,
         geminiApiKey: this.options.getGeminiApiKey?.() ?? null,
-        ...(targetLang && targetLang !== 'auto' ? { targetLang } : {})
+        ...(targetLang && targetLang.toLowerCase() !== 'auto' ? { targetLang } : {})
       }
     }
     return {
@@ -756,13 +791,17 @@ export class RealtimeSubtitleController {
   /**
    * 标记段落翻译完成。
    * @param segmentId 段落标识。
+   * @param usage 本次非空定稿的统计维度。
    * @returns 无返回值。
    * @author zhenghq
    */
-  private applyComplete(segmentId: string): void {
+  private applyComplete(segmentId: string, usage?: SubtitleTranslationUsage): void {
     const segment = this.host.snapshot().segments.find((candidate) => candidate.id === segmentId)
     if (!segment) return
     this.host.updateTranslation(segmentId, segment.translatedText, 'translated')
+    if (usage && segment.translatedText.trim() && segment.status !== 'translated') {
+      this.options.onSegmentTranslated?.(usage.provider, usage.targetLang)
+    }
     this.publishTranslationUpdate(segmentId)
   }
 

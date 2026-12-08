@@ -296,6 +296,8 @@ test('openOcrSelection 应在采集完成后发送 snapshot 事件', () => {
   const source = sliceFunction(main, 'async function openOcrSelection')
   assert.match(source, /'ocr-selection:snapshot'/u)
   assert.match(source, /isCurrentOcrCapture\(interactionToken\)/u)
+  assert.match(source, /sendToOcrSelectionWindow\(win, 'ocr-selection:snapshot',[\s\S]*?recordUsage\('capture'\)/u)
+  assert.equal(source.match(/recordUsage\('capture'\)/gu)?.length, 1)
 })
 
 /**

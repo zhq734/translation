@@ -4,6 +4,18 @@ import type {
 } from '../shared/types'
 import { translateMain } from './messages'
 
+/**
+ * 生成带本地时间戳的默认截图 PNG 文件名，无参数。
+ * @returns 使用当前界面语言前缀的默认文件名。
+ * @author zhenghq
+ */
+export function buildScreenshotSaveFileName(): string {
+  const now = new Date()
+  /** 将数值补齐两位。@param n 日期或时间字段。@returns 两位数字字符串。@author zhenghq */
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${translateMain('screenshot.defaultFileNamePrefix')}-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.png`
+}
+
 /** 带标注 PNG 导出负载在主进程侧允许的最大尺寸与体积。 */
 export const SCREENSHOT_EXPORT_LIMITS = {
   /** 导出图片最大宽度。 */

@@ -71,6 +71,13 @@ export interface DocumentWorkerSessionDependencies {
   sendProgress(snapshot: DocumentWorkspaceSnapshot): void
   /** 推送终态快照。 */
   sendCompleted(snapshot: DocumentWorkspaceSnapshot): void
+  /**
+   * 记录一次成功产出译文的文档任务。
+   * @param targetLang 当前任务冻结的实际目标语言，未知时为 undefined。
+   * @returns 无返回值。
+   * @author zhenghq
+   */
+  onTranslationCompleted?(targetLang: string | undefined): void
   /** 推送可立即渲染的单个译文区块。 */
   sendTranslationUpdate?(update: DocumentWorkspaceTranslationUpdate): void
   /** 推送受控 PDF 导出进度。 */
@@ -135,6 +142,8 @@ interface SessionJob {
   lastExportPath?: string
   /** 本代际是否已尝试保存历史快照，保证每个代际最多尝试一次。 */
   historySaved: boolean
+  /** 同一任务跨代际重试时不重复统计。 */
+  usageRecorded?: boolean
 }
 
 /** 当前等待 worker 返回的导出请求。 */
@@ -911,6 +920,12 @@ export class DocumentWorkerSession {
       job.snapshot = accepted
       job.settled = true
       this.saveHistory(job, accepted)
+      if (!job.usageRecorded && accepted.runMode !== 'ocr' &&
+        (accepted.task.status === 'completed' || accepted.task.status === 'partial') &&
+        (accepted.completionReport?.translated ?? 0) > 0) {
+        job.usageRecorded = true
+        this.dependencies.onTranslationCompleted?.(accepted.languagePair?.targetLang)
+      }
       this.dependencies.sendCompleted(accepted)
       return
     }

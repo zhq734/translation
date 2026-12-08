@@ -203,7 +203,7 @@ test('快捷键延迟取词必须在启动旧流程前校验交互 token', () =>
     'selectionInteraction.isCurrent(interactionToken)'
   )
   const queueIndex = delayedCaptureSource.indexOf(
-    'queueSelectionTranslation(undefined, interactionToken, true, popupCloseVersion)'
+    "queueSelectionTranslation(undefined, interactionToken, true, popupCloseVersion, 'hotkey')"
   )
   assert.ok(currentCheckIndex >= 0, '延迟回调必须校验本次交互 token 是否仍有效')
   assert.ok(queueIndex > currentCheckIndex, 'token 校验必须位于延迟取词启动之前')

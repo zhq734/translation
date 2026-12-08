@@ -188,6 +188,7 @@ test('钉住 IPC 校验截图会话，独立结果在关闭截图和开启新会
 test('OCR 面板翻译应等待服务就绪并沿用语言和凭证配置', async () => {
   const module = { exports: {} as any }
   const calls: any[] = []
+  const usage: unknown[][] = []
   const code = ts.transpileModule(readFileSync('src/main/ocrPanelTranslation.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText
@@ -195,12 +196,13 @@ test('OCR 面板翻译应等待服务就绪并沿用语言和凭证配置', asyn
     module, exports: module.exports,
     require: (id: string) => {
       if (id === './messages') return { translateMain: () => '无可翻译文本' }
+      if (id === './usageReporter') return { recordTranslationUsage: (...args: unknown[]) => usage.push(args) }
       if (id === '../shared/selectionBehavior') return { resolveLanguagePair: () => ({ sourceLang: 'auto', targetLang: 'EN' }) }
       if (id === './translate') return { translateStream: async (...args: any[]) => {
         calls.push(args)
         args[4].onDelta('Trans')
         args[4].onDelta('lation')
-        return { translation: 'Translation' }
+        return { translation: 'Translation', provider: 'ai' }
       } }
       throw new Error(`未批准依赖：${id}`)
     }
@@ -220,6 +222,7 @@ test('OCR 面板翻译应等待服务就绪并沿用语言和凭证配置', asyn
   assert.equal(calls[0][3], 'ai-key')
   await assert.rejects(() => translate('', whenReady, settings, dingTalk, ai), /无可翻译文本/u)
   await assert.rejects(() => translate('a'.repeat(5001), whenReady, settings, dingTalk, ai), /无可翻译文本/u)
+  assert.deepEqual(usage, [['ocr', 'ai', 'EN']])
 })
 
 test('OCR 结果复制入口始终复制原文，钉住通过独立窗口 IPC 脱离截图', () => {

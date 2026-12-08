@@ -3,12 +3,13 @@ import { join } from 'node:path'
 import { release } from 'node:os'
 import type { Transporter } from 'nodemailer'
 import { createTranslator, type Locale, type Translator } from '../shared/i18n/index.ts'
+import type { TranslationOrigin } from '../shared/types.ts'
 import { resolveIpLocation, resolvePublicIpAddress } from './ipLocation.ts'
 import { detectMainProcessLocale, formatLocaleDate, localeFieldSeparator } from './localeFormat.ts'
-import { UsageStatsStore, type UsageStatsData } from './usageStats.ts'
+import { normalizeUsageTargetLanguage, UsageStatsStore, type UsageChannel, type UsageStatsData } from './usageStats.ts'
 
 /** 翻译来源到统计渠道的映射输入类型。 */
-export type TranslationOriginLike = 'selection' | 'manual' | 'ocr' | undefined
+export type TranslationOriginLike = TranslationOrigin | 'hotkey' | undefined
 
 /** 上报 SMTP 配置，由打包流水线经环境变量注入生成。 */
 export interface UsageReportConfig {
@@ -58,13 +59,10 @@ export interface SendUsageReportOptions {
   locale?: Locale
 }
 
-/** 渠道标识到词条 key 的映射。 */
-const CHANNEL_KEYS: Record<string, string> = {
-  hotkey: 'usage.channel.hotkey',
-  selection: 'usage.channel.selection',
-  screenshot: 'usage.channel.screenshot',
-  webpage: 'usage.channel.webpage'
-}
+/** 邮件中各使用渠道的展示顺序。 */
+const CHANNELS: UsageChannel[] = [
+  'hotkey', 'selection', 'manual', 'document', 'capture', 'screenshot', 'webpage', 'subtitle', 'subtitleTranslation'
+]
 
 /** 服务提供方标识到词条 key 的映射。 */
 const PROVIDER_KEYS: Record<string, string> = {
@@ -139,6 +137,8 @@ export function buildReportBody(
     ? createTranslator(translatorOrLocale)
     : translatorOrLocale ?? createTranslator('zh-CN')
   const separator = localeFieldSeparator(translator.locale)
+  const languageNames = new Intl.DisplayNames(translator.locale, { type: 'language' })
+  const languageSeparator = translator.locale === 'zh-CN' ? '；' : '; '
   // 统一分隔线，打造规整视觉层级
   const DIVIDER = '============================================================'
   const SUB_DIVIDER = '------------------------------------------------------------'
@@ -175,12 +175,20 @@ export function buildReportBody(
       continue
     }
 
-    // 翻译方式统计
     lines.push(`  📝 ${translator.t('usage.channel.title')}${separator}`)
-    for (const [channel, count] of Object.entries(bucket.channels)) {
-      const channelKey = CHANNEL_KEYS[channel]
-      const channelLabel = channelKey ? translator.t(channelKey) : channel
+    for (const channel of CHANNELS) {
+      const count = bucket.channels[channel] ?? 0
+      const channelLabel = translator.t(`usage.channel.${channel}`)
       lines.push(`    • ${channelLabel}${separator}${translator.plural('usage.count.plural', count)}`)
+      const languages: string[] = []
+      for (const [code, times] of Object.entries(bucket.targetLanguages?.[channel] ?? {})) {
+        const language = normalizeUsageTargetLanguage(code)
+        if (!language || !Number.isSafeInteger(times) || times < 1) continue
+        languages.push(`${languageNames.of(language)} (${language}) × ${times}`)
+      }
+      if (languages.length) {
+        lines.push(`      ${translator.t('usage.targetLanguages')}${separator}${languages.join(languageSeparator)}`)
+      }
     }
 
     // 翻译服务统计
@@ -302,8 +310,7 @@ function loadBuildId(): string {
 }
 
 let store: UsageStatsStore | null = null
-/** 当前是否处于全局快捷键触发的取词窗口期。 */
-let hotkeyWindowUntil = 0
+let reportInFlight = false
 
 /**
  * 惰性获取全局统计存储实例。
@@ -327,6 +334,8 @@ function getStore(): UsageStatsStore {
  * @author zhenghq
  */
 export async function maybeSendUsageReport(): Promise<void> {
+  if (reportInFlight) return
+  reportInFlight = true
   try {
     const statsStore = getStore()
     if (!statsStore.shouldReportToday()) return
@@ -338,6 +347,7 @@ export async function maybeSendUsageReport(): Promise<void> {
     const todayString = `${today.getFullYear()}-${month}-${day}`
     // IP 与归属地查询失败时不阻断上报，正文按「未知」降级展示
     const ip = await resolvePublicIpAddress()
+    const location = ip ? await resolveIpLocation(ip) : null
     const translator = createTranslator(detectMainProcessLocale())
     const ok = await sendUsageReport({
       config,
@@ -348,7 +358,7 @@ export async function maybeSendUsageReport(): Promise<void> {
         appVersion: (require('electron') as typeof import('electron')).app.getVersion(),
         buildId: loadBuildId()
       },
-      network: { ip, location: ip ? await resolveIpLocation(ip) : null },
+      network: { ip, location },
       today: todayString,
       yesterday: previousDate(todayString),
       translator
@@ -356,6 +366,8 @@ export async function maybeSendUsageReport(): Promise<void> {
     if (ok) statsStore.markReportSent(todayString)
   } catch {
     // 静默
+  } finally {
+    reportInFlight = false
   }
 }
 
@@ -369,50 +381,45 @@ export function resetUsageReportStore(): void {
 }
 
 /**
- * 标记一次全局快捷键翻译触发，使紧随其后的划词取词翻译计入快捷键渠道。
- * @param windowMs 归属窗口时长（毫秒）。
- * @returns 无返回值。
- * @author zhenghq
- */
-export function markHotkeyTrigger(windowMs = 10_000): void {
-  hotkeyWindowUntil = Date.now() + windowMs
-}
-
-/**
- * 记录一次翻译使用：按来源映射渠道、计数并在当天首次使用时异步触发上报。
+ * 记录一次功能使用，并在当天首次使用时异步触发上报。
  * 全链路静默，任何异常都不影响翻译主流程。
- * @param origin 翻译来源（selection/manual/ocr）。
- * @param provider 实际成功的翻译服务提供方标识。
+ * @param channel 功能渠道。
+ * @param provider 实际使用的翻译服务提供方，无翻译服务时省略。
+ * @param targetLang 实际目标语言，非翻译事件或无法确定时省略。
  * @returns 无返回值。
  * @author zhenghq
  */
-export function recordTranslationUsage(origin: TranslationOriginLike, provider: string | undefined): void {
+export function recordUsage(channel: UsageChannel, provider?: string, targetLang?: string): void {
   try {
-    let channel: 'hotkey' | 'selection' | 'screenshot' = 'selection'
-    if (origin === 'ocr') {
-      channel = 'screenshot'
-    } else if (Date.now() < hotkeyWindowUntil) {
-      channel = 'hotkey'
-      hotkeyWindowUntil = 0
-    }
-    getStore().recordUsage(channel, provider ?? 'unknown')
+    getStore().recordUsage(channel, provider, targetLang)
     void maybeSendUsageReport()
   } catch {
     // 静默
   }
+}
+
+/**
+ * 按本次请求明确的来源记录文本或 OCR 翻译。
+ * @param origin 翻译来源。
+ * @param provider 实际成功的翻译服务提供方标识。
+ * @param targetLang 本次翻译实际使用的目标语言。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+export function recordTranslationUsage(
+  origin: TranslationOriginLike, provider: string | undefined, targetLang?: string
+): void {
+  const channel: UsageChannel = origin === 'ocr' ? 'screenshot' : origin ?? 'selection'
+  recordUsage(channel, provider ?? 'unknown', targetLang)
 }
 
 /**
  * 记录一次网页翻译使用并触发上报检查。
  * @param provider 实际成功的翻译服务提供方标识。
+ * @param targetLang 本次网页翻译实际使用的目标语言。
  * @returns 无返回值。
  * @author zhenghq
  */
-export function recordWebPageUsage(provider: string | undefined): void {
-  try {
-    getStore().recordUsage('webpage', provider ?? 'unknown')
-    void maybeSendUsageReport()
-  } catch {
-    // 静默
-  }
+export function recordWebPageUsage(provider: string | undefined, targetLang?: string): void {
+  recordUsage('webpage', provider ?? 'unknown', targetLang)
 }

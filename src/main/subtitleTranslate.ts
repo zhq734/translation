@@ -1,9 +1,16 @@
 import type { DingTalkCredentials } from './dingtalkConfig'
 import type { TranslateOutput } from './translate'
 import type { Settings } from '../shared/types'
+import { resolveLanguagePair } from '../shared/selectionBehavior'
 
 /** 字幕翻译结果对应的展示阶段。 */
 export type SubtitleTranslationPhase = 'preview' | 'final'
+
+/** 与本次实际产出译文绑定的统计维度。 */
+export interface SubtitleTranslationUsage {
+  targetLang: string
+  provider: TranslateOutput['provider']
+}
 
 /** 字幕翻译协调器依赖。 */
 export interface SubtitleTranslationCoordinatorOptions {
@@ -31,8 +38,14 @@ export interface SubtitleTranslationCoordinatorOptions {
     phase: SubtitleTranslationPhase,
     sourceText: string
   ) => void
-  /** 标记段落翻译完成。 */
-  onComplete: (segmentId: string) => void
+  /**
+   * 标记段落翻译完成，供定稿展示和统计。
+   * @param segmentId 段落标识。
+   * @param usage 本次非空译文的统计维度；未产出译文时省略。
+   * @returns 无返回值。
+   * @author zhenghq
+   */
+  onComplete: (segmentId: string, usage?: SubtitleTranslationUsage) => void
   /** 报告单段 final 翻译失败，不得向识别链路抛出。 */
   onError: (segmentId: string, error: Error) => void
   /** 清空指定阶段的旧译文，避免内容变化后短暂展示过期结果。 */
@@ -82,6 +95,8 @@ interface SubtitleTranslationTask {
   translatedText: string
   /** 翻译运行时的完整译文。 */
   resultText: string
+  /** 已完成译文的实际语言与服务商，预翻译被复用时仍沿用本次请求值。 */
+  usage?: SubtitleTranslationUsage
   /** 任务生命周期状态。 */
   status: SubtitleTranslationTaskStatus
   /** 取消信号。 */
@@ -383,7 +398,7 @@ export class SubtitleTranslationCoordinator {
     this.reconcileResult(task, task.resultText)
     task.status = 'completed'
     if (this.tasks.get(task.id) === task) this.tasks.delete(task.id)
-    this.options.onComplete(task.id)
+    this.options.onComplete(task.id, task.usage)
   }
 
   /**
@@ -616,7 +631,10 @@ export class SubtitleTranslationCoordinator {
     const settingsSnapshot = this.options.getSettings()
     const settings: Settings = {
       ...settingsSnapshot,
-      ...(task.sourceLang && task.sourceLang !== 'auto' ? { sourceLang: task.sourceLang } : {})
+      ...(task.sourceLang && task.sourceLang.toLowerCase() !== 'auto' ? { sourceLang: task.sourceLang } : {})
+    }
+    if (!settings.targetLang || settings.targetLang.toLowerCase() === 'auto') {
+      settings.targetLang = resolveLanguagePair(task.text, settings.sourceLang, 'auto').targetLang
     }
     while (this.isActive(task)) {
       task.attempt += 1
@@ -636,6 +654,7 @@ export class SubtitleTranslationCoordinator {
         )
         if (!this.isActive(task)) return
         task.resultText = output.translation || task.translatedText
+        task.usage = task.resultText.trim() ? { targetLang: settings.targetLang, provider: output.provider } : undefined
         if (task.phase === 'preview') {
           this.reconcileResult(task, task.resultText)
           task.status = 'completed'
@@ -645,7 +664,7 @@ export class SubtitleTranslationCoordinator {
 
         this.reconcileResult(task, task.resultText)
         task.status = 'completed'
-        this.options.onComplete(task.id)
+        this.options.onComplete(task.id, task.usage)
         return
       } catch (error) {
         if (!this.isActive(task) || task.controller.signal.aborted) return

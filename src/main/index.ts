@@ -34,7 +34,7 @@ import { createDocumentWorkerSourceAccess } from './documentWorkerSourceAccess'
 import { loadSettings, saveSettings, getSettings } from './settings'
 import { createTranslationHistoryController } from './translationHistoryController'
 import { createTranslationRequestLifecycle } from './translationRequestLifecycle'
-import { markHotkeyTrigger, recordTranslationUsage, recordWebPageUsage } from './usageReporter'
+import { recordTranslationUsage, recordUsage, recordWebPageUsage } from './usageReporter'
 import { maybeSendInstallUpgradeNotification } from './installUpgradeNotification'
 import { createAppLogger, type LogEntry } from './logging'
 import { createMainI18nRuntime, type MainI18nRuntime } from './i18n'
@@ -287,7 +287,7 @@ import {
   buildOcrSessionResultKey,
   OcrSessionResultCache
 } from './ocrSessionResultCache'
-import { validateAnnotatedExportPayload } from './screenshotExportPayload'
+import { buildScreenshotSaveFileName, validateAnnotatedExportPayload } from './screenshotExportPayload'
 import { translateOcrResult } from './ocrTranslate'
 import { readClipboardImage } from './clipboardImage'
 import { isWindows7CompatibilityRuntime } from './platformCompatibility'
@@ -1093,6 +1093,8 @@ function initializeRealtimeSubtitle(): void {
     translateStream: (text, settings, dingTalkCredentials, aiApiKey, options) => translateStream(
       text, legacyTranslationSettings(settings), dingTalkCredentials, aiApiKey, options
     ),
+    onSessionReady: () => recordUsage('subtitle'),
+    onSegmentTranslated: (provider, targetLang) => recordUsage('subtitleTranslation', provider, targetLang),
     onSnapshot: (snapshot) => {
       const settingsTarget = settingsWin
       if (settingsTarget && !settingsTarget.isDestroyed()) {
@@ -1285,6 +1287,7 @@ async function createDocumentWorkspaceTaskService(): Promise<DocumentWorkspaceTa
       sourceAccess.rememberSnapshot(snapshot)
       documentWorkspace?.send(DOCUMENT_WORKSPACE_CHANNELS.completed, snapshot)
     },
+    onTranslationCompleted: (targetLang) => recordUsage('document', undefined, targetLang),
     sendTranslationUpdate: (update) => {
       documentWorkspace?.send(DOCUMENT_WORKSPACE_CHANNELS.blockTranslated, update)
     },
@@ -2723,7 +2726,7 @@ async function initializeDeferredStartupServices(): Promise<void> {
             dingTalkCredentials,
             aiApiKey
           )
-          recordWebPageUsage(output.provider)
+          if (output.translation.trim()) recordWebPageUsage(output.provider, targetLang)
           return { translation: output.translation, provider: output.provider, channel: output.channel }
         }
       })
@@ -2944,7 +2947,6 @@ function onHotkey(): void {
   suspendSettingsWindowForExternalSelection()
   documentWorkspace?.suspendForExternalSelection(process.platform)
   latestSelectionGesture += 1
-  markHotkeyTrigger()
   selectionCapture.markEntry('hotkey')
   beginSelectionFocusLease()
   invalidateSelectionFlowWithFocusCleanup()
@@ -2997,7 +2999,7 @@ function onHotkey(): void {
       if (!selectionInteraction.isCurrent(interactionToken)) return
       if (popupCloseVersion !== getPopupCloseVersion()) return
       selectionCapture.setWindowContext(lastSelectionWindowContext)
-      void queueSelectionTranslation(undefined, interactionToken, false, popupCloseVersion)
+      void queueSelectionTranslation(undefined, interactionToken, false, popupCloseVersion, 'hotkey')
     })
     return
   }
@@ -3009,13 +3011,13 @@ function onHotkey(): void {
         // 旧定时器必须先确认本次交互仍持有所有权，再启动取词；否则会绕过
         // queueSelectionTranslation() 的延迟 token 校验，干扰新的取词流程。
         if (!selectionInteraction.isCurrent(interactionToken)) return
-        void queueSelectionTranslation(undefined, interactionToken, true, popupCloseVersion)
+        void queueSelectionTranslation(undefined, interactionToken, true, popupCloseVersion, 'hotkey')
       },
       captureDelay
     )
     return
   }
-  void queueSelectionTranslation(undefined, interactionToken, false, popupCloseVersion)
+  void queueSelectionTranslation(undefined, interactionToken, false, popupCloseVersion, 'hotkey')
 }
 
 /**
@@ -3491,6 +3493,7 @@ function showSelectionReadingPopup(anchor?: { x: number; y: number }): number {
  * @param interactionToken 已经取得所有权的交互 token；省略时创建新的翻译流程。
  * @param directCapture 是否跳过原生直读并直接执行复制取词。
  * @param popupCloseVersion 读取弹窗显示时的关闭版本；变化后丢弃异步结果。
+ * @param usageOrigin 快捷键发起时显式指定，避免后续划词翻译误计为快捷键。
  * @returns 取词与翻译流程安排完成后的 Promise。
  * @author zhenghq
  */
@@ -3498,7 +3501,8 @@ async function queueSelectionTranslation(
   anchor?: { x: number; y: number },
   interactionToken?: number,
   directCapture = false,
-  popupCloseVersion?: number
+  popupCloseVersion?: number,
+  usageOrigin?: 'hotkey'
 ): Promise<void> {
   if (selectionInteraction.snapshot().state === 'ocr-selecting') return
   if (popupCloseVersion !== undefined && popupCloseVersion !== getPopupCloseVersion()) return
@@ -3549,7 +3553,7 @@ async function queueSelectionTranslation(
       return
     }
     if (result) {
-      handleSelectionCaptureResult(result, token)
+      handleSelectionCaptureResult(result, token, false, usageOrigin)
       return
     }
     // 取词被取消或覆盖时结果为 null：读取状态弹窗没有后续结果可以收尾，
@@ -3647,13 +3651,15 @@ async function translateSelectionButton(): Promise<void> {
  * @param result 选中文字捕获结果。
  * @param interactionToken 当前取词流程 token；省略时仅处理结果而不管理交互状态。
  * @param trackMacCopyTimeout 是否追踪 macOS 按钮复制兜底的超时。
+ * @param usageOrigin 可选的快捷键统计来源。
  * @returns 无返回值。
  * @author zhenghq
  */
 function handleSelectionCaptureResult(
   result: SelectionCaptureResult,
   interactionToken?: number,
-  trackMacCopyTimeout = false
+  trackMacCopyTimeout = false,
+  usageOrigin?: 'hotkey'
 ): void {
   const shouldAutoRepairHiServices = trackMacCopyTimeout && recordCaptureOutcome(result)
   if (result.error) {
@@ -3688,7 +3694,7 @@ function handleSelectionCaptureResult(
   if (interactionToken !== undefined) {
     selectionInteraction.transition(interactionToken, 'translating')
   }
-  void translateText(result.text, result.anchor, undefined, 'selection', interactionToken)
+  void translateText(result.text, result.anchor, undefined, 'selection', interactionToken, undefined, usageOrigin)
 }
 /** 使取词交互及缓存失效，隐藏旧取词按钮并清空原文和锚点，不关翻译窗或删历史；无参数，返回旧请求序号屏障。 @author zhenghq */
 function clearSelectionTranslation(): number {
@@ -3712,6 +3718,7 @@ function clearSelectionTranslation(): number {
  * @param origin 当前展示来源；仅划词使用用户通道排序，其他来源沿用兼容策略。
  * @param interactionToken 当前选区交互 token；省略时不释放选区交互状态。
  * @param historyOrigin 写入统一历史时使用的来源；默认与展示来源一致。
+ * @param usageOrigin 使用量统计来源；快捷键单独计数，其余默认随历史来源。
  * @returns 翻译流程完成后的 Promise。
  * @author zhenghq
  */
@@ -3721,10 +3728,11 @@ async function translateText(
   preferences?: { sourceLang: string; targetLang: string },
   origin: TranslationOrigin = 'selection',
   interactionToken?: number,
-  historyOrigin: TranslationOrigin = origin
+  historyOrigin: TranslationOrigin = origin,
+  usageOrigin: TranslationOrigin | 'hotkey' = historyOrigin
 ): Promise<void> {
   if (!applicationServicesGate.isReady()) {
-    return whenApplicationServicesReady(() => translateText(text, anchor, preferences, origin, interactionToken, historyOrigin))
+    return whenApplicationServicesReady(() => translateText(text, anchor, preferences, origin, interactionToken, historyOrigin, usageOrigin))
   }
   const settings = getSettings()
   const sourcePreference = preferences?.sourceLang ?? settings.sourceLang
@@ -3789,7 +3797,7 @@ async function translateText(
       }
     )
     if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
-    recordTranslationUsage(historyOrigin, output.provider)
+    if (output.translation.trim()) recordTranslationUsage(usageOrigin, output.provider, pair.targetLang)
     const historyEntry = await translationHistory.record(text, output, pair, historyOrigin)
     if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
     showPopup(
@@ -4484,6 +4492,7 @@ async function openOcrSelection(): Promise<void> {
       previewEncodeMs: previewData?.previewEncodeMs ?? 0,
       ipcSendMs: Date.now() - sendStartedAt
     })
+    recordUsage('capture')
   } catch (error) {
     if (timeoutTimer) clearTimeout(timeoutTimer)
     if (timedOut) return
@@ -5048,6 +5057,7 @@ function showOcrTranslationResult(
     return
   }
   const pair = resolveLanguagePair(result.ocrText, sourcePreference, targetPreference)
+  if (result.translation?.trim()) recordTranslationUsage('ocr', result.provider, pair.targetLang)
   void translationHistory.record(result.ocrText, result, pair, 'ocr')
   showPopup({
     ok: true,
@@ -5781,17 +5791,6 @@ async function copyOcrSelectionImageAction(value: unknown): Promise<void> {
   } finally {
     activeScreenshotOcrRequests.delete(request.requestId)
   }
-}
-
-/**
- * 生成截图保存的默认 PNG 文件名（带时间戳）。
- * @returns 默认文件名。
- * @author zhenghq
- */
-function buildScreenshotSaveFileName(): string {
-  const now = new Date()
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  return `${t('screenshot.defaultFileNamePrefix')}-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.png`
 }
 
 /**

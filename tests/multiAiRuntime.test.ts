@@ -321,6 +321,7 @@ test('真实共用弹窗入口按来源区分策略：手动首模型固定降�
     for (const failFirst of [false, true]) {
       const calls: string[] = []
       const payloads: Record<string, unknown>[] = []
+      const usage: unknown[][] = []
       const configured = { ...settings(), aiStreamEnabled: false }
       const runtime = new TranslationRuntime({ fetch: async (url, init) => {
         if (String(url).includes('googleapis')) {
@@ -346,7 +347,7 @@ test('真实共用弹窗入口按来源区分策略：手动首模型固定降�
         getAiConfiguration: () => ({ getApiKey: () => 'shared-key' }),
         translateStream: runtime.translateStream.bind(runtime),
         sendPopupDelta: () => undefined,
-        recordTranslationUsage: () => undefined,
+        recordTranslationUsage: (...args: unknown[]) => usage.push(args),
         translationHistory: { record: async () => null },
         handleTranslateError: (error: Error) => { throw error }
       })
@@ -354,6 +355,7 @@ test('真实共用弹窗入口按来源区分策略：手动首模型固定降�
       assert.deepEqual(calls, origin === 'selection' ? ['model-b'] : failFirst ? ['model-a', 'google'] : ['model-a'])
       assert.equal(payloads.at(-1)?.origin, origin)
       assert.equal(payloads.at(-1)?.channelId, origin === 'selection' ? 'ai:b' : failFirst ? 'google' : 'ai:a')
+      assert.deepEqual(usage, [[origin, origin === 'manual' && failFirst ? 'google' : 'ai', 'ZH']])
     }
   }
 })
@@ -392,6 +394,7 @@ test('真实 OCR 翻译包装及弹窗展示完整保留运行时具体 channelI
   const calls: string[] = []
   const payloads: Record<string, unknown>[] = []
   const configured = { ...settings(), aiStreamEnabled: false }
+  const usage: unknown[][] = []
   const runtime = new TranslationRuntime({ fetch: async (_url, init) => {
     const model = JSON.parse(String(init?.body)).model as string
     calls.push(model)
@@ -409,6 +412,7 @@ test('真实 OCR 翻译包装及弹窗展示完整保留运行时具体 channelI
     lastOcrAnchor: null,
     resolveLanguagePair: () => ({ sourceLang: 'EN', targetLang: 'ZH' }),
     translationHistory: { record: async () => null },
+    recordTranslationUsage: (...args: unknown[]) => usage.push(args),
     showPopup: (payload: Record<string, unknown>) => payloads.push(payload)
   })
   const result = await context.translateRecognizedOcrResult({ text: 'This is normal recognized source text.', engine: 'vision' }, configured)
@@ -418,6 +422,9 @@ test('真实 OCR 翻译包装及弹窗展示完整保留运行时具体 channelI
   assert.equal(payloads.at(-1)?.origin, 'ocr')
   assert.equal(payloads.at(-1)?.channelId, 'ai:a', 'OCR 最终弹窗不能丢失实际通道标识')
   assert.match(String(payloads.at(-1)?.channel), /model-a/u)
+  context.showOcrTranslationResult({ ...result, translation: ' ' }, configured, 43, { x: 10, y: 20 })
+  context.showOcrTranslationResult({ ...result, error: '翻译失败' }, configured, 44, { x: 10, y: 20 })
+  assert.deepEqual(usage, [['ocr', 'ai', 'ZH']])
 })
 
 test('OCR 请求级通道透传以运行时结果为准，并发乱序完成及失败不串用身份', async () => {

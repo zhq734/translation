@@ -243,6 +243,7 @@ function createHarness(
   const host = new FakeHost()
   const broadcasts: RealtimeSubtitleSnapshot[] = []
   const windowStates: boolean[] = []
+  const usage = { sessions: 0, segments: [] as Array<[string | undefined, string | undefined]> }
   const settings = normalizeSettings({
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     targetLang: 'zh-CN',
@@ -283,6 +284,8 @@ function createHarness(
     maxQueuedFinalRequests: options.maxQueuedFinalRequests,
     translationDisplayHoldMs: options.translationDisplayHoldMs ?? 0,
     log: (message) => options.logs?.push(message),
+    onSessionReady: () => { usage.sessions += 1 },
+    onSegmentTranslated: (provider, targetLang) => usage.segments.push([provider, targetLang]),
     translateStream: async (text, _settings, _dingTalk, _apiKey, options) => {
       translateCalls.push({
         text,
@@ -296,7 +299,7 @@ function createHarness(
         const pending = {
           text,
           onDelta: options.onDelta,
-          resolve: () => resolve({ translation: '' } as never),
+          resolve: () => resolve({ translation: '', provider: 'microsoft' }),
           reject
         }
         pendingTranslations.push(pending)
@@ -324,6 +327,7 @@ function createHarness(
     settings,
     broadcasts,
     windowStates,
+    usage,
     translateCalls,
     timers,
     /** 按原文结束指定的在途翻译，并推送自定义译文。 */
@@ -381,6 +385,7 @@ test('partial 应翻译当前可见 cue 且 final 复用结果', async () => {
   assert.equal(harness.translateCalls[0]?.sourceLang, 'en-US')
   harness.finishTranslationFor('Hello', '你好')
   await waitFor(() => harness.controller.viewModel().translatedText === '你好')
+  assert.deepEqual(harness.usage.segments, [])
 
   harness.host.emit({ type: 'final', text: 'Hello', lang: 'en-US' })
   await harness.controller.idle()
@@ -389,6 +394,23 @@ test('partial 应翻译当前可见 cue 且 final 复用结果', async () => {
   assert.equal(segment?.translatedText, '你好')
   assert.equal(segment?.status, 'translated')
   assert.equal(harness.controller.snapshot().translatedText, '你好')
+  assert.deepEqual(harness.usage.segments, [['microsoft', 'zh-CN']])
+})
+
+/**
+ * 校验空白译文不计入已翻译段落。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('实时字幕不统计空白定稿译文', async () => {
+  const harness = createHarness()
+  harness.controller.start()
+  harness.host.emit({ type: 'ready' })
+  harness.host.emit({ type: 'final', text: 'Hello', lang: 'en' })
+  await waitFor(() => harness.translateCalls.length === 1)
+  harness.finishTranslationFor('Hello', ' ')
+  await harness.controller.idle()
+  assert.deepEqual(harness.usage.segments, [])
 })
 
 /**
@@ -1597,6 +1619,36 @@ test('重连成功后应重置网络重试次数', () => {
 })
 
 /**
+ * 校验每次显式启动只在首次有效 ready 时计数，自动重连和设置重启不重复计数。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('实时字幕会话应在首次有效 ready 时计数一次', () => {
+  const harness = createHarness()
+  harness.controller.start()
+  harness.host.emit({ type: 'error', code: 'network' })
+  harness.runNextReconnect()
+  harness.host.onEvent({ type: 'ready' }, 1)
+  assert.equal(harness.usage.sessions, 0)
+  harness.host.emit({ type: 'ready' })
+  harness.host.emit({ type: 'ready' })
+  assert.equal(harness.usage.sessions, 1)
+
+  harness.controller.applySettings({ ...harness.settings, realtimeSubtitleAudioSource: 'both' })
+  assert.equal(harness.host.starts.length, 3)
+  harness.host.emit({ type: 'ready' })
+  harness.host.emit({ type: 'error', code: 'network' })
+  harness.runNextReconnect()
+  harness.host.emit({ type: 'ready' })
+  assert.equal(harness.usage.sessions, 1)
+
+  harness.controller.stop()
+  harness.controller.start()
+  harness.host.emit({ type: 'ready' })
+  assert.equal(harness.usage.sessions, 2)
+})
+
+/**
  * 校验 dispose 后待执行的重连会被取消，不会拉起新 sidecar。
  * @returns 无返回值。
  * @author zhenghq
@@ -1692,6 +1744,7 @@ test('Gemini 原生译文不应再调用文字翻译', async () => {
   await flush()
   assert.deepEqual(harness.translateCalls, [])
   assert.equal(harness.controller.viewModel().translatedText, '你好')
+  assert.deepEqual(harness.usage.segments, [])
 
   harness.host.emit({
     type: 'final',
@@ -1706,6 +1759,33 @@ test('Gemini 原生译文不应再调用文字翻译', async () => {
   assert.equal(segment?.translatedText, '你好，世界。')
   assert.equal(segment?.status, 'translated')
   assert.equal(harness.controller.viewModel().translatedText, '你好，世界。')
+  assert.deepEqual(harness.usage.segments, [['gemini', 'zh-Hans']])
+})
+
+/**
+ * 校验原生字幕未返回目标语言时使用当轮启动目标，而非后来修改的设置。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('原生字幕缺少目标语言时沿用当轮宿主启动目标，未知则只计段落', () => {
+  const harness = createHarness({ targetLang: 'zh-CN', realtimeSubtitleAsrProvider: 'gemini' })
+  harness.controller.start()
+  harness.host.emit({ type: 'ready' })
+  harness.settings.targetLang = 'ja'
+  harness.host.emit({ type: 'final', text: 'Hello', translatedText: '你好' })
+
+  harness.host.emit({ type: 'error', code: 'network' })
+  harness.runNextReconnect()
+  harness.host.emit({ type: 'ready' })
+  harness.settings.targetLang = 'auto'
+  harness.host.emit({ type: 'final', text: 'Hello', translatedText: 'こんにちは' })
+
+  harness.host.emit({ type: 'error', code: 'network' })
+  harness.runNextReconnect()
+  harness.host.emit({ type: 'ready' })
+  harness.host.emit({ type: 'final', text: 'Hello', translatedText: 'Bonjour' })
+
+  assert.deepEqual(harness.usage.segments, [['gemini', 'zh-CN'], ['gemini', 'ja'], ['gemini', undefined]])
 })
 
 /**

@@ -369,7 +369,6 @@ export {
   sendUsageReport,
   maybeSendUsageReport,
   resetUsageReportStore,
-  markHotkeyTrigger,
   recordTranslationUsage,
   recordWebPageUsage
 } from './usageReporter.ts'

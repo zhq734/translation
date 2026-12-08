@@ -7,6 +7,7 @@ import {
   type DocumentWorkerSessionDependencies
 } from '../src/main/documentWorkerSession.ts'
 import type { DocumentWorkerStartOptions } from '../src/main/documentWorkerProductionEntry.ts'
+import { evaluateDocumentCompletion } from '../src/shared/documentCompletion.ts'
 import type { DocumentLanguagePair } from '../src/shared/documentLanguageDirection.ts'
 import type { DocumentModel } from '../src/shared/documentTypes.ts'
 import {
@@ -502,6 +503,106 @@ test('session 必须转发 run、用冻结语言对执行 RPC，并转换进度�
   assert.equal(fixture.completed.at(-1)?.task.status, 'completed')
   assert.equal(fixture.completed.at(-1)?.source?.documentId, 'document-1')
   assert.deepEqual(fixture.completed.at(-1)?.languagePair, { sourceLang: 'EN', targetLang: 'ZH' })
+  session.dispose()
+})
+
+/**
+ * 校验文档部分成功即计数，过期的终态与同一任务的重试不重复计数。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('文档翻译按成功产出译文的任务计数，重试不重复计数', async () => {
+  const process = workerProcess()
+  const fixture = dependencies(process)
+  const targets: Array<string | undefined> = []
+  const session = new DocumentWorkerSession({
+    ...fixture.dependencies,
+    onTranslationCompleted: (targetLang) => targets.push(targetLang)
+  })
+  const { jobId } = await session.run({ path: '/tmp/sample.txt', generation: 1 })
+  assert.ok(jobId)
+  const source = model('/tmp/sample.txt')
+  const languageResolution = {
+    sourcePreference: 'auto',
+    targetPreference: 'auto',
+    languagePair: { sourceLang: 'ZH', targetLang: 'EN' }
+  }
+  const reportInput = {
+    jobId,
+    generation: 1,
+    documentId: source.documentId,
+    modelFingerprint: 'model-fingerprint',
+    ...languageResolution
+  }
+  const translated = { targetId: 'target-1', sourceText: '你好', translatedText: 'Hello', state: 'translated' } as const
+  const partial = createDocumentWorkerResultMessage(jobId, 1, {
+    status: 'partial', percent: 50, source, translation: source, languageResolution,
+    completionReport: evaluateDocumentCompletion({
+      ...reportInput,
+      targets: [translated, { targetId: 'target-2', sourceText: '再见', state: 'failed' }]
+    })
+  })
+  process.emitMessage({ ...partial, jobId: 'previous-job' })
+  process.emitMessage({ ...partial, generation: 2 })
+  assert.deepEqual(targets, [])
+  process.emitMessage(partial)
+  const firstResult = [...targets]
+  process.emitMessage(partial)
+  assert.equal(session.retryFailed(2).accepted, true)
+  process.emitMessage(createDocumentWorkerResultMessage(jobId, 2, {
+    status: 'completed', percent: 100, source, translation: source, languageResolution,
+    completionReport: evaluateDocumentCompletion({
+      ...reportInput,
+      generation: 2,
+      targets: [translated, { ...translated, targetId: 'target-2', sourceText: '再见', translatedText: 'Goodbye' }]
+    })
+  }))
+  assert.equal(fixture.completed.at(-1)?.task.status, 'completed')
+  const next = await session.run({ path: '/tmp/sample.txt', generation: 3 })
+  assert.ok(next.jobId)
+  process.emitMessage(createDocumentWorkerResultMessage(next.jobId, 3, {
+    status: 'completed', percent: 100, source, translation: source, languageResolution,
+    completionReport: evaluateDocumentCompletion({
+      ...reportInput, jobId: next.jobId, generation: 3, targets: [translated]
+    })
+  }))
+  session.dispose()
+
+  assert.deepEqual(firstResult, ['EN'])
+  assert.deepEqual(targets, ['EN', 'EN'])
+})
+
+/**
+ * 校验纯识别和没有译文的任务均不进入文档翻译统计。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('纯 OCR 和未产生译文的文档任务不计翻译次数', async () => {
+  const process = workerProcess()
+  const fixture = dependencies(process)
+  const session = new DocumentWorkerSession({
+    ...fixture.dependencies,
+    onTranslationCompleted: () => assert.fail('不应计入文档翻译')
+  })
+  const source = model('/tmp/sample.txt')
+  const languageResolution = {
+    sourcePreference: 'auto', targetPreference: 'auto', languagePair: { sourceLang: 'ZH', targetLang: 'EN' }
+  }
+  for (const [generation, mode] of [[1, 'ocr'], [2, 'translation']] as const) {
+    const { jobId } = await session.run({ path: '/tmp/sample.txt', generation, mode })
+    assert.ok(jobId)
+    process.emitMessage(createDocumentWorkerResultMessage(jobId, generation, {
+      status: 'completed', percent: 100, source, translation: source, languageResolution, runMode: mode,
+      completionReport: evaluateDocumentCompletion({
+        jobId, generation, documentId: source.documentId, modelFingerprint: 'model-fingerprint',
+        ...languageResolution,
+        targets: mode === 'ocr'
+          ? [{ targetId: 'target-1', sourceText: '你好', translatedText: 'Hello', state: 'translated' }]
+          : [{ targetId: 'target-1', sourceText: 'Hello', state: 'unchanged' }]
+      })
+    }))
+    assert.equal(fixture.completed.at(-1)?.task.status, 'completed')
+  }
   session.dispose()
 })
 

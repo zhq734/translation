@@ -21,21 +21,50 @@ function createStore(dateProvider?: () => string): { store: UsageStatsStore; fil
   }
 }
 
-test('记录使用应按渠道与服务提供方双维计数并持久化', () => {
+test('记录使用应按渠道、服务提供方及实际目标语言计数并持久化', () => {
   const { store, file, cleanup } = createStore(() => '2026-08-31')
   try {
-    store.recordUsage('selection', 'dingtalk')
-    store.recordUsage('selection', 'dingtalk')
-    store.recordUsage('hotkey', 'ai')
+    store.recordUsage('selection', 'dingtalk', 'EN')
+    store.recordUsage('selection', 'dingtalk', 'en')
+    store.recordUsage('hotkey', 'ai', 'zh-hans')
+    store.recordUsage('capture')
 
     const snapshot = store.snapshot()
     assert.equal(snapshot.days['2026-08-31']?.channels.selection, 2)
     assert.equal(snapshot.days['2026-08-31']?.channels.hotkey, 1)
-    assert.equal(snapshot.days['2026-08-31']?.providers.dingtalk, 2)
-    assert.equal(snapshot.days['2026-08-31']?.providers.ai, 1)
+    assert.equal(snapshot.days['2026-08-31']?.channels.capture, 1)
+    assert.deepEqual(snapshot.days['2026-08-31']?.providers, { dingtalk: 2, ai: 1 })
 
     const persisted = JSON.parse(readFileSync(file, 'utf-8'))
     assert.equal(persisted.days['2026-08-31'].channels.selection, 2)
+    assert.deepEqual(persisted.days['2026-08-31'].targetLanguages, {
+      selection: { en: 2 },
+      hotkey: { 'zh-Hans': 1 }
+    })
+  } finally {
+    cleanup()
+  }
+})
+
+test('旧快照保留 OCR 与服务计数，目标语言只记录有效语言代码', () => {
+  const date = '2026-08-31'
+  const { file, cleanup } = createStore(() => date)
+  try {
+    writeFileSync(file, JSON.stringify({
+      days: { [date]: { channels: { screenshot: 3 }, providers: { ai: 3 } } },
+      report: { lastSentDate: date }
+    }))
+    const store = new UsageStatsStore({ filePath: file, today: () => date })
+    for (const target of ['auto', 'zh\n原文', 'en-x-private', 'xx', '__proto__', 'ſr', 'Ko']) {
+      store.recordUsage('manual', 'google', target)
+    }
+    store.recordUsage('manual', 'google', ' pt-br ')
+    assert.deepEqual(store.snapshot().days[date], {
+      channels: { screenshot: 3, manual: 8 },
+      providers: { ai: 3, google: 8 },
+      targetLanguages: { manual: { 'pt-BR': 1 } }
+    })
+    assert.equal(store.shouldReportToday(), false)
   } finally {
     cleanup()
   }

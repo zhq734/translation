@@ -318,7 +318,7 @@ export function resolveLanguagePair(
     return { sourceLang, targetLang: targetPreference.toUpperCase() }
   }
 
-  const sourceIsChinese = sourceLang.toUpperCase() === 'ZH' ||
+  const sourceIsChinese = /^zh(?:-|$)/i.test(sourceLang) ||
     (sourceLang.toLowerCase() === 'auto' && isChineseText(text))
   return {
     sourceLang,

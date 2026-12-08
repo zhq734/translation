@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { SubtitleTranslationCoordinator } from '../src/main/subtitleTranslate.ts'
-import { normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { normalizeSettings, SETTINGS_SCHEMA_VERSION } from '../src/shared/settingsDefaults.ts'
 
 /** 创建字幕预翻译测试使用的手动定时器。 */
 function createManualTimers(): {
@@ -575,16 +575,17 @@ test('字幕 final 应抢占运行中的预翻译并跳过排队文本', async (
 })
 
 /**
- * 校验已完成的预翻译可直接用于同文 final，避免重复请求模型。
+ * 校验已完成的预翻译可用于同文 final，并沿用当时的目标语言和服务商。
  * @returns 无返回值。
  * @author zhenghq
  */
-test('已完成 partial 预翻译应直接复用于同文 final', async () => {
+test('已完成 partial 预翻译复用于同文 final 时应保留实际目标语言和服务商', async () => {
   const manualTimers = createManualTimers()
   let calls = 0
-  const completed: string[] = []
+  let targetLang = 'zh-CN'
+  const completed: unknown[] = []
   const coordinator = new SubtitleTranslationCoordinator({
-    getSettings: () => normalizeSettings({ targetLang: 'zh-CN' }),
+    getSettings: () => normalizeSettings({ schemaVersion: SETTINGS_SCHEMA_VERSION, targetLang }),
     getDingTalkCredentials: () => null,
     getAiApiKey: () => null,
     previewDebounceMs: 100,
@@ -592,10 +593,10 @@ test('已完成 partial 预翻译应直接复用于同文 final', async () => {
     clearTimeoutFn: manualTimers.clearTimeoutFn,
     translateStream: async () => {
       calls += 1
-      return { translation: '你好' } as never
+      return { translation: '你好', provider: 'microsoft' }
     },
     onDelta: () => undefined,
-    onComplete: (id) => completed.push(id),
+    onComplete: (id, usage) => completed.push([id, usage]),
     onError: () => assert.fail('不应失败'),
     onReset: () => undefined
   })
@@ -606,9 +607,39 @@ test('已完成 partial 预翻译应直接复用于同文 final', async () => {
   assert.equal(calls, 1)
   assert.deepEqual(completed, [])
 
+  targetLang = 'ja'
   coordinator.submit('Hello', 'en', 1, 'segment-1')
   assert.equal(calls, 1)
-  assert.deepEqual(completed, ['segment-1'])
+  assert.deepEqual(completed, [['segment-1', { targetLang: 'zh-CN', provider: 'microsoft' }]])
+})
+
+/**
+ * 校验字幕自动目标识别中文语言变体，且流式成功即使没有完整响应也携带实际语言。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('字幕自动目标按识别语言解析，只有流式增量仍记录实际译文', async () => {
+  const languagePairs: Array<[string, string]> = []
+  const completed: unknown[] = []
+  const coordinator = new SubtitleTranslationCoordinator({
+    getSettings: () => normalizeSettings({ schemaVersion: SETTINGS_SCHEMA_VERSION, targetLang: 'auto' }),
+    getDingTalkCredentials: () => null,
+    getAiApiKey: () => null,
+    translateStream: async (_text, settings, _dingTalk, _aiKey, { onDelta }) => {
+      languagePairs.push([settings.sourceLang, settings.targetLang])
+      onDelta('Hello')
+      return { translation: '', provider: 'google' }
+    },
+    onDelta: () => undefined,
+    onComplete: (_id, usage) => completed.push(usage),
+    onError: () => assert.fail('不应失败')
+  })
+
+  coordinator.submit('你好', 'zh-CN', 1, 'segment-1')
+  await coordinator.idle()
+
+  assert.deepEqual(languagePairs, [['zh-CN', 'EN']])
+  assert.deepEqual(completed, [{ targetLang: 'EN', provider: 'google' }])
 })
 
 /**

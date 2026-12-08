@@ -4,6 +4,7 @@ import type { DingTalkConfigurationService } from './dingtalkConfig'
 import { resolveLanguagePair } from '../shared/selectionBehavior'
 import { translateMain } from './messages'
 import { translateStream } from './translate'
+import { recordTranslationUsage } from './usageReporter'
 
 /**
  * 翻译 OCR 面板原文，等待服务就绪并沿用当前语言及提供商配置。
@@ -31,6 +32,8 @@ export async function translateOcrPanelText(
     const pair = resolveLanguagePair(source, settings.sourceLang, settings.targetLang)
     const credentials = settings.dingTalkEnabled ? getDingTalk().getCredentialsSnapshot() : null
     const key = settings.aiEnabled ? getAi().getApiKey() : null
-    return (await translateStream(source, { ...settings, ...pair }, credentials, key, { onDelta })).translation
+    const output = await translateStream(source, { ...settings, ...pair }, credentials, key, { onDelta })
+    if (output.translation.trim()) recordTranslationUsage('ocr', output.provider, pair.targetLang)
+    return output.translation
   })
 }
