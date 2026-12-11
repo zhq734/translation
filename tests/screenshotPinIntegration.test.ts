@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
+import {
+  computeExportCanvasSize,
+  computeExportScale,
+  SCREENSHOT_ANNOTATION_LIMITS
+} from '../src/renderer/src/screenshotAnnotation.ts'
+import type { ScreenshotPinCreateRequest } from '../src/shared/types.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 
 /** 读取源码文件。 */
@@ -75,17 +83,76 @@ test('贴图会话应使用初始适配倍率，避免大图首次缩放跳变',
   assert.match(manager, /scale:\s*initialView\.scale/u)
 })
 
-/** 校验已移除截图贴图入口，但底层贴图仍按逻辑尺寸适配；无返回值。@author zhenghq */
-test('截图应移除贴图入口，底层贴图仍使用逻辑尺寸适配', () => {
+/** 校验贴图窗口按选区逻辑尺寸而非 PNG 像素尺寸适配；无返回值。@author zhenghq */
+test('贴图窗口应使用逻辑尺寸适配', () => {
   const manager = source('src/main/screenshotPinWindow.ts')
-  const selection = source('src/renderer/src/selection.ts')
-  const html = source('src/renderer/selection.html')
-  assert.doesNotMatch(html, /id="ocr-pin-image"/u)
-  assert.doesNotMatch(selection, /pinCurrentOcrSelectionImage/u)
   assert.match(manager, /width:\s*request\.displayWidth,\s*height:\s*request\.displayHeight/u)
   assert.match(manager, /computePinInitialView\(/u)
   assert.doesNotMatch(
     manager,
     /fitPinBounds\(\s*\{ x: 0, y: 0, width: request\.width, height: request\.height \}/u
   )
+})
+
+/** 执行实际贴图和导出函数，校验原图、标注与重复提交保护；无返回值。@author zhenghq */
+test('普通和带标注截图均应打包为贴图，保留逻辑尺寸并避免重复创建', async ({ mock }) => {
+  const { transformSync } = createRequire(`${process.cwd()}/package.json`)('esbuild') as typeof import('esbuild')
+  const selection = source('src/renderer/src/selection.ts')
+  // 从真实覆盖层提取函数，仅替换画布和 IPC 依赖。@author zhenghq
+  const functions = ['buildAnnotatedExportPayload', 'pinCurrentOcrSelectionImage'].map((name) => {
+    const start = selection.indexOf(`async function ${name}(`)
+    assert.notEqual(start, -1, `缺少 ${name}`)
+    return selection.slice(start, selection.indexOf('\n}', start) + 2)
+  }).join('\n')
+  const program = transformSync(`${functions}\npinCurrentOcrSelectionImage`, { loader: 'ts' }).code
+
+  for (const annotations of [[], [{ type: 'rectangle' }]]) {
+    const bounds = { x: 5, y: 10, width: 80, height: 50 }
+    const png = Uint8Array.of(1, 2, 3)
+    const crop = mock.fn(async () => ({ png }))
+    const pin = mock.fn(async (_request: ScreenshotPinCreateRequest) => ({ ok: true, count: 1 }))
+    const leave = mock.fn()
+    const drawAnnotations = mock.fn<(...args: unknown[]) => void>()
+    const click = runInNewContext(program, {
+      Uint8Array,
+      currentRect: bounds,
+      ocrSnapshotLoadToken: 1,
+      pendingScreenshotRequestId: null,
+      screenshotActionPending: null,
+      annotationController: { annotations },
+      hasOcrSnapshotImage: () => true,
+      buildScreenshotActionRequest: (action: string) => ({ action, sessionId: 1, requestId: 'pin-1', bounds }),
+      decodeScreenshotPng: async () => ({ width: 160, height: 100, close: mock.fn() }),
+      computeExportCanvasSize,
+      computeExportScale,
+      SCREENSHOT_ANNOTATION_LIMITS,
+      drawAnnotations,
+      sampleSnapshotColor: mock.fn(),
+      document: { createElement: () => ({
+        getContext: () => ({ drawImage: mock.fn(), setTransform: mock.fn() }),
+        toBlob: (callback: (blob: Blob) => void) => callback(new Blob([png]))
+      }) },
+      updateOcrImageActionAvailability: mock.fn(),
+      renderOcrTip: mock.fn(),
+      t: (key: string) => key,
+      leaveOcrSelectionMode: leave,
+      window: { api: { requestOcrSelectionExportImage: crop, createScreenshotPin: pin, showScreenshotToast: mock.fn() } }
+    }) as () => Promise<void>
+
+    await Promise.all([click(), click()])
+
+    assert.equal(crop.mock.callCount(), 1)
+    assert.equal(pin.mock.callCount(), 1)
+    assert.deepEqual({ ...pin.mock.calls[0].arguments[0] }, {
+      sessionId: 1,
+      requestId: 'pin-1',
+      width: 160,
+      height: 100,
+      displayWidth: 80,
+      displayHeight: 50,
+      png
+    })
+    assert.equal(drawAnnotations.mock.calls[0].arguments[1], annotations)
+    assert.equal(leave.mock.callCount(), 1)
+  }
 })

@@ -76,6 +76,7 @@ const ocrRecognizeButton = document.getElementById('ocr-recognize') as HTMLButto
 const ocrTranslateButton = document.getElementById('ocr-translate') as HTMLButtonElement
 const ocrCopyImageButton = document.getElementById('ocr-copy-image') as HTMLButtonElement
 const ocrSaveImageButton = document.getElementById('ocr-save-image') as HTMLButtonElement
+const ocrPinImageButton = document.getElementById('ocr-pin-image') as HTMLButtonElement
 const ocrCancelButton = document.getElementById('ocr-cancel') as HTMLButtonElement
 const ocrAnnotationToolButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>('[data-annotation-tool]')
@@ -150,7 +151,7 @@ let ocrSnapshotLoadToken = 0
 /** 当前截图完成动画定时器及其所属会话。 */
 let screenshotAutoCloseTimer: number | null = null
 /** 当前图片动作的局部处理中状态，避免导出期间的普通提示覆盖即时反馈。 */
-let screenshotActionPending: 'copy-image' | 'save-image' | null = null
+let screenshotActionPending: 'copy-image' | 'save-image' | 'pin-image' | null = null
 // 截图“文字识别”进行中标记：防止同一识别请求重复提交。
 let screenshotRecognizePending = false
 // 当前截图动作请求 ID：仅响应当前请求的结果事件，丢弃旧回调。
@@ -738,7 +739,7 @@ function discardOcrPanelForNewSelection(): void {
   renderOcrPanel('hidden')
   screenshotRecognizePending = false
   pendingScreenshotRequestId = null
-  ocrRecognizeButton.disabled = false
+  updateOcrImageActionAvailability()
 }
 
 /**
@@ -913,18 +914,20 @@ function drawBlurredSourceRegion(
 }
 
 /**
- * 未标注时直接提交原图裁剪请求；有标注时按需读取选区原图并合成 PNG。
+ * 按需读取选区原图并合成 PNG；无标注且不需要图片时只返回裁剪请求。
  * @param action 复制或保存动作。
+ * @param includePng 贴图时即使没有标注也需要生成 PNG。
  * @returns 原图或带标注请求；无效或已过期时返回 null。
  * @author zhenghq
  */
 async function buildAnnotatedExportPayload(
-  action: ScreenshotAnnotatedExportRequest['action']
+  action: ScreenshotAnnotatedExportRequest['action'],
+  includePng = false
 ): Promise<ScreenshotOcrActionRequest | ScreenshotAnnotatedExportRequest | null> {
   const request = buildScreenshotActionRequest(action)
   if (!request || !hasOcrSnapshotImage()) return null
   const annotations = annotationController.annotations
-  if (annotations.length === 0) return request
+  if (!includePng && annotations.length === 0) return request
   const rect = currentRect
   const token = ocrSnapshotLoadToken
   const canvas = document.createElement('canvas')
@@ -1618,7 +1621,7 @@ function recognizeCurrentOcrSelection(): void {
   if (!request) return
   screenshotRecognizePending = true
   pendingScreenshotRequestId = request.requestId
-  ocrRecognizeButton.disabled = true
+  updateOcrImageActionAvailability()
   ocrPanelStatusMode = 'recognizing'
   ocrPanelStatusEngine = ''
   renderOcrPanel('pending', '', t('selection.recognizing'))
@@ -1703,7 +1706,7 @@ function copyCurrentOcrSelectionImage(): void {
   const token = ocrSnapshotLoadToken
   screenshotActionPending = 'copy-image'
   renderOcrTip(t('selection.copyingImage'))
-  ocrCopyImageButton.disabled = true
+  updateOcrImageActionAvailability()
   void (async () => {
     try {
       const request = await buildAnnotatedExportPayload('copy-image')
@@ -1737,7 +1740,7 @@ function saveCurrentOcrSelectionImage(): void {
   const token = ocrSnapshotLoadToken
   screenshotActionPending = 'save-image'
   renderOcrTip(t('selection.preparingSave'))
-  ocrSaveImageButton.disabled = true
+  updateOcrImageActionAvailability()
   void (async () => {
     try {
       const request = await buildAnnotatedExportPayload('save-image')
@@ -1759,6 +1762,42 @@ function saveCurrentOcrSelectionImage(): void {
       })
     }
   })()
+}
+
+/** 将选区及标注钉到屏幕，成功后结束截图；无参数，返回完成状态。@author zhenghq */
+async function pinCurrentOcrSelectionImage(): Promise<void> {
+  if (pendingScreenshotRequestId || screenshotActionPending) return
+  const token = ocrSnapshotLoadToken
+  screenshotActionPending = 'pin-image'
+  updateOcrImageActionAvailability()
+  renderOcrTip()
+  try {
+    const exportPayload = await buildAnnotatedExportPayload('copy-image', true)
+    if (token !== ocrSnapshotLoadToken) return
+    if (!exportPayload || !('png' in exportPayload)) throw new Error(t('selection.screenshotNotReady'))
+    const result = await window.api.createScreenshotPin({
+      sessionId: exportPayload.sessionId,
+      requestId: exportPayload.requestId,
+      width: exportPayload.width,
+      height: exportPayload.height,
+      displayWidth: exportPayload.bounds.width,
+      displayHeight: exportPayload.bounds.height,
+      png: exportPayload.png
+    })
+    if (token !== ocrSnapshotLoadToken) return
+    if (!result.ok) throw new Error(result.error || t('selection.pinImageFailed'))
+    leaveOcrSelectionMode()
+  } catch (error) {
+    if (token !== ocrSnapshotLoadToken) return
+    screenshotActionPending = null
+    updateOcrImageActionAvailability()
+    renderOcrTip()
+    window.api.showScreenshotToast({
+      message: error instanceof Error ? error.message : t('selection.pinImageFailed'),
+      kind: 'error',
+      displayTimeMs: 3000
+    })
+  }
 }
 
 /**
@@ -2006,11 +2045,11 @@ function renderOcrTip(message?: string): void {
     return
   }
   ocrTip.hidden = false
-  const pendingMessage = screenshotActionPending === 'copy-image'
-    ? t('selection.copyingImage')
-    : screenshotActionPending === 'save-image'
-      ? t('selection.preparingSave')
-      : null
+  const pendingMessage = screenshotActionPending && t({
+    'copy-image': 'selection.copyingImage',
+    'save-image': 'selection.preparingSave',
+    'pin-image': 'selection.pinImageCreating'
+  }[screenshotActionPending])
   ocrTip.textContent = message ?? pendingMessage ?? (ocrSnapshotState === 'ready'
     ? t(!currentRect && windowSelectionState?.candidates.length ? 'selection.windowSpotlightTip' : 'selection.tip')
     : t('selection.tipLoading'))
@@ -2018,7 +2057,7 @@ function renderOcrTip(message?: string): void {
 
 /**
  * 按当前快照状态同步依赖图像的动作可用性。
- * 采集中（loading）或加载失败（error）时禁用识别、翻译、复制与保存，
+ * 采集中（loading）或加载失败（error）时禁用识别、翻译、复制、保存与贴图，
  * 避免用户对着尚未就绪的画面执行会读取像素的操作。
  * @returns 无返回值。
  * @author zhenghq
@@ -2030,6 +2069,7 @@ function updateOcrImageActionAvailability(): void {
   const exportPending = screenshotActionPending !== null || pendingScreenshotRequestId !== null
   ocrCopyImageButton.disabled = blocked || exportPending
   ocrSaveImageButton.disabled = blocked || exportPending
+  ocrPinImageButton.disabled = blocked || exportPending
   ocrReselectButton.disabled = exportPending
 }
 
@@ -2505,7 +2545,9 @@ function handleKeyDown(event: KeyboardEvent): void {
     return
   }
   if (event.key === 'Escape') cancelOcrSelection()
-  if ((event.key === 'Enter' || event.key === ' ') && ocrMode) submitCurrentOcrSelection()
+  if ((event.key === 'Enter' || event.key === ' ') && ocrMode && !(event.target instanceof HTMLButtonElement)) {
+    submitCurrentOcrSelection()
+  }
 }
 
 /**
@@ -2547,6 +2589,7 @@ ocrRecognizeButton.addEventListener('click', recognizeCurrentOcrSelection)
 ocrTranslateButton.addEventListener('click', translateCurrentOcrSelection)
 ocrCopyImageButton.addEventListener('click', copyCurrentOcrSelectionImage)
 ocrSaveImageButton.addEventListener('click', saveCurrentOcrSelectionImage)
+ocrPinImageButton.addEventListener('click', pinCurrentOcrSelectionImage)
 ocrCancelButton.addEventListener('click', cancelOcrSelection)
 ocrReselectButton.addEventListener('click', requestOcrReselect)
 ocrReselectYes.addEventListener('click', confirmOcrReselect)

@@ -137,5 +137,4 @@ test('OCR 等待状态应保持足够宽度且钉住控件位于面板左上角'
   assert.match(selectionCss, /\.ocr-panel\s*\{[\s\S]*?min-width:\s*min\(290px,/u)
   assert.match(selectionHtml, /id="ocr-panel-pin"[^>]*>[\s\S]*?<svg/u)
   assert.match(selectionCss, /\.ocr-panel-pin\s*\{[\s\S]*?position:\s*absolute/u)
-  assert.doesNotMatch(selectionHtml, /id="ocr-pin-image"/u)
 })
