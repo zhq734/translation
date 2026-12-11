@@ -77,6 +77,7 @@ function closePin(): void {
   window.api.closeScreenshotPin(currentPinId)
 }
 
+document.getElementById('pin-close')?.addEventListener('click', closePin)
 root.addEventListener('pointerdown', (event) => {
   if (event.button !== 0 || currentPinId === null) return
   dragPointerId = event.pointerId

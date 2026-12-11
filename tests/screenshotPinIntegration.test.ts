@@ -8,7 +8,7 @@ import {
   computeExportScale,
   SCREENSHOT_ANNOTATION_LIMITS
 } from '../src/renderer/src/screenshotAnnotation.ts'
-import type { ScreenshotPinCreateRequest } from '../src/shared/types.ts'
+import type { ScreenshotPinCreateRequest, ScreenshotPinInitPayload } from '../src/shared/types.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 
 /** 读取源码文件。 */
@@ -26,6 +26,34 @@ test('贴图应注册独立 Renderer 入口与主题基础样式', () => {
   assert.match(html, /localeBootstrap\.js/u)
   assert.match(html, /themeBootstrap\.js/u)
   assert.match(html, /src\/pin\.ts/u)
+})
+
+/** 使用测试替身 mock 校验关闭按钮独立于拖动区且只关闭当前贴图；无返回值。@author zhenghq */
+test('贴图关闭按钮应独立于拖动区，点击只关闭当前贴图', ({ mock }) => {
+  assert.match(source('src/renderer/pin.html'), /<\/main>\s*<button\b[^>]*id="pin-close"[^>]*type="button"/u)
+  const { transformSync } = createRequire(`${process.cwd()}/package.json`)('esbuild') as typeof import('esbuild')
+  const renderer = source('src/renderer/src/pin.ts').replace(/^import .+$/gmu, '')
+  const button = new EventTarget()
+  const elements = {
+    'pin-root': Object.assign(new EventTarget(), { dataset: {}, style: {}, setAttribute: mock.fn() }),
+    'pin-image': {},
+    'pin-close': button
+  }
+  const closeScreenshotPin = mock.fn<(pinId: number) => void>()
+  const onScreenshotPinInit = mock.fn<(init: (payload: ScreenshotPinInitPayload) => void) => void>()
+  runInNewContext(transformSync(renderer, { loader: 'ts' }).code, {
+    document: { getElementById: (id: keyof typeof elements) => elements[id] },
+    window: Object.assign(new EventTarget(), { api: { closeScreenshotPin, onScreenshotPinInit } }),
+    applyWin7CompatibilityAttribute: mock.fn(),
+    startThemeRuntime: mock.fn(),
+    startLocaleRuntime: () => ({ translator: { t: (key: string) => key }, onLocaleChanged: mock.fn() })
+  })
+  onScreenshotPinInit.mock.calls[0].arguments[0]({
+    pinId: 17, dataUrl: '', width: 200, height: 100, bordered: true, scale: 1, opacity: 0.05
+  })
+  button.dispatchEvent(new Event('click'))
+  assert.equal(closeScreenshotPin.mock.callCount(), 1)
+  assert.equal(closeScreenshotPin.mock.calls[0].arguments[0], 17)
 })
 
 test('贴图应暴露创建与窗口交互 IPC，并限制发送窗口', () => {

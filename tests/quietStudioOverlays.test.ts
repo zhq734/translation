@@ -160,12 +160,16 @@ test('Quiet Studio 穿透字幕：紧凑统一底板，不绘制逐行黑条或�
 })
 
 /**
- * 验证贴图无新增装饰，通知自适应且 Win7/隐藏/减少动态降级有效；无参数、无返回值。
+ * 验证贴图仅有对称关闭图标，通知自适应且 Win7/隐藏/减少动态降级有效；无参数、无返回值。
  * @author zhenghq
  */
-test('Quiet Studio 贴图保持纯图片，Toast 与旧平台降级兼容', () => {
+test('Quiet Studio 贴图仅提供关闭按钮，Toast 与旧平台降级兼容', () => {
   const pin = readOverlay('pin', 'html')
-  assert.doesNotMatch(pin, /<(?:button|nav|header|footer)\b/u)
+  const buttons = pin.match(/<button\b[^>]*>[\s\S]*?<\/button>/gu) ?? []
+  assert.equal(buttons.length, 1)
+  assert.match(buttons[0], /\bid="pin-close"/u)
+  assert.match(buttons[0], /<svg viewBox="0 0 16 16" aria-hidden="true">\s*<path d="m4 4 8 8m0-8-8 8"\s*\/>/u)
+  assert.doesNotMatch(pin, /<(?:nav|header|footer)\b/u)
   const pinCss = readOverlay('pin', 'css')
   assert.match(rule(pinCss, '.pin-root'), /background:\s*transparent/u)
   assert.match(rule(pinCss, '.pin-image'), /object-fit:\s*contain/u)
