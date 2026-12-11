@@ -27,17 +27,22 @@ test('点击菜单栏“译”图标必须把已打开的设置页带到最前',
   // 因此用户显式打开设置页时必须把目标窗口自身置前并聚焦。
   // panel 落地后禁止 app.focus()：窗口级置前只允许影响设置窗口，不得把同应用
   // 其它可见窗口（翻译弹窗）一起带到最前。
-  assert.match(
-    createSource,
-    /if \(settingsWin\.isVisible\(\)\) \{[\s\S]*?if \(!bringToFront\) return settingsWin[\s\S]*?bringSettingsWindowToFrontSafely\(settingsWin,\s*\{[\s\S]*?raiseLevel:\s*explicitPopupSource/u,
-    '打开设置页必须走安全置前入口显示、聚焦窗口'
-  )
+  const reuseSource = createSource.slice(0, createSource.indexOf('const createdWindow = new BrowserWindow'))
+  assert.match(reuseSource,
+    /if \(!bringToFront\) return settingsWin[\s\S]*?bringSettingsWindowToFrontSafely\(settingsWin,\s*\{\s*\.\.\.frontOptions,\s*raiseLevel:\s*!visible\s*\|\|\s*explicitPopupSource/u,
+    '最小化、隐藏或可见的窗口都必须经安全入口处理，不过后台刷新不置前')
   assert.doesNotMatch(createSource, /app\.focus\(/u, '窗口级置前不得激活整个应用')
+  const bringSource = extractFunction(mainSource, 'function bringSettingsWindowToFrontSafely(')
+  const showSource = extractFunction(mainSource, 'function showOwnWindowForInteraction(')
+  assert.match(bringSource, /showOwnWindowForInteraction\(win,\s*\{[^}]*showVisible:\s*options\.traySource/u)
+  assert.match(bringSource, /raiseLevel:\s*!options\.traySource\s*&&\s*options\.raiseLevel/u,
+    '菜单栏可以在短保护期内显示，不得写入在此期间无法回收的置顶层级')
+  assert.match(showSource, /if \(!win\.isVisible\(\) \|\| options\.showVisible\) win\.show\(\)/u)
   // 最小化窗口的 isVisible() 仍为 true，必须先恢复再聚焦。
   assert.match(
-    createSource,
-    /if \(settingsWin\.isMinimized\(\)\) \{[\s\S]*?bringSettingsWindowToFrontSafely\(settingsWin,\s*\{[\s\S]*?raiseLevel:\s*true/u,
-    '最小化的设置页必须先恢复再聚焦'
+    showSource,
+    /if \(restore && win\.isMinimized\(\)\) win\.restore\(\)[\s\S]*?win\.show\(\)[\s\S]*?win\.focus\(\)/u,
+    '最小化的设置页必须先恢复，再显示和聚焦'
   )
   // 窗口可能在 await 期间被销毁，复用前必须校验，避免访问已销毁窗口。
   assert.match(
@@ -48,11 +53,11 @@ test('点击菜单栏“译”图标必须把已打开的设置页带到最前',
 })
 
 test('托盘、第二实例与 Dock activate 等用户入口都应请求置顶', () => {
-  assert.match(mainSource, /tray\.on\('click', \(\) => void openSettings\(\{ explicitEntry: true \}\)\)/u)
-  assert.match(mainSource, /tray\.on\('double-click', \(\) => void openSettings\(\{ explicitEntry: true \}\)\)/u)
+  assert.match(mainSource, /tray\.on\('click', \(\) => void openSettingsFromTray\(\)\)/u)
+  assert.match(mainSource, /tray\.on\('double-click', \(\) => void openSettingsFromTray\(\)\)/u)
   assert.match(
     mainSource,
-    /label:\s*t\.t\('menu\.settings'\),[\s\S]*?click:\s*\(\)\s*=>\s*void openSettings\(\{ explicitEntry: true \}\)/u
+    /label:\s*t\.t\('menu\.settings'\),\s*click:\s*\(\)\s*=>\s*void openSettingsFromTray\(\)/u
   )
   assert.match(
     mainSource,
@@ -77,7 +82,7 @@ test('新建设置窗口必须消费 bringToFront，非显式入口不得强行�
   // 不能把新建的设置页越过用户当前正在使用的应用。
   assert.match(
     createSource,
-    /if \(bringToFront\) \{[\s\S]*?bringSettingsWindowToFrontSafely\(settingsWin,\s*\{[\s\S]*?raiseLevel:\s*true[\s\S]*?\} else \{[\s\S]*?showOwnWindowForInteraction\(settingsWin,\s*\{\s*focus:\s*false,\s*moveTop:\s*false,\s*raiseLevel:\s*false\s*\}\)/u,
+    /if \(bringToFront\) \{\s*bringSettingsWindowToFrontSafely\(settingsWin, frontOptions\)\s*\} else \{\s*showOwnWindowForInteraction\(settingsWin,\s*\{\s*focus:\s*false,\s*moveTop:\s*false,\s*raiseLevel:\s*false\s*\}\)/u,
     '新建设置窗口必须按 bringToFront 决定是否安全置前'
   )
 })

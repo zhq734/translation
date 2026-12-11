@@ -279,11 +279,11 @@ test('已可见的后台设置页不得被静默显示重复顶到前台', () =>
   // 真机日志中设置页 isVisible=true、appActive=false，但弹窗关闭和 Dock 刷新
   // 仍反复走 show()。macOS 的 BrowserWindow.show() 会参与 key window 与 z-order
   // 重排，即使紧接着不 focus()/moveTop() 也可能让后台设置页闪现。统一入口必须
-  // 对已可见窗口保持静默；真正显式置前仍由后续 moveTop()/focus() 完成。
+  // 对已可见窗口保持静默，只有菜单栏显式点击才允许重复 show()。
   assert.match(
     helperSource,
-    /if \(!win\.isVisible\(\)\) win\.show\(\)/u,
-    '统一入口只能在窗口不可见时调用 show()'
+    /if \(!win\.isVisible\(\) \|\| options\.showVisible\) win\.show\(\)/u,
+    '已可见窗口只能在显式请求显示时再次调用 show()'
   )
   assert.doesNotMatch(
     existingBranch,
@@ -300,6 +300,9 @@ test('设置页建窗在刷新 Dock 前后都必须复核划词保护状态', ()
   const firstAwaitIndex = createSource.indexOf('await refreshMacOSDockVisibility()', existingIndex)
   const secondAwaitIndex = createSource.indexOf('await refreshMacOSDockVisibility()', firstAwaitIndex + 1)
   const afterFirstAwait = createSource.slice(firstAwaitIndex, secondAwaitIndex)
+  const bringSource = stripComments(
+    extractFunction(mainSource, 'function bringSettingsWindowToFrontSafely(')
+  )
 
   assert.ok(existingIndex >= 0 && firstAwaitIndex > existingIndex)
   assert.match(
@@ -309,9 +312,11 @@ test('设置页建窗在刷新 Dock 前后都必须复核划词保护状态', ()
   )
   assert.match(
     afterFirstAwait,
-    /bringToFrontEpochAtStart\s*!==\s*settingsBringToFrontEpoch[\s\S]*?isSelectionWindowRaiseGuardActive\(\)/u,
-    'Dock 刷新返回后必须再次校验代际与划词保护期'
+    /bringSettingsWindowToFrontSafely\(settingsWin,\s*\{\s*\.\.\.frontOptions,/u,
+    'Dock 刷新返回后必须携带原请求通过统一门禁置前'
   )
+  assert.match(bringSource, /!canCompleteSettingsBringToFront\([\s\S]*?options\.bringToFrontEpoch[\s\S]*?\breturn false\b[\s\S]*?showOwnWindowForInteraction\(/u,
+    '任何显式置前均须在显示与聚焦前复核原请求')
 })
 
 test('弹窗关闭开始与真实隐藏后都必须回收设置页临时层级', () => {
@@ -475,24 +480,20 @@ test('划词置前保护期内不得通过 showInactive 把设置页顶到前台
     '保护期内必须推迟整个 Dock 呈现重放')
 })
 
-test('设置页所有显式置前出口都必须受划词代际与保护期约束', () => {
+test('新建设置页的两次显式置前必须使用同一份请求状态', () => {
   const createStart = mainSource.indexOf('async function createSettingsWindow(')
   const createEnd = mainSource.indexOf('/**\n * 打开设置窗口。', createStart)
   assert.ok(createStart >= 0 && createEnd > createStart)
   const createSource = stripComments(mainSource.slice(createStart, createEnd))
 
-  // 复用分支的三个出口（最小化恢复、已可见置前、隐藏后重开）、新建分支
-  // readyToShow 之后的首次显示、以及 Dock 刷新后的最终置前，都必须能识别
-  // 划词已开始；否则用户在这些 await 窗口期划词时，设置页仍会被延迟置前，
-  // 进而把整个应用带到最前。共 5 处显式置前出口。
-  const guardedEpochCount =
-    (createSource.match(/bringToFrontEpochAtStart\s*!==\s*settingsBringToFrontEpoch/gu) ?? []).length
-  assert.ok(
-    guardedEpochCount >= 5,
-    `设置页每个显式置前出口都必须先校验代际，当前仅 ${guardedEpochCount} 处`
-  )
+  assert.match(createSource,
+    /const bringToFrontEpochAtStart = settingsBringToFrontEpoch\s*const frontOptions = \{[^}]*bringToFrontEpoch: bringToFrontEpochAtStart/u,
+    '必须在异步等待前记录请求代际，不能用等待后的代际覆盖旧请求')
+  assert.match(createSource,
+    /await readyToShow[\s\S]*?bringSettingsWindowToFrontSafely\(settingsWin, frontOptions\)[\s\S]*?await yieldToEventLoop\(\)[\s\S]*?bringSettingsWindowToFrontSafely\(settingsWin, frontOptions\)/u,
+    '首帧和 Dock 刷新后的置前都必须携带原请求通过统一门禁')
 
-  // 首次显示位于 readyToShow 之后；此时若已进入划词，不得 focus()/moveTop()。
+  // 后台首显不走显式置前入口，仍需保护 show()。
   const readyIndex = createSource.indexOf('await readyToShow')
   const firstShowIndex = createSource.indexOf('showOwnWindowForInteraction(settingsWin,', readyIndex)
   assert.ok(readyIndex >= 0 && firstShowIndex > readyIndex, '新建分支首次显示必须在 readyToShow 之后')
@@ -664,7 +665,7 @@ test('所有设置页显式打开入口必须先恢复被划词隐藏的设置�
   const activateSource = stripComments(
     extractFunction(mainSource, 'function activateExistingPageOrOpenSettings(): void {')
   )
-  const traySource = stripComments(extractFunction(mainSource, 'function createTray(): void {'))
+  const traySource = stripComments(extractFunction(mainSource, 'async function openSettingsFromTray('))
 
   assert.match(openSource, /resumeSettingsWindowAfterExternalSelection\(\)/u,
     '托盘、菜单、Dock、弹窗设置入口都必须先解除划词隐藏状态')
@@ -676,6 +677,6 @@ test('所有设置页显式打开入口必须先恢复被划词隐藏的设置�
     activateSource,
     /openSettings\(\{[\s\S]*?bringToFront:\s*true[\s\S]*?explicitEntry:\s*true[\s\S]*?source:\s*'dock'[\s\S]*?dockActivationEpoch[\s\S]*?\}\)/u,
     '真实 Dock 激活属于显式入口，必须显式传参并携带激活代际')
-  assert.match(traySource, /openSettings\(\{ explicitEntry: true \}\)/u,
+  assert.match(traySource, /openSettings\(\{ source: 'tray', explicitEntry: true \}\)/u,
     '托盘点击属于显式入口，必须显式传参')
 })

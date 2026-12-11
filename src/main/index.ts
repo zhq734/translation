@@ -1911,6 +1911,7 @@ function isSelectionWindowRaiseGuardActive(): boolean {
  * @param explicitPopupSource 是否来自翻译弹窗内真实点击。
  * @param initialLaunchSource 是否来自应用启动后的首次设置页打开。
  * @param dockActivationEpoch 本次 Dock 请求的激活代际；非 Dock 来源时缺省。
+ * @param traySource 是否来自 macOS 菜单栏的明确点击。
  * @returns 仍可安全执行显式置前时返回 true。
  * @author zhenghq
  */
@@ -1918,7 +1919,8 @@ function canCompleteSettingsBringToFront(
   bringToFrontEpoch: number,
   explicitPopupSource: boolean,
   initialLaunchSource = false,
-  dockActivationEpoch?: number
+  dockActivationEpoch?: number,
+  traySource = false
 ): boolean {
   // 统一门禁集中处理划词隐藏、启动首开、Dock 激活事件延迟以及真正失活等条件，
   // 避免不同异步出口各自维护一套略有差异的判断而产生首次点击被吞的问题。
@@ -1926,6 +1928,7 @@ function canCompleteSettingsBringToFront(
     settingsWindowHiddenForSelection,
     explicitPopupSource,
     initialLaunchSource,
+    traySource,
     selectionGuardActive: isSelectionWindowRaiseGuardActive(),
     selectionInteractionIdle: selectionInteraction.snapshot().state === 'idle',
     // Windows/Linux 不派发 macOS 的应用激活事件，不能把初始 false 当成失活；
@@ -1953,6 +1956,7 @@ function canCompleteSettingsBringToFront(
  * @param options.explicitPopupSource 是否为弹窗内真实点击。
  * @param options.initialLaunchSource 是否为应用启动后的首次设置页打开。
  * @param options.dockActivationEpoch 本次 Dock 请求的激活代际。
+ * @param options.traySource 是否为 macOS 菜单栏显式打开设置。
  * @returns 实际执行置前时返回 true；意图已失效时返回 false。
  * @author zhenghq
  */
@@ -1967,6 +1971,7 @@ function bringSettingsWindowToFrontSafely(
     explicitPopupSource: boolean
     initialLaunchSource?: boolean
     dockActivationEpoch?: number
+    traySource?: boolean
   }
 ): boolean {
   if (
@@ -1975,7 +1980,8 @@ function bringSettingsWindowToFrontSafely(
       options.bringToFrontEpoch,
       options.explicitPopupSource,
       options.initialLaunchSource,
-      options.dockActivationEpoch
+      options.dockActivationEpoch,
+      options.traySource
     )
   ) {
     return false
@@ -1985,7 +1991,12 @@ function bringSettingsWindowToFrontSafely(
   forceRestoreSettingsWindowFocus(process.platform, win)
   releaseSettingsWindowFocusAfterSettingsBlur()
   releaseSelectionFocusLease()
-  showOwnWindowForInteraction(win, options)
+  // 菜单栏点击用 show() 激活普通窗口，不设短保护期内无法及时回收的置顶层级。
+  showOwnWindowForInteraction(win, {
+    ...options,
+    showVisible: options.traySource,
+    raiseLevel: !options.traySource && options.raiseLevel
+  })
   return true
 }
 
@@ -6520,12 +6531,19 @@ function whenWindowReadyToShow(win: BrowserWindow): Promise<void> {
  * @param options.restore 是否先恢复最小化窗口；缺省为 true。
  * @param options.moveTop 是否在 macOS 上用 moveTop() 把目标窗口提到 z-order 最前；缺省为 true。
  * @param options.raiseLevel 是否在 macOS 上临时把面板提升到 screen-saver 层级；缺省为 false。
+ * @param options.showVisible 是否在菜单栏显式点击后对已可见窗口也调用 show()；缺省为 false。
  * @returns 无返回值。
  * @author zhenghq
  */
 function showOwnWindowForInteraction(
   win: BrowserWindow,
-  options: { focus?: boolean; restore?: boolean; moveTop?: boolean; raiseLevel?: boolean } = {}
+  options: {
+    focus?: boolean
+    restore?: boolean
+    moveTop?: boolean
+    raiseLevel?: boolean
+    showVisible?: boolean
+  } = {}
 ): void {
   if (win.isDestroyed()) return
   const focus = options.focus ?? true
@@ -6548,10 +6566,9 @@ function showOwnWindowForInteraction(
   // 普通窗口显式置前必须使用 show() 让目标窗口成为可交互窗口；showInactive()
   // 不会取得键盘焦点，窗口会继续留在其它应用后面。翻译弹窗等非激活 panel
   // 仍由各自模块直接 showInactive()，不经过本入口。
-  // 已可见窗口再次 show() 也会参与 macOS key window 与 z-order 重排，
-  // 后台刷新因此可能把设置页闪现到前台应用之上。只有窗口实际不可见时才显示；
-  // 显式入口仍通过后续 moveTop()/focus() 表达置前。
-  if (!win.isVisible()) win.show()
+  // 菜单栏点击不会先激活应用，已可见的后台设置页也需要 show() 才能取得焦点。
+  // 其它路径不重复 show()，避免后台刷新将设置页带到前台。
+  if (!win.isVisible() || options.showVisible) win.show()
   // moveTop() 只调整目标窗口自身的 z-order，不激活应用，也不会拉起同应用
   // 其它可见窗口，因此能补齐“显式打开窗口放到最前”的窗口级语义。
   if (isMac && moveTop) win.moveTop()
@@ -6668,14 +6685,14 @@ function scheduleSettingsPanelRaiseLevelReset(): void {
 /**
  * 创建或复用设置窗口。
  * @param bringToFront 是否把设置窗口置前并聚焦；仅后台建窗等非用户入口传 false。
- * @param source 打开来源；弹窗内显式点击传 `popup`，应用启动首开传 `initial-launch`，Dock 激活传 `dock`。
+ * @param source 打开来源：弹窗 `popup`、启动首开 `initial-launch`、Dock `dock` 或菜单栏 `tray`。
  * @param dockActivationEpoch Dock 激活请求代际；仅 Dock 来源需要传入。
  * @returns 设置窗口实例。
  * @author zhenghq
  */
 async function createSettingsWindow(
   bringToFront: boolean,
-  source?: 'popup' | 'initial-launch' | 'dock',
+  source?: 'popup' | 'initial-launch' | 'dock' | 'tray',
   dockActivationEpoch?: number
 ): Promise<BrowserWindow> {
   // 弹窗内点击设置入口是显式用户操作。hidePopupForInternalWindowSwitch() 会续期
@@ -6685,12 +6702,21 @@ async function createSettingsWindow(
   // 启动首开是用户启动应用的直接结果，需要豁免启动阶段的生命周期噪声；它不能
   // 复用弹窗来源，否则会绕过划词保护期等安全门禁。
   const initialLaunchSource = source === 'initial-launch'
+  const traySource = isMac && source === 'tray'
   // Dock 来源携带点击时登记的代际；只有仍是最新 Dock 请求时，才能豁免
   // did-become-active 晚到造成的短暂失活误判。
   const dockActivationEpochAtStart = source === 'dock' ? dockActivationEpoch : undefined
   // 记录本次显式置前的代际：划词动作会在 suppressSelectionActivationWindowGap()
   // 中递增代际，使已经进入 await 等待的旧置前动作在收尾时自动失效。
   const bringToFrontEpochAtStart = settingsBringToFrontEpoch
+  const frontOptions = {
+    raiseLevel: true,
+    bringToFrontEpoch: bringToFrontEpochAtStart,
+    explicitPopupSource,
+    initialLaunchSource,
+    traySource,
+    dockActivationEpoch: dockActivationEpochAtStart
+  }
   if (settingsWin && !settingsWin.isDestroyed()) {
     const existingWindow = settingsWin
     // Dock 刷新是异步边界，进入前先让已经失效的显式置前意图直接退出；
@@ -6702,81 +6728,22 @@ async function createSettingsWindow(
         bringToFrontEpochAtStart,
         explicitPopupSource,
         initialLaunchSource,
-        dockActivationEpochAtStart
+        dockActivationEpochAtStart,
+        traySource
       )
     ) {
       return existingWindow
     }
     await refreshMacOSDockVisibility()
     if (settingsWin !== existingWindow || existingWindow.isDestroyed()) return existingWindow
-    // 最小化的窗口 isVisible() 仍为 true，必须先恢复再聚焦，否则 Dock 激活看似无反应。
-    if (settingsWin.isMinimized()) {
-      // 划词已经开始（或本次置前已被新划词代际失效）时不得恢复并置前：
-      // restore() 会把窗口重新排到前台应用之上，连带把阅读器一起带上来。
-      if (
-        bringToFront &&
-        !explicitPopupSource &&
-        ((bringToFrontEpochAtStart !== settingsBringToFrontEpoch && !initialLaunchSource) ||
-          isSelectionWindowRaiseGuardActive())
-      ) {
-        return settingsWin
-      }
-      if (bringToFront) {
-        bringSettingsWindowToFrontSafely(settingsWin, {
-          raiseLevel: true,
-          bringToFrontEpoch: bringToFrontEpochAtStart,
-          explicitPopupSource,
-          initialLaunchSource,
-          dockActivationEpoch: dockActivationEpochAtStart
-        })
-      }
-      return settingsWin
-    }
-    if (settingsWin.isVisible()) {
-      // 内部 activate 只负责让设置页存在，不把已可见窗口强制置前。
-      if (!bringToFront) return settingsWin
-      // 用户已经开始划词时，本次置前已经过期：只保持可见，不 moveTop/focus。
-      if (
-        !explicitPopupSource &&
-        ((bringToFrontEpochAtStart !== settingsBringToFrontEpoch && !initialLaunchSource) ||
-          isSelectionWindowRaiseGuardActive())
-      ) {
-        return settingsWin
-      }
-      // 只提升设置窗口自身，不激活整个应用，避免把翻译弹窗一起带到最前。
-      // activate 路径（非弹窗内显式点击）不得把已可见设置页提升到 screen-saver：
-      // 真机日志显示迟到 activate 误放行后，正是这里对普通窗口执行
-      // show()+moveTop()+focus()+screen-saver，把设置页顶到划词应用之上。最高
-      // 层级只保留给弹窗内显式点击等真实用户入口，activate 路径改用窗口级
-      // moveTop() 表达“放到最前”，不再越过整个前台应用。
-      logCandidateProbe('settings-reuse-raise', settingsWin.isVisible())
-      bringSettingsWindowToFrontSafely(settingsWin, {
-        raiseLevel: explicitPopupSource,
-        bringToFrontEpoch: bringToFrontEpochAtStart,
-        explicitPopupSource,
-        initialLaunchSource,
-        dockActivationEpoch: dockActivationEpochAtStart
-      })
-      return settingsWin
-    }
-    // 窗口可能被用户隐藏后重新打开，只提升设置窗口自身。
-    if (
-      bringToFront &&
-      !explicitPopupSource &&
-      ((bringToFrontEpochAtStart !== settingsBringToFrontEpoch && !initialLaunchSource) ||
-        isSelectionWindowRaiseGuardActive())
-    ) {
-      return settingsWin
-    }
-    if (bringToFront) {
-      bringSettingsWindowToFrontSafely(settingsWin, {
-        raiseLevel: true,
-        bringToFrontEpoch: bringToFrontEpochAtStart,
-        explicitPopupSource,
-        initialLaunchSource,
-        dockActivationEpoch: dockActivationEpochAtStart
-      })
-    }
+    if (!bringToFront) return settingsWin
+    // 最小化窗口也可能报告可见；已上屏时仅弹窗点击需要临时提升层级。
+    const visible = settingsWin.isVisible() && !settingsWin.isMinimized()
+    if (visible) logCandidateProbe('settings-reuse-raise', visible)
+    bringSettingsWindowToFrontSafely(settingsWin, {
+      ...frontOptions,
+      raiseLevel: !visible || explicitPopupSource
+    })
     return settingsWin
   }
 
@@ -6879,7 +6846,7 @@ async function createSettingsWindow(
   if (
     !explicitPopupSource &&
     ((bringToFrontEpochAtStart !== settingsBringToFrontEpoch && !initialLaunchSource) ||
-      isSelectionWindowRaiseGuardActive() ||
+      (!traySource && isSelectionWindowRaiseGuardActive()) ||
       selectionInteraction.snapshot().state !== 'idle')
   ) {
     logCandidateProbe('settings-reveal-deferred', false)
@@ -6889,13 +6856,7 @@ async function createSettingsWindow(
   // 非显式后台建窗时 bringToFront 为 false：只让窗口存在，不抢焦点、
   // 不用 moveTop 越过用户当前正在使用的应用；启动首开等显式入口才置前。
   if (bringToFront) {
-    bringSettingsWindowToFrontSafely(settingsWin, {
-      raiseLevel: true,
-      bringToFrontEpoch: bringToFrontEpochAtStart,
-      explicitPopupSource,
-      initialLaunchSource,
-      dockActivationEpoch: dockActivationEpochAtStart
-    })
+    bringSettingsWindowToFrontSafely(settingsWin, frontOptions)
   } else {
     showOwnWindowForInteraction(settingsWin, { focus: false, moveTop: false, raiseLevel: false })
   }
@@ -6911,24 +6872,7 @@ async function createSettingsWindow(
     // 才完全生效。让出一轮事件循环后做最终置前，避免紧随其后的 moveTop 被系统覆盖。
     await yieldToEventLoop()
     if (settingsWin !== createdWindow || createdWindow.isDestroyed()) return createdWindow
-    // 等待期间用户可能已经开始划词。此时绝不能再 moveTop()/focus()，否则会把
-    // 设置页顶到用户正在划词的其它应用之上，正是本变更要消除的偶现根因。
-    if (
-      !explicitPopupSource &&
-      ((bringToFrontEpochAtStart !== settingsBringToFrontEpoch && !initialLaunchSource) ||
-        isSelectionWindowRaiseGuardActive())
-    ) {
-      return createdWindow
-    }
-    if (
-      bringSettingsWindowToFrontSafely(settingsWin, {
-        raiseLevel: true,
-        bringToFrontEpoch: bringToFrontEpochAtStart,
-        explicitPopupSource,
-        initialLaunchSource,
-        dockActivationEpoch: dockActivationEpochAtStart
-      })
-    ) {
+    if (bringSettingsWindowToFrontSafely(settingsWin, frontOptions)) {
       logSettingsPanelBringToFront('initial-launch-final')
     }
   }
@@ -6938,21 +6882,21 @@ async function createSettingsWindow(
 /**
  * 打开设置窗口。
  * @param options 打开选项；`bringToFront` 为 false 时复用已可见窗口不会强制置顶。
- * @param options.source 打开来源；弹窗内显式点击传 `popup`，应用启动首开传 `initial-launch`，Dock 激活传 `dock`。
+ * @param options.source 打开来源：弹窗 `popup`、启动首开 `initial-launch`、Dock `dock` 或菜单栏 `tray`。
  * @param options.dockActivationEpoch Dock 激活请求代际；仅 Dock 来源需要传入。
  * @param options.explicitEntry 是否来自托盘、菜单、Dock、第二实例或弹窗按钮等
  * 用户可见入口；只有显式入口可以解除外部划词对设置页的临时隐藏。
- * @returns 无返回值。
+ * @returns 本次创建或复用的设置窗口。
  * @author zhenghq
  */
 async function openSettings(
   options: {
     bringToFront?: boolean
-    source?: 'popup' | 'initial-launch' | 'dock'
+    source?: 'popup' | 'initial-launch' | 'dock' | 'tray'
     dockActivationEpoch?: number
     explicitEntry?: boolean
   } = {}
-): Promise<void> {
+): Promise<BrowserWindow> {
   // openSettings() 是所有设置页显式入口的统一汇聚点：托盘、菜单、Dock、
   // 第二实例和弹窗内按钮都会经过这里。外部划词可能暂时隐藏后台设置页，
   // 显式入口必须在这里解除暂停；activate 自动路径没有该证明，必须保持隐藏。
@@ -6961,7 +6905,7 @@ async function openSettings(
   // 刷新 Dock 并让出事件循环；若用户在此期间切换应用并划词，提前恢复会让
   // macOS 立即把后台设置页选为 key window，造成首次划词设置页闪现。
   // 真正的恢复与置前由 createSettingsWindow() 在确认意图仍有效后统一执行。
-  await createSettingsWindow(
+  return createSettingsWindow(
     options.bringToFront ?? true,
     options.source,
     options.dockActivationEpoch
@@ -7705,6 +7649,30 @@ function loadTrayIcon(): NativeImage {
 }
 
 /**
+ * 响应托盘显式点击，打开设置页并按需展示快捷动作指南。
+ * @param showGuide 是否在设置页面加载完成后打开指南。
+ * @returns 设置窗口打开流程及指南消息登记完成后的 Promise。
+ * @author zhenghq
+ */
+async function openSettingsFromTray(showGuide = false): Promise<void> {
+  try {
+    const win = await openSettings({ source: 'tray', explicitEntry: true })
+    if (!showGuide || win.isDestroyed() || !win.isVisible() || win.isMinimized()) return
+    const contents = win.webContents
+    /** 向本次打开且仍可用的窗口发送指南消息；无参数和返回值。@author zhenghq */
+    const openGuide = (): void => {
+      if (win.isDestroyed() || !win.isVisible() || win.isMinimized()) return
+      contents.send('shortcut-guide:open')
+    }
+    // 首帧就绪不代表渲染器已注册指南监听，冷启动时需等主框架加载完成。
+    if (contents.isLoadingMainFrame()) contents.once('did-finish-load', openGuide)
+    else openGuide()
+  } catch (error) {
+    console.error('[settings] 从托盘打开设置窗口失败:', error)
+  }
+}
+
+/**
  * 创建仅显示模板图标的菜单栏状态项，减少 macOS 菜单栏占用宽度。
  * 左键单击或双击图标时直接打开设置主页面，右键仍弹出托盘菜单。
  * @returns 无返回值。
@@ -7719,8 +7687,8 @@ function createTray(): void {
   } else {
     tray?.setContextMenu(buildTrayMenu())
   }
-  tray.on('click', () => void openSettings({ explicitEntry: true }))
-  tray.on('double-click', () => void openSettings({ explicitEntry: true }))
+  tray.on('click', () => void openSettingsFromTray())
+  tray.on('double-click', () => void openSettingsFromTray())
 }
 
 /**
@@ -7820,21 +7788,8 @@ function buildTrayMenu(): Menu {
     { label: t.t('menu.targetLanguage'), submenu: targetSubmenu },
     { label: t.t('menu.sourceLanguage'), submenu: sourceSubmenu },
     { type: 'separator' },
-    {
-      label: t.t('menu.shortcutGuide'),
-      click: () => {
-        void openSettings({ bringToFront: true, explicitEntry: true })
-          .then(() => {
-            if (settingsWin && !settingsWin.isDestroyed()) {
-              settingsWin.webContents.send('shortcut-guide:open')
-            }
-          })
-          .catch((error: unknown) => {
-            console.error('[settings] 打开快捷动作使用指南失败:', error)
-          })
-      }
-    },
-    { label: t.t('menu.settings'), click: () => void openSettings({ explicitEntry: true }) },
+    { label: t.t('menu.shortcutGuide'), click: () => void openSettingsFromTray(true) },
+    { label: t.t('menu.settings'), click: () => void openSettingsFromTray() },
     { label: t.t('menu.quit'), click: () => stopApplicationService() }
   ])
 }

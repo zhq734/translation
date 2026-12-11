@@ -484,14 +484,10 @@ test('启动首开必须使用独立来源，不能因启动期失活事件被�
     '启动首开只能豁免应用失活门禁，仍必须阻止划词保护期或进行中交互抢前台；非 macOS 不得误判失活'
   )
 
-  const initialLaunchEpochBypassCount =
-    (createSource.match(
-      /bringToFrontEpochAtStart\s*!==\s*settingsBringToFrontEpoch\s*&&\s*!initialLaunchSource/gu
-    ) ?? []).length
-  assert.ok(
-    initialLaunchEpochBypassCount >= 5,
-    `启动首开的所有显式置前出口都必须忽略启动期代际噪声，当前仅 ${initialLaunchEpochBypassCount} 处`
-  )
+  assert.match(createSource, /const frontOptions = \{[^}]*\binitialLaunchSource,/u,
+    '各显式置前出口必须向统一门禁传递启动首开来源')
+  assert.match(createSource, /bringToFrontEpochAtStart\s*!==\s*settingsBringToFrontEpoch\s*&&\s*!initialLaunchSource/u,
+    '首帧显示前的划词检查也必须区分启动期代际噪声')
 })
 
 test('弹窗真实隐藏前后必须短暂撤销设置页的 key window 候选资格', () => {

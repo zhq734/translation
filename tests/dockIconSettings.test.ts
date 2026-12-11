@@ -75,10 +75,10 @@ test('复用设置窗口先刷新策略再置前，新建设置窗口先置前�
   // 用户显式入口默认请求把设置页带到最前，内部 activate 才显式传 false 复用。
   assert.match(
     source,
-    /async function openSettings\([\s\S]*?await createSettingsWindow\(\s*options\.bringToFront \?\? true,\s*options\.source,\s*options\.dockActivationEpoch\s*\)/u
+    /async function openSettings\([\s\S]*?return createSettingsWindow\(\s*options\.bringToFront \?\? true,\s*options\.source,\s*options\.dockActivationEpoch\s*\)/u
   )
   const openSettingsBlock = source.match(
-    /async function openSettings\([\s\S]*?\): Promise<void> \{([\s\S]*?)\n\}/u
+    /async function openSettings\([\s\S]*?\): Promise<BrowserWindow> \{([\s\S]*?)\n\}/u
   )
   assert.ok(openSettingsBlock)
   assert.doesNotMatch(openSettingsBlock[1], /app\.focus/u)
@@ -128,18 +128,10 @@ test('启动首开设置页在 Dock 策略刷新后仅在未进入划词时再�
     finalShowIndex > refreshIndex,
     '启动首开在 Dock 策略刷新后必须再次通过统一入口置前，避免窗口被重新压到其它应用之后'
   )
-  // 最终置前发生在多个 await 之后，用户可能已经开始划词；必须先校验本次
-  // 置前代际未被划词失效，且不处于划词置前保护期，才能 moveTop()/focus()。
-  const finalShowSource = createPath.slice(refreshIndex, finalShowIndex + 80)
   assert.match(
-    finalShowSource,
-    /bringToFrontEpochAtStart !== settingsBringToFrontEpoch/u,
-    '最终置前前必须校验划词代际'
-  )
-  assert.match(
-    finalShowSource,
-    /isSelectionWindowRaiseGuardActive\(\)/u,
-    '最终置前前必须校验划词保护期'
+    createPath.slice(refreshIndex),
+    /await yieldToEventLoop\(\)[\s\S]*?bringSettingsWindowToFrontSafely\(settingsWin, frontOptions\)/u,
+    '最终置前必须用刷新前的请求状态复核划词门禁'
   )
 })
 

@@ -7,6 +7,7 @@ const idleState = {
   settingsWindowHiddenForSelection: false,
   explicitPopupSource: false,
   initialLaunchSource: false,
+  traySource: false,
   selectionGuardActive: false,
   selectionInteractionIdle: true,
   appActive: true,
@@ -50,7 +51,7 @@ test('应用仍处于激活状态时，被新 Dock 请求取代的旧请求也�
   )
 })
 
-test('非 Dock 来源在应用激活事件为 false 时仍须拒绝置前', () => {
+test('未标记来源的请求在应用未激活时仍须拒绝置前', () => {
   assert.equal(
     shouldCompleteSettingsBringToFront({
       ...idleState,
@@ -58,6 +59,25 @@ test('非 Dock 来源在应用激活事件为 false 时仍须拒绝置前', () =
     }),
     false
   )
+})
+
+test('状态栏点击不要求应用已激活，也不会被上一次划词的短保护期吞掉', () => {
+  assert.equal(shouldCompleteSettingsBringToFront({
+    ...idleState,
+    traySource: true,
+    appActive: false,
+    selectionGuardActive: true
+  }), true)
+})
+
+test('状态栏打开仍须拒绝旧代际、被隐藏的窗口和正在进行的划词', () => {
+  for (const invalidation of [
+    { currentBringToFrontEpoch: 4 },
+    { settingsWindowHiddenForSelection: true },
+    { selectionInteractionIdle: false }
+  ]) {
+    assert.equal(shouldCompleteSettingsBringToFront({ ...idleState, traySource: true, ...invalidation }), false)
+  }
 })
 
 test('Dock 请求不得越过划词保护期或进行中的划词交互', () => {

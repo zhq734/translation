@@ -83,22 +83,20 @@ test('activate 路径复用已可见设置页不得提升到 screen-saver 层级
   assert.ok(createStart >= 0 && createEnd > createStart)
   const createSource = stripComments(indexSource.slice(createStart, createEnd))
 
-  const visibleIndex = createSource.indexOf('if (settingsWin.isVisible()) {')
-  assert.ok(visibleIndex >= 0, '复用分支必须保留可见性判断')
-  const visibleBranch = createSource.slice(visibleIndex, visibleIndex + 600)
+  const reusePath = createSource.slice(0, createSource.indexOf('const createdWindow = new BrowserWindow'))
 
   // activate 路径复用已可见设置页时，最高层级提升是“把设置页顶到最前”的直接
   // 放大器：它会对普通窗口执行 show()+moveTop()+focus()+screen-saver。该分支
   // 必须改为不提升层级的窗口级置前。
-  assert.doesNotMatch(
-    visibleBranch,
-    /showOwnWindowForInteraction\(settingsWin,\s*\{\s*raiseLevel:\s*true\s*\}\)/u,
-    'activate 路径复用已可见设置页不得执行 raiseLevel: true'
+  assert.match(
+    reusePath,
+    /const visible = settingsWin\.isVisible\(\) && !settingsWin\.isMinimized\(\)/u,
+    '最小化窗口不能按已上屏窗口处理'
   )
   assert.match(
-    visibleBranch,
-    /bringSettingsWindowToFrontSafely\(settingsWin,\s*\{[\s\S]*?raiseLevel:\s*explicitPopupSource/u,
-    '复用已可见设置页必须改为不提升层级的窗口级置前'
+    reusePath,
+    /bringSettingsWindowToFrontSafely\(settingsWin,\s*\{[^}]*raiseLevel:\s*!visible\s*\|\|\s*explicitPopupSource\s*\}\)/u,
+    '已上屏窗口只在弹窗显式点击时提升层级'
   )
 })
 
@@ -112,7 +110,7 @@ test('弹窗内显式点击设置入口仍保留层级提升', () => {
   // 显式入口仍可越过层级，保证“点了没反应”不会回归。
   assert.match(
     createSource,
-    /raiseLevel:\s*explicitPopupSource/u,
+    /raiseLevel:\s*!visible\s*\|\|\s*explicitPopupSource/u,
     '弹窗内显式点击设置仍必须保留层级提升'
   )
 })

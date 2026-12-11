@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 import { readMainSource } from './helpers/mainSource.ts'
 import { DEFAULT_SETTINGS, SETTINGS_SCHEMA_VERSION, normalizeSettings } from '../src/shared/settingsDefaults.ts'
 import { tForTest } from './helpers/i18n.ts'
@@ -10,6 +13,7 @@ const settingsSource = readFileSync('src/renderer/src/settings.ts', 'utf8')
 const settingsCss = readFileSync('src/renderer/src/settings.css', 'utf8')
 const main = readMainSource()
 const types = readFileSync('src/shared/types.ts', 'utf8')
+const ts: typeof import('typescript') = createRequire(`${process.cwd()}/package.json`)('typescript')
 
 test('设置 schema 升级后应补齐快捷动作引导状态', () => {
   assert.equal(SETTINGS_SCHEMA_VERSION, 30)
@@ -32,14 +36,48 @@ test('首次启动应自动展示快捷动作引导且可关闭后不再自动�
 
 test('设置页和托盘都必须提供重新查看快捷动作引导的入口', () => {
   assert.match(settingsHtml, /id="reopen-shortcut-guide"/u)
-  assert.match(main, /menu\.shortcutGuide/u)
-  assert.match(main, /openSettings\(\{ bringToFront: true, explicitEntry: true \}\)/u)
-  assert.match(main, /shortcut-guide:open/u)
-  assert.match(
-    main,
-    /openSettings\(\{ bringToFront: true, explicitEntry: true \}\)\s*\.then\(\(\)\s*=>\s*\{[\s\S]*?settingsWin\.webContents\.send\('shortcut-guide:open'\)/u,
-    '托盘首次打开设置页时必须等待窗口就绪后再发送引导事件'
-  )
+  assert.match(main, /label:\s*t\.t\('menu\.shortcutGuide'\),\s*click:\s*\(\)\s*=>\s*void openSettingsFromTray\(true\)/u)
+  assert.match(settingsSource, /window\.api\.onShortcutGuideOpen\(showShortcutGuide\)/u)
+})
+
+test('状态栏快捷动作指南在页面加载完成后打开，普通设置入口不弹出指南', async () => {
+  const source = main.match(/async function openSettingsFromTray\([\s\S]*?\n\}/u)?.[0]
+  assert.ok(source, '状态栏入口必须共用打开设置页的流程')
+  const code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  let loading = true
+  let destroyed = false
+  const messages: string[] = []
+  const webContents = Object.assign(new EventEmitter(), {
+    isLoadingMainFrame: () => loading,
+    send: (channel: string) => messages.push(channel)
+  })
+  const win = { webContents, isDestroyed: () => destroyed, isVisible: () => true, isMinimized: () => false }
+  const openFromTray: (showGuide?: boolean) => Promise<void> = runInNewContext(`${code}\nopenSettingsFromTray`, {
+    isMac: true,
+    console,
+    openSettings: (options: { source?: string; explicitEntry?: boolean }) => {
+      assert.equal(options.source, 'tray')
+      assert.equal(options.explicitEntry, true)
+      return Promise.resolve(win)
+    }
+  })
+
+  await openFromTray(true)
+  assert.deepEqual(messages, [], '渲染器未加载时不得提前发送指南消息')
+  loading = false
+  webContents.emit('did-finish-load')
+  assert.deepEqual(messages, ['shortcut-guide:open'])
+
+  await openFromTray()
+  assert.deepEqual(messages, ['shortcut-guide:open'])
+  await openFromTray(true)
+  assert.deepEqual(messages, ['shortcut-guide:open', 'shortcut-guide:open'])
+
+  loading = true
+  await openFromTray(true)
+  destroyed = true
+  webContents.emit('did-finish-load')
+  assert.equal(messages.length, 2, '不得向等待期间已关闭的旧窗口发送指南消息')
 })
 
 test('快捷动作引导必须清楚区分划词、快捷 OCR 与截图编辑', () => {

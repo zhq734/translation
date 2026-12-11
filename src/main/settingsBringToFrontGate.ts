@@ -6,6 +6,8 @@ export interface SettingsBringToFrontGateState {
   explicitPopupSource: boolean
   /** 是否来自应用启动后的首次设置页打开。 */
   initialLaunchSource: boolean
+  /** 是否来自 macOS 菜单栏的明确点击。 */
+  traySource: boolean
   /** 当前是否处于划词置前保护期。 */
   selectionGuardActive: boolean
   /** 当前划词交互是否已经完全空闲。 */
@@ -28,6 +30,7 @@ export interface SettingsBringToFrontGateState {
  * macOS 可能先派发 activate、后派发 did-become-active。Dock 点击已经通过
  * activate 来源判定时，不能仅因激活事件短暂延迟就丢弃第一次请求；但应用真正
  * 失活或用户开始新的划词时，请求代际会变化，旧任务仍必须失效。
+ * 菜单栏点击不先激活应用，只跳过激活检查与上一次划词留下的短保护期。
  * @param state 置前门禁状态快照。
  * @returns 仍可安全显示、聚焦或移动设置页时返回 true。
  * @author zhenghq
@@ -50,8 +53,8 @@ export function shouldCompleteSettingsBringToFront(
     return false
   }
   const dockActivationIsCurrent = state.dockActivationEpoch !== undefined
-  if (!state.appActive && !dockActivationIsCurrent) return false
+  if (!state.appActive && !dockActivationIsCurrent && !state.traySource) return false
   return state.bringToFrontEpoch === state.currentBringToFrontEpoch &&
-    !state.selectionGuardActive &&
+    (!state.selectionGuardActive || state.traySource) &&
     state.selectionInteractionIdle
 }
