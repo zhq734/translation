@@ -162,6 +162,41 @@ test('restorePaddleOcrUnderlines 红框标注的 YAML 配置应保留注释前�
 })
 
 /**
+ * 校验终端提示行的字符底部与下一行笔画不能把正常英文空格改为下划线。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('restorePaddleOcrUnderlines 终端多行提示应保留空格', () => {
+  const image = decodePng(readFileSync(join(process.cwd(), 'tests/fixtures/ocr-terminal-status.png')))
+  const text = "_ Tip: Use /btw to ask a quick side question without interrupting Claude's current work"
+  const boxes = [
+    // 当前检测器返回的行盒，以及对齐原图字形后的行盒均不能制造词间下划线。
+    { x: 58, y: 55, width: 1228, height: 20 },
+    { x: 58, y: 46, width: 1221, height: 20 }
+  ]
+  for (const box of boxes) {
+    assert.equal(restorePaddleOcrUnderlines(text, box, image), text)
+  }
+})
+
+/**
+ * 校验深浅主题中的字形底部笔画在没有独立下划线带时不能触发空格改写。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('restorePaddleOcrUnderlines 字形底部横笔画应保留空格', () => {
+  for (const background of [255, 20]) {
+    const ink = background === 255 ? 20 : 240
+    const image = makeImage(200, 44, background)
+    drawWord(image, 4, 4, 6, 1, ink)
+    drawWord(image, 50, 4, 6, 1, ink)
+    fillRect(image, 32, 25, 47, 26, ink)
+
+    assert.equal(restorePaddleOcrUnderlines('user name', LINE_BOX, image), 'user name')
+  }
+})
+
+/**
  * 校验字形中部的连字符不应被当成下划线恢复。
  * @returns 无返回值。
  * @author zhenghq
@@ -533,4 +568,30 @@ test('PaddleOcrEngine 红框标注不应改写 YAML 注释前空格', async () =
   const result = await engine.recognize({ imageBytes, language: 'auto' })
 
   assert.equal(result.text, 'sign-id: # 短信签名编码\nadd-serial: #扩展码')
+})
+
+/**
+ * 使用原图和真实模型输出校验共享引擎不会为终端英文提示额外添加下划线。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('PaddleOcrEngine 终端原图应保留模型输出中的空格', async () => {
+  const imageBytes = readFileSync(join(process.cwd(), 'tests/fixtures/ocr-terminal-status.png'))
+  const raw = [
+    { text: '* Creating. (21m 55s 。 ↓ 4.1k tokens · thinking with max effort)',
+      box: [[19, 25], [917, 25], [917, 49], [19, 49]] },
+    { text: "_ Tip: Use /btw to ask a quick side question without interrupting Claude's current work",
+      box: [[58, 55], [1286, 55], [1286, 75], [58, 75]] },
+    { text: 'full $92.91  1ast $0.98 3h 31m   29 tests',
+      box: [[44, 82], [668, 82], [668, 105], [44, 105]] }
+  ]
+  const engine = new PaddleOcrEngine({
+    writeFile: async () => undefined,
+    unlink: async () => undefined,
+    createOcrNode: async () => ({ detect: async () => raw })
+  })
+
+  const result = await engine.recognize({ imageBytes, language: 'auto' })
+
+  assert.equal(result.text, raw.map((line) => line.text).join('\n'))
 })

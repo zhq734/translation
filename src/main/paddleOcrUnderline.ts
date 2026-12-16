@@ -7,12 +7,6 @@ const MIN_INK_CONTRAST = 48
 /** 判定字符列所需的墨迹高度相对最高列的阈值比例。 */
 const INK_COLUMN_THRESHOLD_RATIO = 0.25
 
-/** 下划线扫描带的起始位置，位于字形主体下方以避开连字符。 */
-const UNDERLINE_SCAN_TOP_RATIO = 0.62
-
-/** 下划线扫描带相对行底的延伸比例，兼容包围盒未覆盖线尾的情况。 */
-const UNDERLINE_SCAN_BOTTOM_RATIO = 0.2
-
 /**
  * 行盒未覆盖下划线时向下兜底搜索的窗口比例。
  *
@@ -347,7 +341,8 @@ function clampBoxToImage(
  * PaddleOCR 的识别结果不含词框，因此这里先按整行的列墨迹高度区分字形列与
  * 间隙列（下划线的墨迹高度明显低于字形笔画，会被归入间隙列），再剔除被连字符
  * 等字形笔画填充的假间隙，并以字符间隙中位宽度的倍数筛出词与词之间的大间隙；
- * 最后检查该间隙在下划线扫描带中是否存在真实横线。
+ * 最后只在与字形主体分离的薄墨迹带中检查真实横线，找不到时保留原文，
+ * 避免把字符底部或下一行笔画误当成下划线。
  * 文本按空白与已识别出的 `_` 统一切分，因此既能补全全部丢失的下划线，
  * 也能在部分下划线已被正确识别时保留原有结果。只有像素证据成立时才把对应
  * 空白替换为 `_`，
@@ -398,7 +393,8 @@ export function restorePaddleOcrUnderlines(
       if (extendedBand && extendedBand.bottom < extendedBottom) underlineBand = extendedBand
     }
   }
-  const countsBottom = underlineBand ? underlineBand.top - 1 : range.bottom
+  if (!underlineBand) return original
+  const countsBottom = underlineBand.top - 1
   const counts = columnInkCounts(
     image,
     range.left,
@@ -434,18 +430,8 @@ export function restorePaddleOcrUnderlines(
     (gap) => gap.start > glyphLeft && gap.end < glyphRight
   )
 
-  const scanTop = underlineBand
-    ? underlineBand.top
-    : Math.max(0, Math.min(
-      image.height - 1,
-      Math.floor(range.top + range.height * UNDERLINE_SCAN_TOP_RATIO)
-    ))
-  const scanBottom = underlineBand
-    ? underlineBand.bottom
-    : Math.max(scanTop, Math.min(
-      image.height - 1,
-      Math.ceil(range.bottom + range.height * UNDERLINE_SCAN_BOTTOM_RATIO)
-    ))
+  const scanTop = underlineBand.top
+  const scanBottom = underlineBand.bottom
 
   // 连字符、部分标点会在字形带内形成较宽间隙，但它们自身带有笔画墨迹，
   // 并非词边界，需要先剔除，避免与文本分隔符对不齐。
