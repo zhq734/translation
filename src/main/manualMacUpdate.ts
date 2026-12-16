@@ -662,6 +662,7 @@ export function buildMacOSAutomaticInstallScript(): string {
     'staged_app="$2"',
     'target_app="$3"',
     'backup_app="$4"',
+    'downloaded_dmg="$5"',
     'while kill -0 "$parent_pid" 2>/dev/null; do sleep 1; done',
     'if [ -e "$backup_app" ]; then rm -rf "$backup_app"; fi',
     'restore() {',
@@ -673,6 +674,7 @@ export function buildMacOSAutomaticInstallScript(): string {
     'trap - EXIT HUP INT TERM',
     '/usr/bin/xattr -dr com.apple.quarantine "$target_app" >/dev/null 2>&1 || true',
     '/usr/bin/open "$target_app"',
+    'rm -f "$downloaded_dmg" 2>/dev/null || true',
     'rm -rf "$backup_app"'
   ].join('\n')
 }
@@ -853,7 +855,8 @@ async function downloadAndScheduleMacOSInstall(params: {
       String(process.pid),
       stagedApp,
       config.applicationPath,
-      backupApp
+      backupApp,
+      download.path
     ])
     return { path: download.path, verified: true, installScheduled: true }
   } finally {

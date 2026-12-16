@@ -354,7 +354,14 @@ test('后台 helper 应等待父进程退出并支持备份恢复与重启应用
   assert.match(script, /\/usr\/bin\/open "\$target_app"/u)
 })
 
-test('自动安装成功后应保留已下载的 DMG', async () => {
+test('后台 helper 应在成功启动新版本后删除已下载的 DMG', () => {
+  const script = buildMacOSAutomaticInstallScript()
+
+  assert.match(script, /downloaded_dmg="\$5"/u)
+  assert.ok(script.indexOf('/usr/bin/open "$target_app"') < script.indexOf('rm -f "$downloaded_dmg"'))
+})
+
+test('自动安装应把已下载的 DMG 路径交给后台 helper 清理', async () => {
   const { directory, cleanup } = await createDownloadsDirectory()
   const harness = createCommandHarness()
   const { service } = createInstaller(directory, {
@@ -377,6 +384,7 @@ test('自动安装成功后应保留已下载的 DMG', async () => {
       { sha512: dmgSha512, size: dmgContent.byteLength }
     )
     assert.deepEqual(new Uint8Array(await readFile(result.path)), dmgContent)
+    assert.equal(harness.launches[0]?.args[5], result.path)
   } finally {
     await cleanup()
   }
