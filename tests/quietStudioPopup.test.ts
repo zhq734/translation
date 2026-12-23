@@ -356,7 +356,7 @@ test('静阅弹窗浏览器：手动六组尺寸上下布局，划词与 OCR 共
       const sourceText = ('A quiet place to read and translate.\\n').repeat(100);
       const targetText = ('安静的双语阅读空间。A quiet translation.\\n').repeat(100);
       source.value = sourceText; target.textContent = targetText;
-      byId('manual-count').textContent = sourceText.length + ' / 5000';
+      byId('manual-count').textContent = sourceText.length + ' characters';
       byId('manual-submit').disabled = false;
       byId('manual-clear').disabled = false;
       byId('speak').disabled = false;

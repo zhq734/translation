@@ -83,6 +83,7 @@ export const zhCNBase = defineCatalog({
   'popup.resizeHandle': '拖动调整翻译窗口大小',
   'popup.languageToolbar': '翻译语言工具栏',
   'popup.manualHint': 'Enter / ⌘+Ctrl + Enter 翻译',
+  'popup.manualCharacterCount': '{{count}} 字符',
   'popup.manualMode': '切换手动翻译',
   'popup.manualPlaceholder': '输入或粘贴要翻译的文字',
   'popup.manualStale': '原文或设置已变化，请重新翻译。',

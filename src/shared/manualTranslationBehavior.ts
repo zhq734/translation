@@ -1,4 +1,3 @@
-import { MANUAL_TRANSLATION_MAX_CHARS } from './types'
 import type { Locale, Translator } from './i18n'
 import { createTranslator } from './i18n'
 
@@ -50,9 +49,6 @@ export function validateManualTranslationText(
   const translator = typeof locale === 'string' ? createTranslator(locale) : locale
   if (typeof value !== 'string') return translator.t('popup.validation.invalidSource')
   if (!value.trim()) return translator.t('popup.validation.emptySource')
-  if (value.length > MANUAL_TRANSLATION_MAX_CHARS) {
-    return translator.t('popup.validation.sourceTooLong', { max: MANUAL_TRANSLATION_MAX_CHARS })
-  }
   return null
 }
 
@@ -101,7 +97,7 @@ export interface ManualClipboardInsertion {
 /**
  * 将剪贴板文本插入手动翻译输入框的当前选区。
  *
- * 空白剪贴板不会触发翻译；超出上限的部分会被截断，同时保留选区之后的文本。
+ * 空白剪贴板不会触发翻译；长文本完整保留，交由翻译运行时自动分段。
  * @param current 当前输入框内容。
  * @param clipboardText 主进程读取到的剪贴板文本。
  * @param selectionStart 当前选区起点。
@@ -122,19 +118,10 @@ export function insertManualClipboardText(
   if (!pasted.trim()) {
     return { value: source, cursor: normalizedStart, changed: false }
   }
-  const selectedLength = normalizedEnd - normalizedStart
-  const availableLength = Math.max(
-    0,
-    MANUAL_TRANSLATION_MAX_CHARS - (source.length - selectedLength)
-  )
-  const inserted = pasted.slice(0, availableLength)
-  if (!inserted) {
-    return { value: source, cursor: normalizedStart, changed: false }
-  }
-  const value = `${source.slice(0, normalizedStart)}${inserted}${source.slice(normalizedEnd)}`
+  const value = `${source.slice(0, normalizedStart)}${pasted}${source.slice(normalizedEnd)}`
   return {
     value,
-    cursor: normalizedStart + inserted.length,
+    cursor: normalizedStart + pasted.length,
     changed: value !== source
   }
 }

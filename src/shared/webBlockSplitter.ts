@@ -173,7 +173,7 @@ export function parseMergedTranslation(batch: WebTranslationBatch, translation: 
 }
 
 /**
- * 按句边界拆分超长文本，必要时再按字符硬切，保证请求长度契约不被突破。
+ * 按句边界拆分长文本，超长句优先在上限内最近的标点或空白处拆分，最后按字符硬切。
  * @param text 待拆分的文本。
  * @param maxChars 单段最大字符数。
  * @param locale 可选的语言标签。
@@ -203,9 +203,23 @@ export function splitText(text: string, maxChars: number, locale?: string): stri
         parts.push(current)
         current = ''
       }
-      for (let offset = 0; offset < piece.length; offset += maxChars) {
-        parts.push(piece.slice(offset, offset + maxChars))
+      let offset = 0
+      while (piece.length - offset > maxChars) {
+        const window = piece.slice(offset, offset + maxChars)
+        const punctuation = /[。！？.!?，,；;：:、…][”’"'）)\]]*\s*/gu
+        const whitespace = /\s+/gu
+        let boundary = 0
+        for (const match of window.matchAll(punctuation)) boundary = match.index! + match[0].length
+        if (!boundary) {
+          for (const match of window.matchAll(whitespace)) boundary = match.index! + match[0].length
+        }
+        let end = offset + (boundary || maxChars)
+        // UTF-16 上限内硬切时保留完整代理对，避免将 emoji 发送成非法字符。
+        if (end > offset + 1 && /[\uD800-\uDBFF]/u.test(piece[end - 1]) && /[\uDC00-\uDFFF]/u.test(piece[end])) end -= 1
+        parts.push(piece.slice(offset, end))
+        offset = end
       }
+      current = piece.slice(offset)
       return
     }
     if (current && current.length + piece.length > maxChars) {

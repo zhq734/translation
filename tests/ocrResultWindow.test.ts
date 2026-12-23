@@ -221,8 +221,9 @@ test('OCR 面板翻译应等待服务就绪并沿用语言和凭证配置', asyn
   assert.equal(calls[0][2].appKey, 'key')
   assert.equal(calls[0][3], 'ai-key')
   await assert.rejects(() => translate('', whenReady, settings, dingTalk, ai), /无可翻译文本/u)
-  await assert.rejects(() => translate('a'.repeat(5001), whenReady, settings, dingTalk, ai), /无可翻译文本/u)
-  assert.deepEqual(usage, [['ocr', 'ai', 'EN']])
+  assert.equal(await translate('a'.repeat(5001), whenReady, settings, dingTalk, ai, () => {}), 'Translation')
+  assert.equal(calls[1][0].length, 5001)
+  assert.deepEqual(usage, [['ocr', 'ai', 'EN'], ['ocr', 'ai', 'EN']])
 })
 
 test('OCR 结果复制入口始终复制原文，钉住通过独立窗口 IPC 脱离截图', () => {

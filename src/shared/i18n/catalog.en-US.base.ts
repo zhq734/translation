@@ -83,6 +83,7 @@ export const enUSBase = defineCatalog({
   'popup.resizeHandle': 'Drag to resize translation window',
   'popup.languageToolbar': 'Translation language toolbar',
   'popup.manualHint': 'Enter / ⌘+Ctrl + Enter to translate',
+  'popup.manualCharacterCount': '{{count}} characters',
   'popup.manualMode': 'Toggle manual translation',
   'popup.manualPlaceholder': 'Enter or paste text to translate',
   'popup.manualStale': 'The source text or settings changed. Translate again.',

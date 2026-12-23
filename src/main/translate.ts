@@ -23,6 +23,7 @@ import {
 } from './bilibiliIndexTranslation'
 import { BoundedLruCache } from './boundedLruCache'
 import { translateMain } from './messages'
+import { splitText } from '../shared/webBlockSplitter'
 import type { DocumentTranslationRequestContext } from '../shared/documentTranslation'
 
 const PUBLIC_DEEPLX = 'https://api.deeplx.org/mRZmM06yhhNJw55Vx87G2CuVvw0FYNtaOAkzo5UQVYI/translate'
@@ -247,7 +248,7 @@ export class TranslationRuntime {
     aiApiKey: string | null = null
   ): Promise<TranslateOutput> {
     if (text.length > MAX_CHARS) {
-      throw new Error(translateMain('translate.error.tooLong', { max: MAX_CHARS }))
+      return this.translateSegments(text, settings, dingTalkCredentials, aiApiKey)
     }
     const input = text
     const key = this.cacheKey(
@@ -331,7 +332,7 @@ export class TranslationRuntime {
   ): Promise<TranslateOutput> {
     options.signal?.throwIfAborted()
     if (text.length > MAX_CHARS) {
-      throw new Error(translateMain('translate.error.tooLong', { max: MAX_CHARS }))
+      return this.translateSegments(text, settings, dingTalkCredentials, aiApiKey, options)
     }
     const input = text
     const key = this.cacheKey(
@@ -418,6 +419,40 @@ export class TranslationRuntime {
       }
     }
     throw createChannelAggregateError(lastError, structuredError)
+  }
+
+  /**
+   * 顺序翻译长文本各段，复用单段缓存、降级和取消策略，完成后按原顺序合并。
+   * @param text 完整原文。
+   * @param settings 当前语言与通道设置。
+   * @param dingTalkCredentials 主进程解密后的钉钉凭证。
+   * @param aiApiKey 主进程解密后的 AI 密钥。
+   * @param options 可选的分段结果回调、文档上下文及取消信号。
+   * @returns 所有分段均成功后的完整译文及最后一段的通道信息。
+   * @author zhenghq
+   */
+  private async translateSegments(
+    text: string,
+    settings: Settings,
+    dingTalkCredentials: DingTalkCredentials | null,
+    aiApiKey: string | null,
+    options?: TranslateStreamOptions
+  ): Promise<TranslateOutput> {
+    const translations: string[] = []
+    let output: TranslateOutput = { translation: '' }
+    for (const part of splitText(text, MAX_CHARS)) {
+      options?.signal?.throwIfAborted()
+      output = options
+        // 单段完成前不外发 AI 草稿，避免通道降级或最终净化后与其它段混拼。
+        ? await this.translateStream(part, settings, dingTalkCredentials, aiApiKey, { ...options, onDelta: () => {} })
+        : await this.translate(part, settings, dingTalkCredentials, aiApiKey)
+      options?.signal?.throwIfAborted()
+      const delta = `${translations.length ? '\n' : ''}${output.translation}`
+      translations.push(output.translation)
+      options?.onDelta(delta)
+    }
+    options?.signal?.throwIfAborted()
+    return { ...output, translation: translations.join('\n') }
   }
 
   /**
