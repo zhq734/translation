@@ -90,13 +90,13 @@ function getFallbackReason(quality: OcrQualityEvaluation): string {
 }
 
 /**
- * 判断错误是否要求保持既有超时或取消的立即传播语义。
+ * 判断错误是否无法通过换图恢复，避免依赖缺失或取消安装时重复确认下载。
  * @param error OCR 基线阶段抛出的错误。
- * @returns 是否为 OCR 超时或取消错误。
+ * @returns 是否为 OCR 超时或引擎不可用错误。
  * @author zhenghq
  */
-function isOcrTimeout(error: unknown): boolean {
-  return error instanceof OcrEngineError && error.code === 'timeout'
+function isNonRecoverableOcrError(error: unknown): boolean {
+  return error instanceof OcrEngineError && (error.code === 'timeout' || error.code === 'engine-unavailable')
 }
 
 /**
@@ -104,7 +104,7 @@ function isOcrTimeout(error: unknown): boolean {
  * @param options 原图、最大尝试倍率及目标语言。
  * @param deps OCR 调度、图片生成、诊断和计时依赖。
  * @returns 基线与唯一备用候选中按统一质量评价择优的识别结果。
- * @throws 基线超时会立即传播；两轮均失败时传播基线原错误。
+ * @throws 基线超时或引擎不可用时立即传播；两轮均失败时传播基线原错误。
  * @author zhenghq
  */
 export async function recognizeAdaptiveOcr(
@@ -132,7 +132,7 @@ export async function recognizeAdaptiveOcr(
     baselineQuality = evaluateOcrQuality(baseline, options.language)
     if (canSafelyAcceptOcrResult(baseline, options.language)) return baseline
   } catch (error) {
-    if (isOcrTimeout(error)) throw error
+    if (isNonRecoverableOcrError(error)) throw error
     baselineError = error
   }
 

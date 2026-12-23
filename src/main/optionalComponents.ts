@@ -173,12 +173,13 @@ export class OptionalComponents {
       (!this.dependencies.requireReleaseReady || this.runtime.releaseReady))
   }
 
-  /** 下载到隔离目录后校验并原子提交；参数为 ID 与确认回调，返回可用目录或 null。@author zhenghq */
+  /** 拒绝下载未发布代码，其余资源下载到隔离目录后校验并原子提交；参数为 ID 与确认回调，返回可用目录或 null。@author zhenghq */
   private async install(id: ComponentId, confirm: (component: OptionalComponent) => Promise<boolean>): Promise<string | null> {
     const installed = await this.installed(id)
     if (installed) return installed
     const component = this.definition(id)
     if (id === 'paddle-runtime' && !this.runtimeAllowed()) throw new Error(translateMain('components.runtimeNotApproved'))
+    if (id === 'paddle-runtime' && !this.runtime?.releaseReady) throw new Error(translateMain('components.runtimeUnpublished'))
     if (!await confirm(component)) return null
     const controller = new AbortController()
     this.controllers.set(id, controller)

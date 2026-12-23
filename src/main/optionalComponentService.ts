@@ -38,10 +38,10 @@ function bundledDirectory(id: ComponentId): string | null {
   return existsSync(join(directory, 'NotoSansSC-Regular.ttf')) ? directory : null
 }
 
-/** 功能首次使用时征询确认，缓存命中不联网；参数为固定组件 ID，返回完整目录或 null。@author zhenghq */
+/** 功能首次使用时征询确认，未发布运行时不弹窗且不联网；参数为固定组件 ID 与下载授权，返回完整目录或 null。@author zhenghq */
 export async function prepareOptionalComponent(id: ComponentId, allowDownload = true): Promise<string | null> {
   const manager = getOptionalComponents()
-  if (id === 'paddle-runtime' && !runtimeCatalog.runtimes.some(entry => entry.platform === process.platform && entry.arch === process.arch)) {
+  if (id === 'paddle-runtime' && !runtimeCatalog.runtimes.some(entry => entry.platform === process.platform && entry.arch === process.arch && entry.releaseReady)) {
     if (allowDownload) throw new Error(translateMain('components.runtimeUnpublished'))
     return null
   }

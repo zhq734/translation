@@ -34,6 +34,7 @@ test('Paddle 完整运行时复用原子下载，损坏与未审核发布不能�
   const root = await mkdtemp(join(tmpdir(), 'paddle-runtime-test-'))
   try {
     const raw = fixture()
+    raw.runtimes[0].releaseReady = true
     const dependencies = { userDataPath: root, catalog: { schemaVersion: 1, components: [] }, runtimeCatalog: raw,
       fetch: async () => new Response('ok'), freeBytes: async () => 1e9 }
     const manager = new OptionalComponents(dependencies)
@@ -53,10 +54,29 @@ test('Paddle 完整运行时复用原子下载，损坏与未审核发布不能�
     await rm(join(directory, 'injected.js'))
     await writeFile(join(directory, raw.runtimes[0].files[0].path), 'no')
     assert.equal(await manager.installed('paddle-runtime'), null)
-    const packaged = new OptionalComponents({ ...dependencies, requireReleaseReady: true })
+    const packaged = new OptionalComponents({ ...dependencies, runtimeCatalog: fixture(), requireReleaseReady: true })
     await assert.rejects(packaged.ensure('paddle-runtime', async () => true), /发布验证|release validation/u)
     assert.equal(await packaged.installed('paddle-runtime'), null)
     const other = new OptionalComponents({ ...dependencies, arch: process.arch === 'arm64' ? 'x64' : 'arm64' })
     assert.throws(() => other.ensure('paddle-runtime', async () => true), /平台|platform/u)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+/** 未发布候选即使在开发模式也不能诱导确认或访问不存在的下载；无参数、无返回值。@author zhenghq */
+test('开发模式不得确认或下载未发布 Paddle 运行时', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'paddle-unpublished-test-'))
+  let confirmations = 0
+  let requests = 0
+  try {
+    const manager = new OptionalComponents({
+      userDataPath: root, catalog: { schemaVersion: 1, components: [] }, runtimeCatalog: fixture(),
+      requireReleaseReady: false,
+      fetch: async () => { requests++; throw new Error('不应联网') }
+    })
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await assert.rejects(manager.ensure('paddle-runtime', async () => { confirmations++; return true }), /尚未发布|not been published/u)
+    }
+    assert.equal(confirmations, 0)
+    assert.equal(requests, 0)
   } finally { await rm(root, { recursive: true, force: true }) }
 })

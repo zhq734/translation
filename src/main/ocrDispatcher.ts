@@ -150,8 +150,10 @@ export class OcrDispatcher {
       let available = false
       try {
         available = await engine.isAvailable(preference === engineId)
-      } catch {
-        errors.push(translateMain('ocr.dispatcher.availabilityCheckFailed', { engine: engineId }))
+      } catch (error) {
+        errors.push(error instanceof Error && error.message
+          ? `${engineId}: ${error.message}`
+          : translateMain('ocr.dispatcher.availabilityCheckFailed', { engine: engineId }))
         continue
       }
       if (!available) {
