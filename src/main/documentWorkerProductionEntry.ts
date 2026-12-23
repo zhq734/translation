@@ -1,3 +1,4 @@
+import { createComponentRpcClient, adaptComponentWorkerPort } from './optionalComponentRpc'
 import type { OcrEnginePreference } from '../shared/types.ts'
 import type {
   DocumentGlossary,
@@ -430,6 +431,8 @@ export function startDocumentWorkerProductionEntry(
   port: DocumentWorkerRuntimePort,
   dependencies: DocumentWorkerProductionEntryDependencies
 ): () => void {
+  const componentPort = adaptComponentWorkerPort(port)
+  let componentRpc: ReturnType<typeof createComponentRpcClient> | null = null
   let stopRuntime: (() => void) | null = null
   let translationRpc: { dispose(): void } | null = null
   let translationPort: DocumentWorkerTranslationRpcClientPortAdapter | null = null
@@ -459,6 +462,7 @@ export function startDocumentWorkerProductionEntry(
     }
     if (startListener) port.off('message', startListener)
     startListener = null
+    componentRpc = createComponentRpcClient(componentPort)
     translationPort = adaptDocumentWorkerTranslationRpcClientPort(port)
     cachePort = adaptDocumentWorkerCacheRpcClientPort(port)
     const rpc = dependencies.createTranslationRpc?.(translationPort) ??
@@ -502,6 +506,7 @@ export function startDocumentWorkerProductionEntry(
       },
       getParserVersion: () =>
         message.options.parserVersion ?? DOCUMENT_PARSER_VERSION,
+      prepareComponent: (id, allowDownload) => componentRpc?.prepare(id, allowDownload) ?? Promise.resolve(null),
       translationRpc: rpc,
       getModelFingerprint: () => message.options.modelFingerprint
     })
@@ -520,6 +525,7 @@ export function startDocumentWorkerProductionEntry(
       port.off('message', startListener)
       startListener = null
     }
+    componentRpc?.dispose()
     stopRuntime?.()
     stopRuntime = null
     cacheRpc?.dispose()

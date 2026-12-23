@@ -1,4 +1,5 @@
 import { clipboard, ipcMain } from 'electron'
+import { translateMain } from '../messages'
 import { isPopupAutoSizeRequest } from '../../shared/popupAutoSize'
 import type { PopupAutoSizeRequest } from '../../shared/types'
 import type { PronunciationService } from '../pronunciationService'
@@ -53,6 +54,11 @@ function normalizePronunciationRequestId(value: unknown): string {
  * @author zhenghq
  */
 export function registerPopupIpc(dependencies: PopupIpcDependencies): void {
+  /** 写入系统剪贴板并向调用方确认；参数为事件及文本，无返回值，失败向调用方传播。@author zhenghq */
+  ipcMain.handle('popup:copy', (_event, text: unknown) => {
+    if (typeof text !== 'string' || text.length > 100_000) throw new Error(translateMain('popup.copyFailed'))
+    clipboard.writeText(text)
+  })
   ipcMain.on('popup:copy', (_event, text: unknown) => {
     clipboard.writeText(String(text ?? ''))
   })

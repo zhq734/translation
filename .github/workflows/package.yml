@@ -40,8 +40,14 @@ jobs:
       - name: 安装依赖
         run: npm ci
 
+      - name: 配置迁移契约测试的 Rust 工具链
+        uses: dtolnay/rust-toolchain@1.90.0
+
       - name: 运行单元测试
         run: npm test
+
+      - name: 校验资源清单与已发布组件
+        run: npm run components:check && npm run components:verify-published
 
       - name: 运行类型检查
         run: npm run typecheck
@@ -271,6 +277,26 @@ jobs:
             xcrun stapler validate "$app"
             spctl --assess --type execute --verbose=4 "$app"
           done
+
+      - name: 记录最终安装包体积
+        shell: bash
+        run: |
+          if [[ "${{ matrix.command }}" == "dist:win:portable" ]]; then
+            node scripts/verify-platform-package.cjs dist-portable
+          elif [[ "${{ matrix.command }}" == "dist:win:win7" ]]; then
+            node scripts/verify-platform-package.cjs dist-win7
+          else
+            node scripts/verify-platform-package.cjs dist
+          fi
+
+      - name: 上传包体积明细
+        uses: actions/upload-artifact@v7
+        with:
+          name: size-${{ matrix.artifact_name }}
+          path: |
+            dist/package-size-*.json
+            dist-portable/package-size-*.json
+          if-no-files-found: ignore
 
       - name: 上传安装包
         uses: actions/upload-artifact@v7

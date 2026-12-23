@@ -486,6 +486,7 @@ export const enUSBase = defineCatalog({
   'popup.retranslationFailed': 'Retranslation failed',
   'popup.providerSwitchFailed': 'Failed to switch the translation API',
   'popup.copied': 'Copied',
+  'popup.copyFailed': 'Copy failed. Please try again.',
   'popup.unpinWindow': 'Unpin window',
   'popup.pin': 'Pin window',
   'popup.pronunciationCard': 'Word pronunciation',

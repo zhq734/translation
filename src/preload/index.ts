@@ -241,11 +241,11 @@ const api: Api = {
   /**
    * 复制文本到系统剪贴板。
    * @param text 待复制文本。
-   * @returns 无返回值。
+   * @returns 系统剪贴板写入完成；失败时拒绝。
    * @author zhenghq
    */
-  copy(text: string) {
-    ipcRenderer.send('popup:copy', text)
+  copy(text: string): Promise<void> {
+    return ipcRenderer.invoke('popup:copy', text)
   },
   /**
    * 读取系统剪贴板中的纯文本。
@@ -1392,6 +1392,18 @@ const api: Api = {
    * @author zhenghq
    */
   getOcrStatus: (): Promise<OcrStatus> => ipcRenderer.invoke('ocr:get-status'),
+  /** 获取可选组件状态，无参数，返回状态列表。@author zhenghq */
+  getOptionalComponents: () => ipcRenderer.invoke('components:list'),
+  /** 请求安装固定组件，参数为 ID，返回是否可用。@author zhenghq */
+  installOptionalComponent: id => ipcRenderer.invoke('components:install', id),
+  /** 取消固定组件，参数为 ID，无返回值。@author zhenghq */
+  cancelOptionalComponent: id => ipcRenderer.invoke('components:cancel', id),
+  /** 订阅组件进度，参数为回调，返回取消订阅函数。@author zhenghq */
+  onOptionalComponentProgress: cb => {
+    const listener = (_event: Electron.IpcRendererEvent, progress: Parameters<typeof cb>[0]): void => cb(progress)
+    ipcRenderer.on('components:progress', listener)
+    return () => ipcRenderer.removeListener('components:progress', listener)
+  },
   /**
    * 保存 DeepLX 多地址。
    * @param patch DeepLX 配置补丁。

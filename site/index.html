@@ -129,7 +129,7 @@
           <div class="feature-top"><span class="feature-icon"><svg class="i"><use href="#i-scan"/></svg></span><kbd>Alt + O</kbd></div>
           <h3>截图 OCR</h3>
           <p>图片、扫描 PDF、视频字幕、游戏界面，框选后在本机识字，再交给翻译通道。还能标注、打码、高亮与导出。</p>
-          <p class="feature-note">系统 OCR → PaddleOCR → Tesseract 自动回退。</p>
+          <p class="feature-note">默认系统 OCR；增强引擎由用户主动选择，自动回退不下载。</p>
         </article>
         <article class="feature-card">
           <div class="feature-top"><span class="feature-icon"><svg class="i"><use href="#i-globe"/></svg></span><span class="feature-pill">原位翻译</span></div>
@@ -303,6 +303,10 @@
         <details>
           <summary>截图和文档里的图片会上传吗？<span class="plus">+</span></summary>
           <p>不会。截图、页面截图、文档内嵌图片和公式裁剪图都在本机处理。只有识别出的文字会按当前翻译通道发送给对应服务。使用第三方翻译服务前，请评估其隐私政策。</p>
+        </details>
+        <details>
+          <summary>为什么首次 OCR 或 PDF 导出需要下载？<span class="plus">+</span></summary>
+          <p>支持按需组件的版本默认使用系统 OCR，不在启动或自动回退时下载增强引擎。用户主动选择扩展后，仅在对应平台组件已发布时，经确认从官方 GitHub Releases 下载运行时和模型（PaddleOCR 模型约 14.87 MiB）；PDF 中文字体（约 10.06 MiB）在导出需要时确认下载。Paddle 整套运行时正在进行独立发布验证，尚未上线。安装后可离线复用；可在「设置 → OCR → 可选组件」查看进度、取消与重试。预览字体仍随包保留，下载失败不影响基础翻译。<a href="./components/catalog-v1.json">查看纯资源清单与许可</a>。</p>
         </details>
         <details>
           <summary>实时字幕需要配置吗？<span class="plus">+</span></summary>

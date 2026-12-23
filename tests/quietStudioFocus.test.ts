@@ -90,6 +90,8 @@ test('静阅焦点浏览器：实际页面字段无双层描边，主题、布�
         function reveal(element) {
           element.disabled = false;
           for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
+            // fieldset 的禁用会继承到字段，仅解锁字段自身仍无法真实聚焦。@author zhenghq
+            if (ancestor.tagName === 'FIELDSET') ancestor.disabled = false;
             ancestor.hidden = false;
             if (ancestor.tagName === 'DETAILS') ancestor.open = true;
             if (win.getComputedStyle(ancestor).display === 'none') ancestor.style.display = 'block';

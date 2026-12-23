@@ -620,11 +620,15 @@ async function toggleOcrPanelPin(): Promise<void> {
   }
 }
 
-/** 复制完整 OCR 原文，保留空格和换行；无参数及返回值。@author zhenghq */
-function copyOcrPanelText(): void {
+/** 复制完整 OCR 原文并等待系统确认；无参数，返回完成状态。@author zhenghq */
+async function copyOcrPanelText(): Promise<void> {
   if (!ocrPanelText.value.trim()) return
-  window.api.copy(ocrPanelText.value)
-  ocrPanelStatus.textContent = t('popup.copied')
+  try {
+    await window.api.copy(ocrPanelText.value)
+    ocrPanelStatus.textContent = t('popup.copied')
+  } catch {
+    ocrPanelStatus.textContent = t('popup.copyFailed')
+  }
 }
 
 /** 增量翻译 OCR 原文并显示译文，再次点击切回原文；无参数，返回完成状态。@author zhenghq */

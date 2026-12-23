@@ -43,16 +43,9 @@ function archiveEntries(arch: string): Record<string, string> {
     'resources/app-icon.ico': 'fixture-icon',
     'resources/build-info.json': '{"version":"0.1.0"}',
     'resources/windows-uia-reader.exe': 'fixture-uia',
-    'resources/assets/fonts/NotoSansSC-Regular.ttf': 'fixture-font',
-    [`${unpacked}/assets/ocr/ppocrv6_tiny/det.onnx`]: 'fixture-model',
-    [`${unpacked}/assets/ocr/ppocrv6_tiny/rec.onnx`]: 'fixture-model',
-    [`${unpacked}/assets/ocr/ppocrv6_tiny/dict.txt`]: 'fixture-dictionary',
-    [`${unpacked}/node_modules/@img/sharp-win32-${arch}/lib/sharp-win32-${arch}.node`]: 'fixture-sharp',
-    [`${unpacked}/node_modules/@img/sharp-win32-${arch}/lib/libvips-42.dll`]: 'fixture-vips',
+    'resources/assets/fonts/OFL.txt': 'fixture-font-license',
     [`${unpacked}/node_modules/@napi-rs/canvas-win32-${arch}-msvc/skia.win32-${arch}-msvc.node`]: 'fixture-canvas',
     [`${unpacked}/node_modules/@napi-rs/canvas-win32-${arch}-msvc/icudtl.dat`]: 'fixture-canvas-icu',
-    [`${unpacked}/node_modules/onnxruntime-node/bin/napi-v6/win32/${arch}/onnxruntime_binding.node`]: 'fixture-onnx',
-    [`${unpacked}/node_modules/onnxruntime-node/bin/napi-v6/win32/${arch}/onnxruntime.dll`]: 'fixture-onnx-dll',
     [`${unpacked}/node_modules/uiohook-napi/prebuilds/win32-${arch}/node.napi.node`]: 'fixture-uiohook',
     [`${unpacked}/node_modules/@koromix/koffi-win32-${arch}/win32_${arch}/koffi.node`]: 'fixture-koffi'
   }
@@ -284,7 +277,8 @@ test('CI 独立便携矩阵上传的两份 ZIP 必须进入现有 Release SHA256
   assert.ok(matrix.some((row: { command: string }) => row.command === 'dist:win'))
   assert.ok(matrix.some((row: { command: string }) => row.command === 'dist:win:win7'))
   assert.ok(job.steps.some((step: { run?: string; if?: string }) => step.run === 'npm run ${{ matrix.command }}' && step.if === "matrix.platform != 'macos'"))
-  const upload = job.steps.find((step: { uses?: string }) => step.uses?.startsWith('actions/upload-artifact@'))
+  const upload = job.steps.find((step: { uses?: string; with?: { name?: string } }) =>
+    step.uses?.startsWith('actions/upload-artifact@') && step.with?.name === '${{ matrix.artifact_name }}')
   assert.equal(upload.with.name, '${{ matrix.artifact_name }}')
   assert.equal(upload.with.path, '${{ matrix.artifact_path }}')
   assert.equal(upload.with['if-no-files-found'], 'error')

@@ -1,3 +1,5 @@
+import { createOptionalPaddleEngine } from './paddleRuntime'
+import type { ComponentId } from '../shared/optionalComponents'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { recognizeAdaptiveOcr } from './adaptiveOcr.ts'
@@ -11,7 +13,6 @@ import type { OcrEngine, OcrRecognizeResult } from '../shared/ocrEngine.ts'
 import type { OcrEnginePreference } from '../shared/types.ts'
 import { OcrDispatcher } from './ocrDispatcher.ts'
 import { resolveBundledOcrModelAssets } from './ocrModelAssets.ts'
-import { PaddleOcrEngine } from './paddleOcr.ts'
 import { createSystemOcrEngine } from './systemOcr.ts'
 import {
   TesseractOcrEngine,
@@ -123,6 +124,8 @@ export interface DocumentWorkerProductionDependencyOptions {
   ) => Promise<void>
   /** 读取解析器版本，用于文档缓存隔离。 */
   getParserVersion?: () => string
+  /** 固定资源的主进程确认与准备，返回完整目录或 null。@author zhenghq */
+  prepareComponent?: (id: ComponentId, allowDownload?: boolean) => Promise<string | null>
   /** 主进程受控翻译 RPC。 */
   translationRpc: DocumentWorkerTranslationRpc
   /** 可注入的 PDF 导出实现，生产环境默认使用 pdf-lib 导出器。 */
@@ -141,6 +144,7 @@ export interface DocumentWorkerProductionDependencyOptions {
     userDataPath: string
     appPath: string
     resourcesPath: string
+    prepareComponent?: (id: ComponentId, allowDownload?: boolean) => Promise<string | null>
   }) => Partial<Record<'system' | 'paddle' | 'tesseract', OcrEngine | null>>
   /** 可注入翻译模型指纹函数，测试时避免真实配置。 */
   getModelFingerprint?: () => string
@@ -169,6 +173,7 @@ function createProductionOcrEngines(options: {
   userDataPath: string
   appPath: string
   resourcesPath: string
+  prepareComponent?: (id: ComponentId, allowDownload?: boolean) => Promise<string | null>
 }): Partial<Record<'system' | 'paddle' | 'tesseract', OcrEngine | null>> {
   const tessDataPath = join(options.userDataPath, 'tessdata')
   if (options.isWindows7Runtime) {
@@ -181,10 +186,10 @@ function createProductionOcrEngines(options: {
       })
     }
   }
-  const paddleAssets = resolveBundledOcrModelAssets(options.appPath)
   return {
     system: createSystemOcrEngine({ platform: options.platform }),
-    paddle: paddleAssets.ready ? new PaddleOcrEngine({ models: paddleAssets.models }) : null,
+    paddle: createOptionalPaddleEngine((id, allowDownload) => options.prepareComponent?.(id, allowDownload) ??
+      Promise.resolve(null), options.appPath.endsWith('.asar')),
     tesseract: options.ocrTesseractEnabled
       ? new TesseractOcrEngine({ tessDataPath })
       : null
@@ -208,7 +213,8 @@ export function createDocumentWorkerProductionDependencies(
     ocrTesseractEnabled: options.ocrTesseractEnabled,
     userDataPath: options.userDataPath,
     appPath: options.appPath,
-    resourcesPath: options.resourcesPath
+    resourcesPath: options.resourcesPath,
+    prepareComponent: options.prepareComponent
   })
   const dispatcher = new OcrDispatcher({
     platform,
@@ -292,7 +298,9 @@ export function createDocumentWorkerProductionDependencies(
     loadFontBytes: () => loadDocumentPdfFontBytes({
       isPackaged: options.isPackaged,
       appPath: options.appPath,
-      resourcesPath: options.resourcesPath
+      resourcesPath: options.resourcesPath,
+      userDataPath: options.userDataPath,
+      prepareComponent: options.prepareComponent
     }),
     exportPdf: (model, dependencies, exportOptions) => exportDocument(
       model,

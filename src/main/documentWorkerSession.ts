@@ -1,3 +1,5 @@
+import { registerComponentRpcHost } from './optionalComponentRpc'
+import type { ComponentId } from '../shared/optionalComponents'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -61,6 +63,8 @@ export interface DocumentWorkerSaveDialogResult {
 
 /** 文档 worker Session 的主进程依赖。 */
 export interface DocumentWorkerSessionDependencies {
+  /** 为固定组件准备资源，返回完整目录或取消的 null。@author zhenghq */
+  prepareComponent?: (id: ComponentId, allowDownload?: boolean) => Promise<string | null>
   /** 判断路径是否已由当前文档窗口批准。 */
   isApprovedPath(path: string): boolean
   /** 创建 utility process。 */
@@ -173,6 +177,7 @@ interface PendingAsset {
  * @author zhenghq
  */
 export class DocumentWorkerSession {
+  private readonly stopComponentRpc: () => void
   private readonly process: DocumentWorkerProcess
   private readonly client: DocumentWorkerClient
   private readonly translationHost: DocumentWorkerTranslationRpcHost
@@ -192,6 +197,7 @@ export class DocumentWorkerSession {
       ? __dirname
       : fileURLToPath(new URL('.', import.meta.url))
     this.process = dependencies.createProcess(join(moduleDirectory, '..', 'documentWorker.cjs'))
+    this.stopComponentRpc = registerComponentRpcHost(this.process, (id, allowDownload) => dependencies.prepareComponent?.(id, allowDownload) ?? Promise.resolve(null))
     this.client = new DocumentWorkerClient(this.process, {
       onMessage: (message) => this.handleResponse(message),
       onAssetResult: (message) => this.handleAssetResult(message),
@@ -714,6 +720,7 @@ export class DocumentWorkerSession {
     this.disposed = true
     this.rejectPendingAssets('asset-unavailable')
     this.rejectPendingExport()
+    this.stopComponentRpc()
     this.cacheHost.dispose()
     this.translationHost.dispose()
     this.client.dispose()

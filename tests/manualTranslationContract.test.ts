@@ -45,7 +45,7 @@ test('Renderer 应支持手动模式快捷提交、显式提交和安全复制',
     renderer,
     /function getCurrentTranslation\(\): string \{\s*if \(historyOpen\) return ''\s*if \(mode === 'manual'\) \{\s*if \(\s*!manualState\.translation\s*\|\| manualState\.loading\s*\|\| Boolean\(manualState\.error\)\s*\|\| manualState\.stale\s*\) return ''/u
   )
-  assert.match(renderer, /function copyTranslation\(\): void \{\s*const translation = getCurrentTranslation\(\)\s*if \(!translation\) return\s*window\.api\.copy\(translation\)/u)
+  assert.match(renderer, /async function copyTranslation\(\): Promise<void> \{\s*const translation = getCurrentTranslation\(\)\s*if \(!translation\) return\s*try \{\s*await window\.api\.copy\(translation\)/u)
 })
 
 test('手动输入框右键应读取剪贴板、替换选区并自动发起翻译', () => {
@@ -143,7 +143,7 @@ test('OCR 翻译结果应在弹窗展示 OCR 内容、引擎来源并复用复�
   assert.match(renderer, /ocrSourceTextEl\.textContent = ocrText/u)
   assert.doesNotMatch(renderer, /renderOcrSourceTabs/u)
   assert.match(renderer, /ocrEngineBadgeEl\.textContent = ocrEngineLabel\(payload\.ocrEngine\)/u)
-  assert.match(renderer, /const text = ocrSourceTextEl\.textContent \?\? ''[\s\S]*?if \(text\) window\.api\.copy\(text\)/u)
+  assert.match(renderer, /const text = ocrSourceTextEl\.textContent \?\? ''\s*if \(!text\) return\s*try \{\s*await window\.api\.copy\(text\)/u)
   assert.match(renderer, /syncSpeechButton\(\)/u)
   assert.match(html, /translation-section-source[\s\S]*id="ocr-source"[\s\S]*translation-section-target/u)
   assert.doesNotMatch(styles, /\.ocr-source\s*\{[^}]*border-top:/su)

@@ -2265,7 +2265,7 @@ async function handleHistoryAction(button: HTMLButtonElement): Promise<void> {
   }
   try {
     if (action === 'copy') {
-      window.api.copy(entry.translatedText)
+      await window.api.copy(entry.translatedText)
       flashStatus(t('popup.copied'))
     } else if (action === 'retranslate') {
       mode = 'selection'
@@ -2728,12 +2728,16 @@ async function clearSelectionTranslation(): Promise<void> {
   }
 }
 
-/** 复制当前视图的完整原文；无参数、无返回值。@author zhenghq */
-function copyCurrentOriginal(): void {
+/** 复制当前视图的完整原文；无参数，返回系统确认后的完成状态。@author zhenghq */
+async function copyCurrentOriginal(): Promise<void> {
   const original = getCurrentOriginal()
   if (!original.trim()) return
-  window.api.copy(original)
-  flashStatus(t('popup.copied'))
+  try {
+    await window.api.copy(original)
+    flashStatus(t('popup.copied'))
+  } catch {
+    flashStatus(t('popup.copyFailed'))
+  }
 }
 
 /** 沿用语言设置重译队列，同一操作未完成时不再提交；无参数，返回队列完成后的 Promise。@author zhenghq */
@@ -3153,14 +3157,18 @@ function handleLocaleChanged(): void {
 
 /**
  * 复制当前模式下的成功译文。
- * @returns 无返回值。
+ * @returns 系统确认后的完成状态，失败显示错误。
  * @author zhenghq
  */
-function copyTranslation(): void {
+async function copyTranslation(): Promise<void> {
   const translation = getCurrentTranslation()
   if (!translation) return
-  window.api.copy(translation)
-  flashStatus(t('popup.copied'))
+  try {
+    await window.api.copy(translation)
+    flashStatus(t('popup.copied'))
+  } catch {
+    flashStatus(t('popup.copyFailed'))
+  }
 }
 
 /**
@@ -3584,10 +3592,15 @@ manualSubmitBtn.addEventListener('click', () => void submitManualTranslation())
 manualSourceEl.addEventListener('keydown', handleManualSourceKeydown)
 manualSourceEl.addEventListener('contextmenu', handleManualSourceContextMenu)
 copyBtn.addEventListener('click', copyTranslation)
-ocrCopyBtn.addEventListener('click', () => {
+ocrCopyBtn.addEventListener('click', async () => {
   const text = ocrSourceTextEl.textContent ?? ''
-  if (text) window.api.copy(text)
-  if (text) flashStatus(t('popup.ocrCopied'))
+  if (!text) return
+  try {
+    await window.api.copy(text)
+    flashStatus(t('popup.ocrCopied'))
+  } catch {
+    flashStatus(t('popup.copyFailed'))
+  }
 })
 pinBtn.addEventListener('click', togglePinned)
 webReaderBtn.addEventListener('click', openWebReader)

@@ -1,4 +1,6 @@
 import { portableRuntimeInfo } from './portableBootstrap'
+import { getOptionalComponents, prepareOptionalComponent, registerOptionalComponentIpc } from './optionalComponentService'
+import { createOptionalPaddleEngine } from './paddleRuntime'
 import { collectScreenshotWindowCandidates, screenshotWindowsOptions } from './screenshotWindowCandidates'
 import {
   app,
@@ -1222,6 +1224,7 @@ async function createDocumentWorkspaceTaskService(): Promise<DocumentWorkspaceTa
   })
 
   return new DocumentWorkerSession({
+    prepareComponent: prepareOptionalComponent,
     isApprovedPath: (path) => approvedDocumentPaths.has(path),
     createProcess: (path) => {
       // utility process 在 spawn 前不能接收消息，先缓冲启动配置再按序发送。
@@ -4950,22 +4953,17 @@ async function createOcrDispatcher(settings: Settings): Promise<OcrDispatcher> {
     })
   }
   // 仅在现代包中按需加载 OCR 原生依赖，Win7 包完全不触碰这些模块。
-  const [{ OcrDispatcher }, { createSystemOcrEngine }, { PaddleOcrEngine }, { resolveBundledOcrModelAssets }, { TesseractOcrEngine }] = await Promise.all([
+  const [{ OcrDispatcher }, { createSystemOcrEngine }, { TesseractOcrEngine }] = await Promise.all([
     import('./ocrDispatcher'),
     import('./systemOcr'),
-    import('./paddleOcr'),
-    import('./ocrModelAssets'),
     import('./tesseractOcr')
   ])
-  const paddleModelAssets = resolveBundledOcrModelAssets(app.getAppPath())
   return new OcrDispatcher({
     platform: process.platform,
     enginePreferenceState: ocrEnginePreferenceState,
     engines: {
       system: createSystemOcrEngine(),
-      paddle: paddleModelAssets.ready
-        ? new PaddleOcrEngine({ models: paddleModelAssets.models })
-        : null,
+      paddle: createOptionalPaddleEngine(prepareOptionalComponent, app.isPackaged),
       tesseract: settings.ocrTesseractEnabled
         ? new TesseractOcrEngine({ tessDataPath: join(app.getPath('userData'), 'tessdata') })
         : null
@@ -4992,23 +4990,21 @@ async function getOcrStatus(): Promise<OcrStatus> {
       message: t('windows7.ocrTesseractOnly')
     }
   }
-  const [{ createSystemOcrEngine }, { PaddleOcrEngine }, { resolveBundledOcrModelAssets }, { TesseractOcrEngine }] = await Promise.all([
+  const [{ createSystemOcrEngine }, { resolveBundledOcrModelAssets }, { TesseractOcrEngine }] = await Promise.all([
     import('./systemOcr'),
-    import('./paddleOcr'),
     import('./ocrModelAssets'),
     import('./tesseractOcr')
   ])
-  const paddleModelAssets = resolveBundledOcrModelAssets(app.getAppPath())
+  const installedModels = await getOptionalComponents().installed('paddle-models')
+  const paddleModelAssets = resolveBundledOcrModelAssets(app.getAppPath(), installedModels ?? undefined)
   const systemEngine = createSystemOcrEngine()
-  const paddleEngine = paddleModelAssets.ready
-    ? new PaddleOcrEngine({ models: paddleModelAssets.models })
-    : null
+  const runtimeReady = await prepareOptionalComponent('paddle-runtime', false)
   const tesseractEngine = new TesseractOcrEngine({
     tessDataPath: join(app.getPath('userData'), 'tessdata')
   })
   const [systemAvailable, paddleAvailable, tesseractAvailable] = await Promise.all([
     Promise.resolve(systemEngine?.isAvailable() ?? false).catch(() => false),
-    Promise.resolve(paddleEngine?.isAvailable() ?? false).catch(() => false),
+    Promise.resolve(Boolean(runtimeReady && paddleModelAssets.ready)),
     Promise.resolve(tesseractEngine.isAvailable()).catch(() => false)
   ])
   return {
@@ -5018,7 +5014,7 @@ async function getOcrStatus(): Promise<OcrStatus> {
     modelName: paddleModelAssets.metadata.name,
     modelVersion: paddleModelAssets.metadata.version,
     license: paddleModelAssets.metadata.license,
-    distribution: paddleModelAssets.ready ? 'bundled' : 'unavailable',
+    distribution: installedModels || !paddleModelAssets.ready ? 'on-demand' : 'bundled',
     message: paddleModelAssets.ready
       ? (paddleAvailable
           ? t('ocr.assetsReady', { name: paddleModelAssets.metadata.name })
@@ -7586,6 +7582,7 @@ function registerIpc(): void {
     translateSelectionButton
   })
 
+  registerOptionalComponentIpc(isSettingsWindowSender)
   registerSettingsIpc({
     deferredServices,
     ensureReady: ensureDeferredStartupServicesInitialized,

@@ -1,3 +1,4 @@
+import { prepareOptionalComponent } from './optionalComponentService'
 import { app, dialog, shell, type BrowserWindow } from 'electron'
 import { rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -113,6 +114,8 @@ export class DocumentRuntimeController {
         loadFontBytes: () => loadDocumentPdfFontBytes({
           isPackaged: app.isPackaged,
           appPath: app.getAppPath(),
+          userDataPath: app.getPath('userData'),
+          prepareComponent: prepareOptionalComponent,
           resourcesPath: process.resourcesPath
         }),
         exportPdf: (model, dependencies, options) => exportDocumentToPdf(model, dependencies, {

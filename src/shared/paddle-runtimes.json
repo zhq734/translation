@@ -1,0 +1,1204 @@
+{
+  "schemaVersion": 1,
+  "runtimes": [
+    {
+      "id": "paddle-runtime",
+      "version": "v1-5cda51ac33098ac4",
+      "platform": "darwin",
+      "arch": "arm64",
+      "minNapi": 9,
+      "releaseReady": false,
+      "license": "SEE-NOTICES",
+      "files": [
+        {
+          "path": "node_modules/@gutenye/ocr-common/build/backend/backend.js",
+          "size": 536,
+          "sha256": "524c0bb9061c21d9aa6b58b7c6169edccf1c57db2fbead78a190476ecee69a20",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-0.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-common/build/backend/FileUtilsBase.js",
+          "size": 152,
+          "sha256": "cd472e41bab734d0eb0e481940e6f6e9c9ef9055fa7b525eb663b2cceef6580d",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-1.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-common/build/backend/ImageRawBase.js",
+          "size": 342,
+          "sha256": "96ba5dba852e49c7c88ca6ada46637336ea5793897e2d781779052ce8b0a62cc",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-2.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-common/build/backend/index.js",
+          "size": 134,
+          "sha256": "e5985f8a82263eaa3d2184c144e5d10668c47a49b4664cb891c4be58fa1d035f",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-3.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-common/build/backend/splitIntoLineImages.js",
+          "size": 7784,
+          "sha256": "bb9e29004de847b1679e58d9e1dfa434d914c044f47e02cedcea6e1024a417d5",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-4.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-common/build/index.js",
+          "size": 228,
+          "sha256": "d72a1b07f11377f0b45b2674f492f315b2b788b0e28065ad5084596a1dc6510a",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-5.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-common/build/models/Detection.js",
+          "size": 3415,
+          "sha256": "452c6f5305052746945c78147de7aa44b9f9b24c15d9000d184533f63565c608",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-6.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-common/build/models/index.js",
+          "size": 99,
+          "sha256": "7a7e1f4856eb9d672773bdf8d9e60b84e4ec570543c1a6cec602ff9e38007ae7",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-7.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-common/build/models/ModelBase.js",
+          "size": 1830,
+          "sha256": "a8cc62ced952541621b45ab166fdf82dde2efe23e30eaa188e45870ed39a548f",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-8.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-common/build/models/Recognition.js",
+          "size": 6661,
+          "sha256": "87b46d1eaa06b43720c8f47443912539ba8f9dba20d14774ebc458ff5157887a",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-9.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-common/build/Ocr.js",
+          "size": 707,
+          "sha256": "c98e1e98707485f478ed782adeac73875b08068086eff0d4ad479f82cb7c8c33",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-10.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-common/build/types/index.js",
+          "size": 61,
+          "sha256": "8a68e885a5382cf2d5d51a713f67cb17c0dae2ad7dd4658e22a8d683a7f27b4c",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-11.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-common/build/types/types.js",
+          "size": 272,
+          "sha256": "0ea84b4297aca1f3893f7ebbb9e9dfaa30852d3c9eae1727454eb3b37544108c",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-12.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-common/package.json",
+          "size": 1094,
+          "sha256": "0549838c2bd81c22389faa5bfdf7e6a62f908076073a8dd4ff2a6703f06c1795",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-13.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-common/tsconfig.json",
+          "size": 156,
+          "sha256": "7ce755007bbb7f54546c555ad3663fc2d395c606d1259e7497f6774f3fe6ba8a",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-14.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-models/node.js",
+          "size": 393,
+          "sha256": "66c898cdfcd3902be7ed45fd52b4f4bbedcd1723d66c66347d6d4c5ff17aa6f1",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-15.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-models/package.json",
+          "size": 610,
+          "sha256": "2ad68d311c506fb054f5abee810d9dccd5223004961659a7f55c6e9373eb2bed",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-16.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-node/build/FileUtils.js",
+          "size": 258,
+          "sha256": "be161b70bbed2895434acd9309c450ed15210fb21113d1209395de346908dc03",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-17.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-node/build/ImageRaw.js",
+          "size": 1951,
+          "sha256": "ea4b32cf52f44b1b3344071d951a292bd6549b016e5d8a8624fc31dbaba6f3d2",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-18.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-node/build/index.js",
+          "size": 911,
+          "sha256": "4b9430d7b69c010300e0be20331c925730281ae44c9045d930133e70775c9f27",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-19.bin"
+        },
+        {
+          "path": "node_modules/@gutenye/ocr-node/package.json",
+          "size": 943,
+          "sha256": "a15a9d438a157214644e28b9826c4c4047ae193a1a613987f15fe0528d39dffd",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-20.bin"
+        },
+        {
+          "path": "node_modules/@img/sharp-darwin-arm64/lib/sharp-darwin-arm64.node",
+          "size": 262104,
+          "sha256": "bccc80b8d827de72dac92caeaf1555ae3f9330a98a2184a857249737b29384b4",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-21.bin"
+        },
+        {
+          "path": "node_modules/@img/sharp-darwin-arm64/LICENSE",
+          "size": 10273,
+          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-22.bin"
+        },
+        {
+          "path": "node_modules/@img/sharp-darwin-arm64/package.json",
+          "size": 886,
+          "sha256": "3ac21825b06474ecc9b8d9897118dcbbf7842fcafc6d4f28bfed9abba436de39",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-23.bin"
+        },
+        {
+          "path": "node_modules/@img/sharp-libvips-darwin-arm64/lib/glib-2.0/include/glibconfig.h",
+          "size": 6044,
+          "sha256": "935037ec8ab498a64f00aa39f6242eff3e47314d8e1fb93a64d7ed0a5f86d76e",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-24.bin"
+        },
+        {
+          "path": "node_modules/@img/sharp-libvips-darwin-arm64/lib/index.js",
+          "size": 28,
+          "sha256": "516a08c06660cddb50d5f30ccac29a0514b05724956a11e8a7e6b799f2e1ab72",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-25.bin"
+        },
+        {
+          "path": "node_modules/@img/sharp-libvips-darwin-arm64/lib/libvips-cpp.8.16.1.dylib",
+          "size": 15956632,
+          "sha256": "526d7df81a8f216dd5e3c07f3a659aadffff3613bbec1243796b32f620de0be5",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-26.bin"
+        },
+        {
+          "path": "node_modules/@img/sharp-libvips-darwin-arm64/package.json",
+          "size": 826,
+          "sha256": "dc79c967ca0ba891b3aa5366a0d66fe12414f9921075a4346c69cad0cc0a1b60",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-27.bin"
+        },
+        {
+          "path": "node_modules/@img/sharp-libvips-darwin-arm64/README.md",
+          "size": 4333,
+          "sha256": "47c37432ea30fcf5767611bca7c054d141f7584479ce8b58b5de6b88f9008d1d",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-28.bin"
+        },
+        {
+          "path": "node_modules/@img/sharp-libvips-darwin-arm64/versions.json",
+          "size": 591,
+          "sha256": "144285e793d00f53cddbd4da63011e539ceb6e505090b27c122233750b56b074",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-29.bin"
+        },
+        {
+          "path": "node_modules/@techstark/opencv-js/dist/opencv.js",
+          "size": 10256834,
+          "sha256": "dae7d0cda3baa767ac088414de18916990b3b379ad9e0e5c577ea1e107a770e6",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-30.bin"
+        },
+        {
+          "path": "node_modules/@techstark/opencv-js/dist/opencv.js.patch",
+          "size": 451,
+          "sha256": "b7155ac1b56af530873ab32a5b6eac664564896ca2acd14540bc3860fa48b9c7",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-31.bin"
+        },
+        {
+          "path": "node_modules/@techstark/opencv-js/LICENSE",
+          "size": 11357,
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-32.bin"
+        },
+        {
+          "path": "node_modules/@techstark/opencv-js/package.json",
+          "size": 932,
+          "sha256": "b22861f395027ea324fd65a5230c655e105af71991e3c317d6681a6e511c6134",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-33.bin"
+        },
+        {
+          "path": "node_modules/color/index.js",
+          "size": 11169,
+          "sha256": "66136ee262eab430f14245a6af2cc5295299d850d834c2c270dc95d27fd904d9",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-34.bin"
+        },
+        {
+          "path": "node_modules/color/LICENSE",
+          "size": 1059,
+          "sha256": "4c0844caafd3db9a4b643ea493558873710f4e9c8b257887ba066e5e80557848",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-35.bin"
+        },
+        {
+          "path": "node_modules/color/package.json",
+          "size": 896,
+          "sha256": "d53949e5e17ef2fb51ba0a6221c5e71c9feae36854d6c81e8a35863f7407fd02",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-36.bin"
+        },
+        {
+          "path": "node_modules/color-convert/conversions.js",
+          "size": 17040,
+          "sha256": "7225058075157fc78115b8be998a2effdfc1e5b3316b004a130ee5f19303574b",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-37.bin"
+        },
+        {
+          "path": "node_modules/color-convert/index.js",
+          "size": 1708,
+          "sha256": "adb610f9a2fbba92548161871075262496b563dcd0e5e8f5c20f562160a74b34",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-38.bin"
+        },
+        {
+          "path": "node_modules/color-convert/LICENSE",
+          "size": 1087,
+          "sha256": "693866fc419c6f61c8570438ec00659d156ec2b4d4a4d04091711f5f11a365d4",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-39.bin"
+        },
+        {
+          "path": "node_modules/color-convert/package.json",
+          "size": 827,
+          "sha256": "9471d21744ca3137410448da6b3bd7b30ee91d42edce3b82ebcbf84faef74fb4",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-40.bin"
+        },
+        {
+          "path": "node_modules/color-convert/route.js",
+          "size": 2257,
+          "sha256": "5f1420af4a106eaa68ed7b4bb5e46f47e0f251169e38841ec8262447e4691b5d",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-41.bin"
+        },
+        {
+          "path": "node_modules/color-name/index.js",
+          "size": 4617,
+          "sha256": "97dabd7ebb70c33c19ccfa6956377fc722d9769924903f42a3bede30d83a8592",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-42.bin"
+        },
+        {
+          "path": "node_modules/color-name/LICENSE",
+          "size": 1085,
+          "sha256": "c064f7a3e353bc1bc977f3c897941c75ef763f44f41677e0a15370ca0853d6e2",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-43.bin"
+        },
+        {
+          "path": "node_modules/color-name/package.json",
+          "size": 607,
+          "sha256": "4a557ea373907e4643badb89ff21b3f4b969d20631086d78eab2e03d05c2efa4",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-44.bin"
+        },
+        {
+          "path": "node_modules/color-string/index.js",
+          "size": 5716,
+          "sha256": "58dd397b88604aaf8e0ebb8e3c1565615089fcdadb8c34930e0229fbe210eacd",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-45.bin"
+        },
+        {
+          "path": "node_modules/color-string/LICENSE",
+          "size": 1082,
+          "sha256": "8984783ab2478bbee455f0eb6c375b5b62c57c86d4a55f6bf96dfd08e8d48a10",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-46.bin"
+        },
+        {
+          "path": "node_modules/color-string/package.json",
+          "size": 732,
+          "sha256": "30fb162f7493291dd29ced85001979f2e99fd68fbcf59ad55300a657d8352bd0",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-47.bin"
+        },
+        {
+          "path": "node_modules/detect-libc/lib/detect-libc.js",
+          "size": 7503,
+          "sha256": "5de6a1c1abec8bba5ea1261cf819d83a73c92ebe72b879ae48c59ca12320a462",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-48.bin"
+        },
+        {
+          "path": "node_modules/detect-libc/lib/elf.js",
+          "size": 982,
+          "sha256": "0e8820f00ee11d179d94894d4f97a6e87c34ab59e5dd4d3a571dfabcecf043af",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-49.bin"
+        },
+        {
+          "path": "node_modules/detect-libc/lib/filesystem.js",
+          "size": 1097,
+          "sha256": "5c98fb66b559d0b4fa82c7a3e39d9ab6840f022c4c73e6b1a73ac6d16ec13fd7",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-50.bin"
+        },
+        {
+          "path": "node_modules/detect-libc/lib/process.js",
+          "size": 569,
+          "sha256": "f37dd0ead9f70b50c6f5529c600e1cdf076e3c3bc8e6b4a0a9820a8d65244628",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-51.bin"
+        },
+        {
+          "path": "node_modules/detect-libc/LICENSE",
+          "size": 11357,
+          "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-52.bin"
+        },
+        {
+          "path": "node_modules/detect-libc/package.json",
+          "size": 1278,
+          "sha256": "ee88e5b954fdf3a8480b1d01ef767d68d8ca2c6da269f58c5cf1c5550e9aa2a7",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-53.bin"
+        },
+        {
+          "path": "node_modules/is-arrayish/index.js",
+          "size": 318,
+          "sha256": "9a0cb163890b6d87dd9d50ca48e0f11136248eb241c423340d6c0cb2da897cf5",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-54.bin"
+        },
+        {
+          "path": "node_modules/is-arrayish/LICENSE",
+          "size": 1077,
+          "sha256": "92b07a2e5b0e051d37dde85042c736d6d551cfcbc0983f39d7ef903b3986bbc1",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-55.bin"
+        },
+        {
+          "path": "node_modules/is-arrayish/package.json",
+          "size": 1051,
+          "sha256": "65c3c2e30da5d14342a79f1c19323ad336ab2d66f126990973c514aac7193dc2",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-56.bin"
+        },
+        {
+          "path": "node_modules/js-clipper/clipper.js",
+          "size": 199618,
+          "sha256": "79b15aa7e44e61744b10a51bb00516f60057d492afce1854b8e7a975705541eb",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-57.bin"
+        },
+        {
+          "path": "node_modules/js-clipper/demo.css",
+          "size": 3749,
+          "sha256": "9fb367d830ab4de0aea81fdee008f6fcafaab54ee3d41dd4b6584b40e6db5106",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-58.bin"
+        },
+        {
+          "path": "node_modules/js-clipper/demo.html",
+          "size": 19562,
+          "sha256": "fa353898284d8c24c949dc6e0f1fd2bcd044a206ca4d9cc8c289dba6fe74d797",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-59.bin"
+        },
+        {
+          "path": "node_modules/js-clipper/demo.js",
+          "size": 152584,
+          "sha256": "57c7d8a2d14226d07d4b1aadfc7a0fcbddb55471f5302b4fb00ecaad16afb01b",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-60.bin"
+        },
+        {
+          "path": "node_modules/js-clipper/formatter.js",
+          "size": 4861,
+          "sha256": "a1d863f015373c571329be2085befd2eaab368532729e461672c3a44560cf69f",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-61.bin"
+        },
+        {
+          "path": "node_modules/js-clipper/package.json",
+          "size": 560,
+          "sha256": "058653a313041d6f658dce3186e507beeee480c20cd582d29f224f2593b9f658",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-62.bin"
+        },
+        {
+          "path": "node_modules/js-clipper/vendor/jquery.repeated-click.js",
+          "size": 836,
+          "sha256": "c93e30affc521ccffb333ba02e54ae7c15b20487ce83c4637896cd37cbb4c1a1",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-63.bin"
+        },
+        {
+          "path": "node_modules/js-clipper/vendor/jquery.total-storage.js",
+          "size": 2001,
+          "sha256": "4dd42740ec1d1406b7c6e0f3e904a8de53a99e7a21612ea26602840166f7c06c",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-64.bin"
+        },
+        {
+          "path": "node_modules/js-clipper/vendor/lodash.math.js",
+          "size": 3479,
+          "sha256": "8442f055c191c03be266936cecd13169a447380e7527700548cefb4dc3c9e23c",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-65.bin"
+        },
+        {
+          "path": "node_modules/js-clipper/vendor/rgb-color.js",
+          "size": 5796,
+          "sha256": "4064d250c1129cc2f9f4f68da3d42a848e28bdd324c520e38cb9315d3a6e2448",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-66.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/backend-impl.js",
+          "size": 5608,
+          "sha256": "3d25321895995f7e9480570b9a88f121049adf152e1829d0ecb11218da02d487",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-67.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/backend.js",
+          "size": 433,
+          "sha256": "325aaee7a2649ea27629666f3ca01c0d80b9751e704ce502e43a8352390749b4",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-68.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/env-impl.js",
+          "size": 969,
+          "sha256": "35cd8cac33973538eab471b68622c86c35a6896f4307d1a74c9ca0eda7abbac6",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-69.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/env.js",
+          "size": 366,
+          "sha256": "22c7647f8ca1c1b83b437a92b95fee1457fcb72866fa029616b8f146dc609be8",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-70.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/index.js",
+          "size": 1955,
+          "sha256": "d7dd6cc9790e87299099fcd1b0ccb4969c01591d7eec0383a1c64dbea133dd1a",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-71.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/inference-session-impl.js",
+          "size": 8996,
+          "sha256": "88d90723a169297855ad3b564b134c6b685b2661316c81f71fc80da1e203bae0",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-72.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/inference-session.js",
+          "size": 467,
+          "sha256": "458be26f316c5068d32a56ddbc30ca0aa687c636e079b3d161a69f0f14a683f1",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-73.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/onnx-model.js",
+          "size": 211,
+          "sha256": "667f5fdac4b6df25e17f8a864d4dc619507f541f9fa0aafb6d3572fcca1e25e5",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-74.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/onnx-value.js",
+          "size": 211,
+          "sha256": "8446854766f4955ce438a7338216f49223767ecc508bb502b73a3dc1a1f1998e",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-75.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/package.json",
+          "size": 20,
+          "sha256": "091a04fa67c7907b98e106fcff8b964e13129754fce72d24f3025b97c4887fa3",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-76.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/tensor-conversion-impl.js",
+          "size": 8067,
+          "sha256": "9815e72c0bb91896035de93b3113a2256a1a998bc53c7b5e6bf5fb4e93714766",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-77.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/tensor-conversion.js",
+          "size": 218,
+          "sha256": "28cc462d4a9ea556ecc86c0e6d16a51d61b58d5bc5b4b7b48976b14bc8035bdc",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-78.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/tensor-factory-impl.js",
+          "size": 11656,
+          "sha256": "a3204838a2c14416e4e61c968dc17c663ab3c9b8b2c4a8b7f2a1c5b06e3e5173",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-79.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/tensor-factory.js",
+          "size": 215,
+          "sha256": "13b8d735350b828a49bda8aeec50b1dac888cf42268006efc4312f50a88b6906",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-80.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/tensor-impl-type-mapping.js",
+          "size": 2995,
+          "sha256": "333110edbbffdb7575ea340cb341bcaf691862d6594a649db28097f7d8cb19b7",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-81.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/tensor-impl.js",
+          "size": 16458,
+          "sha256": "11645352ba5d08971344717d3339f86aac560f84f29229b2ebe07f1ec8aa8905",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-82.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/tensor-utils-impl.js",
+          "size": 2213,
+          "sha256": "e7b1db989d33d54bdd1807b080a0989ff0b10d5f7dd8c93b92bbf293103aa4d5",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-83.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/tensor-utils.js",
+          "size": 213,
+          "sha256": "d3f577e90dc2257c72ac728e5e6355c34af0342d971158d9f22b69d22aa97b8d",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-84.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/tensor.js",
+          "size": 393,
+          "sha256": "9097114de356750f36f28776fa6ccd08d13694f0f9aac9e7669c30b6c43153f7",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-85.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/trace.js",
+          "size": 2496,
+          "sha256": "faecd0df94998d786e2085d56aa6003449f1ac3b35c350e0d2762498604e5d72",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-86.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/type-helper.js",
+          "size": 212,
+          "sha256": "7f786da8d2a611ad751c70a74edf4d9acfccd26be8e5c6b1cb730f982892bf32",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-87.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/cjs/version.js",
+          "size": 361,
+          "sha256": "9f42bb38964171e12c8da4e191baa60490a5ee6fa58563c0e9a9167f5afc60b2",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-88.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/backend-impl.js",
+          "size": 5339,
+          "sha256": "97dd81b055a06f61120f09468fe59f046a9262b7b87bf5d05bceb085bf4f5558",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-89.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/backend.js",
+          "size": 184,
+          "sha256": "017ce2ec9dc2021ebc1ef2c4f04e1bc74276c65921b0297e7ed8cc16e640495b",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-90.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/env-impl.js",
+          "size": 848,
+          "sha256": "0da4c562a49fe147e19320a64cbb456184eb0e6242b1fe69c65c8368c55f3d97",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-91.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/env.js",
+          "size": 262,
+          "sha256": "b2bbd3d3b00a95765713c57cd0f5ef73718ae5b8322e07cb47a43e2accb21f15",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-92.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/index.js",
+          "size": 1036,
+          "sha256": "ad23f6d6ce2c99c449031f24a5181f259516c64a9a67428c98a8539b857729bd",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-93.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/inference-session-impl.js",
+          "size": 8703,
+          "sha256": "0446814a392c147b5c38ba242d9911ee54002b5d01a8e19fb4895fb8f8a0cdd3",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-94.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/inference-session.js",
+          "size": 348,
+          "sha256": "3ad4271a88edb3d242dc1e0e7bbf66510f9a56eff874c433b3b37f900ac007b1",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-95.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/onnx-model.js",
+          "size": 145,
+          "sha256": "9e9dc8678be0ea04575a542894508db355a4f9f2155ac7f4c17a697c5f843382",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-96.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/onnx-value.js",
+          "size": 145,
+          "sha256": "33dc232498753fc9026dfa44c99440cb1a6d29f3e53e1ad2fb8b696705158f06",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-97.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/package.json",
+          "size": 18,
+          "sha256": "e3d5a4a2d8551aa52c5a01d2a0efb2e06a2d9711b4f5c5f1d20de6e21807e2cd",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-98.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/tensor-conversion-impl.js",
+          "size": 7852,
+          "sha256": "df6fa3cd1813c2d3e588cc07973cfe5ea2ab8647c957168200caa58e51440161",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-99.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/tensor-conversion.js",
+          "size": 152,
+          "sha256": "8c43ec1d061ab71032a1b28f45d85ef95f8d7bd2d4cd71d059e96d83e3a8f422",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-100.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/tensor-factory-impl.js",
+          "size": 11002,
+          "sha256": "cf5606fe23461e01bff59c2d72ac47d74e652548718f1e5fab07a22b441379b4",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-101.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/tensor-factory.js",
+          "size": 149,
+          "sha256": "68b9f4f4573f25012ce8a4f73c9a2cee3a28db91de8bbb0a20ddb08bcba33c4b",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-102.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/tensor-impl-type-mapping.js",
+          "size": 2706,
+          "sha256": "20bd5ddb858954cf071bace6c7a6628c8e311433798ec172f4c778bebd81d407",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-103.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/tensor-impl.js",
+          "size": 16091,
+          "sha256": "6a749be63055f9d21069566b1515412484a3a03448ca20427c8f8d29328a2843",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-104.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/tensor-utils-impl.js",
+          "size": 1920,
+          "sha256": "87d3e07c153616138c2f57846545eea9c47957c714d50c0264696bdc293e6732",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-105.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/tensor-utils.js",
+          "size": 147,
+          "sha256": "7acfdb2f8403ae84b7ae62d55d6eeb01519108be8874337b317b911ed60190cd",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-106.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/tensor.js",
+          "size": 286,
+          "sha256": "721d24a538de5333057bfc423bc00c3453a1c483f4495c857d0a6f9b8f2d330e",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-107.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/trace.js",
+          "size": 1891,
+          "sha256": "9b87e6309a1c502b03558aa94b0a65c8ea1e8eb59cb46090f54f6eacd191b841",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-108.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/type-helper.js",
+          "size": 146,
+          "sha256": "3e2588c6a5ee7b9755e199eef10c6aa2e777d0366ea47d27953657a5638deeae",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-109.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/dist/esm/version.js",
+          "size": 263,
+          "sha256": "00a18ffb867b29a3855fe00e965797dba270849134f1e0ab2929fb2761c0fe44",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-110.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-common/package.json",
+          "size": 977,
+          "sha256": "740784b70b19207529b9a08229aaa4bf7c211afcc30ab4594daa32891ccffb94",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-111.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64/libonnxruntime.1.dylib",
+          "size": 38800984,
+          "sha256": "89f692a3a1a224e4ad0b796b0e7c0bd81113b0741bfe84211eceef14d05a9e59",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-112.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64/onnxruntime_binding.node",
+          "size": 266584,
+          "sha256": "2b26ea21a9088b03eb2c37a6f18a18930747d5f7039af4a40e3dbcec436835a0",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-113.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-node/dist/backend.js",
+          "size": 6289,
+          "sha256": "a79e8019e7276a282987023f9d38d41063a99e563e5e1a6f38a73a7d39ea83ab",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-114.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-node/dist/binding.js",
+          "size": 1590,
+          "sha256": "2a85ac5de943c7222aae5ca2897f52d73891f528d4295b701fab077470c668c0",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-115.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-node/dist/index.js",
+          "size": 1602,
+          "sha256": "019eb02133b94b1f7fdf2d89eb93b590ce1288d271f7b280647fb3978e6391fa",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-116.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-node/dist/version.js",
+          "size": 361,
+          "sha256": "9f42bb38964171e12c8da4e191baa60490a5ee6fa58563c0e9a9167f5afc60b2",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-117.bin"
+        },
+        {
+          "path": "node_modules/onnxruntime-node/package.json",
+          "size": 1594,
+          "sha256": "024c3d4ca22bb1de71eb74c63e664d0138a392bb80b525ebbe6995b2f6ee3d92",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-118.bin"
+        },
+        {
+          "path": "node_modules/semver/bin/semver.js",
+          "size": 4957,
+          "sha256": "bd6c871026985937dc945011fc54b74b47f5998154216d7b8d40d5ed782e4402",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-119.bin"
+        },
+        {
+          "path": "node_modules/semver/classes/comparator.js",
+          "size": 3631,
+          "sha256": "054202956430d63d5ff4599fae09760ce465b489e4f0b5ef5ce7cc7ac21157ac",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-120.bin"
+        },
+        {
+          "path": "node_modules/semver/classes/index.js",
+          "size": 143,
+          "sha256": "3bb69280c2a788d0eb16f915bb9df4dbe812075182024c753dca2283bcea1b17",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-121.bin"
+        },
+        {
+          "path": "node_modules/semver/classes/range.js",
+          "size": 15647,
+          "sha256": "a6544485aa8575aa9854c67e2caa67726815de18a482d0ceb8a1003244de3bc1",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-122.bin"
+        },
+        {
+          "path": "node_modules/semver/classes/semver.js",
+          "size": 9891,
+          "sha256": "813b2c185512d30c9b931c2fed8140889d9d7490ceeeedc370da30337dc8ca57",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-123.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/clean.js",
+          "size": 205,
+          "sha256": "4eadb0892844cf3ae295121a86163a66c73f89acd1b7f0b114ec115b4539512f",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-124.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/cmp.js",
+          "size": 961,
+          "sha256": "a63d74e87b73788e78e9ce0a4892b5333d6b809c0de88b31e4ed76cbf17f94b3",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-125.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/coerce.js",
+          "size": 2004,
+          "sha256": "28a251c5ab210ddf9e97551b9f37a53329fcce91f0c3943dcbc02de1a1de915a",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-126.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/compare-build.js",
+          "size": 281,
+          "sha256": "5ab651d5b40af289bd85c645a92b6d8cfe1a986dc413c797cfcc8d623d7c844c",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-127.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/compare-loose.js",
+          "size": 132,
+          "sha256": "07b6a3a1db0a5210ceb784c1708bd4679f3a94fc73a9c9eb349349e7070a6f78",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-128.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/compare.js",
+          "size": 170,
+          "sha256": "d404b5aa48aaddc8a654c5da8fb7d4443404b7948589b21ac4b045d1cee4e34c",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-129.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/diff.js",
+          "size": 1423,
+          "sha256": "7a11fd39b987cdf06c65e928cb1aca49bec583feb86fb5c8fe47a6fd61d7de31",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-130.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/eq.js",
+          "size": 126,
+          "sha256": "b6e30a7168e52723216fc163d300e2bbabf92ec0251f9ac5438bb6ccf57c8936",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-131.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/gt.js",
+          "size": 124,
+          "sha256": "135523704aa48cd98834dd170ee9f74f0e68043b379f32d021db11e6304c5c93",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-132.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/gte.js",
+          "size": 127,
+          "sha256": "991c5bbe48ecb210a562646872f05862ad9fc0d42186d85aa60bdc6fa323eb9d",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-133.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/inc.js",
+          "size": 478,
+          "sha256": "952069fc8690b7d3af0fe9d55f7c54fe2ac067b48c5e74f6a54f9ce19a334493",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-134.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/lt.js",
+          "size": 124,
+          "sha256": "1c897a9bc849320e2e9dc0f6c09555c01ee3ddf30734515d717b88ad7740ea25",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-135.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/lte.js",
+          "size": 127,
+          "sha256": "3a8d0b1d00423f60cc7cb810b36ab77b61330831ad237dbe73eb5cecfa412800",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-136.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/major.js",
+          "size": 136,
+          "sha256": "5c678480d882f511200fed2c16ec3847dfedb08a1d70328dc2f031d35d825276",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-137.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/minor.js",
+          "size": 136,
+          "sha256": "1b051794f1713adec2a236517196691687c35f82e0b596ff3316a78b3cc10ae6",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-138.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/neq.js",
+          "size": 128,
+          "sha256": "a662883751918822c162183b46b9e20d09489132f82686c92ab78bee67f3a127",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-139.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/parse.js",
+          "size": 331,
+          "sha256": "29a69e15b6d02fe381d573f861881a89590e9d0f0f0ca740c5f85eaf0234c4ad",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-140.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/patch.js",
+          "size": 136,
+          "sha256": "f02d3c1b059fe3d96ce124886f7eef321d381a95638fd3c4a8d5ccd8e76ffadd",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-141.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/prerelease.js",
+          "size": 234,
+          "sha256": "baedbf503d5610ad041bfb56071efa48feb331ca278295c399537d35d3ffb593",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-142.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/rcompare.js",
+          "size": 132,
+          "sha256": "84fa5e88adf08d15c993cac8cdec6d1a65045b7e95a9c55184230a7f807f4dc0",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-143.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/rsort.js",
+          "size": 163,
+          "sha256": "6ec659ce3b6c2b173c719286caab04409adba046c0917874ec3b5e36ddfbc7e3",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-144.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/satisfies.js",
+          "size": 247,
+          "sha256": "8cf5e122b757251671ed6c9d9680904b71cd375845853f05312e608cf2cc2946",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-145.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/sort.js",
+          "size": 161,
+          "sha256": "c2fe2d3ed0be8a4e9de8f02abdfd5d9c0d3bcc510d88e87af84185592882c4b8",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-146.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/truncate.js",
+          "size": 1021,
+          "sha256": "e145833a250311927c92f424f56498c52f1b7bb1271ce6afbf006db87773ff43",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-147.bin"
+        },
+        {
+          "path": "node_modules/semver/functions/valid.js",
+          "size": 176,
+          "sha256": "0de7ea736cb7807179d46dfac09c830a9338e02b6a07db12d7040cde2def6025",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-148.bin"
+        },
+        {
+          "path": "node_modules/semver/index.js",
+          "size": 2691,
+          "sha256": "4b3e57d3d40e29e0706002eba113d09f35aea593578376bbeec83b777b9912ab",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-149.bin"
+        },
+        {
+          "path": "node_modules/semver/internal/constants.js",
+          "size": 873,
+          "sha256": "38a112baf27ceca0260082ff26ac2fd7a9861cab1af12dd65e720277f68e6ce9",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-150.bin"
+        },
+        {
+          "path": "node_modules/semver/internal/debug.js",
+          "size": 240,
+          "sha256": "8a9f420572260f3cf944463b5090d62a60f0730589dc23a7ec4ca25e2ee41bb3",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-151.bin"
+        },
+        {
+          "path": "node_modules/semver/internal/identifiers.js",
+          "size": 525,
+          "sha256": "b4916b09dc7869ae0eb05e71c855c942a3a7365f7e6e89185d59a9e45a2451d7",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-152.bin"
+        },
+        {
+          "path": "node_modules/semver/internal/lrucache.js",
+          "size": 802,
+          "sha256": "14d087c87da87b6f5c36fc4cdd7d2d14077874b14a68e20fce5b6138fa2ca34f",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-153.bin"
+        },
+        {
+          "path": "node_modules/semver/internal/parse-options.js",
+          "size": 338,
+          "sha256": "fdf51d0de8d5442c35a997ef58cd530d239ce206f961d14c5121354451b01d01",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-154.bin"
+        },
+        {
+          "path": "node_modules/semver/internal/re.js",
+          "size": 8139,
+          "sha256": "5833262888e2b5d843a69193f83c05e374818dbe55379b497819b5bf58e48cd8",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-155.bin"
+        },
+        {
+          "path": "node_modules/semver/LICENSE",
+          "size": 765,
+          "sha256": "4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-156.bin"
+        },
+        {
+          "path": "node_modules/semver/package.json",
+          "size": 1661,
+          "sha256": "7c94cb7f2a53c27b20d76386ec144c062894dbcc909cfabd0f728c37874b1776",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-157.bin"
+        },
+        {
+          "path": "node_modules/semver/preload.js",
+          "size": 83,
+          "sha256": "edb6808911bebcb324b2df57e5c9935149e56984ff083b74c6cfe215f5b710ba",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-158.bin"
+        },
+        {
+          "path": "node_modules/semver/range.bnf",
+          "size": 702,
+          "sha256": "15d0baf9b7b98e6d862c0cb9e822d2533d2bc23e136bb75314d802ca1fcb0392",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-159.bin"
+        },
+        {
+          "path": "node_modules/semver/ranges/gtr.js",
+          "size": 231,
+          "sha256": "8fadad28e36d28e93d498ac7ac20badba2a407312845eabc18e82e90a0732b19",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-160.bin"
+        },
+        {
+          "path": "node_modules/semver/ranges/intersects.js",
+          "size": 224,
+          "sha256": "fe87ac5d3020010ad3ec00636dadbf0c669ff07d0f57e0a8165a8264f79a676f",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-161.bin"
+        },
+        {
+          "path": "node_modules/semver/ranges/ltr.js",
+          "size": 227,
+          "sha256": "e5186fcc03018acf9be6d968755d4c49727aeb0d981d179eb568ae5fbe983038",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-162.bin"
+        },
+        {
+          "path": "node_modules/semver/ranges/max-satisfying.js",
+          "size": 593,
+          "sha256": "e1a2c0d6144cc772cd20bbc8ecb9e8a3a4074e9172a3d8e794838b591cdeb416",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-163.bin"
+        },
+        {
+          "path": "node_modules/semver/ranges/min-satisfying.js",
+          "size": 591,
+          "sha256": "2681abf54098aa670f12826b76a6ec77a2441186ae4243afde3be8ae4908f7ca",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-164.bin"
+        },
+        {
+          "path": "node_modules/semver/ranges/min-version.js",
+          "size": 1514,
+          "sha256": "fefba0a88c2bf74d5cede504b5ae50a8dc3edfd69cf0174a491e2cf3e442614b",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-165.bin"
+        },
+        {
+          "path": "node_modules/semver/ranges/outside.js",
+          "size": 2204,
+          "sha256": "3a2b0b23593d2f49419c06af2af75450cab103b0c25d665d48fe5bca495a21ca",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-166.bin"
+        },
+        {
+          "path": "node_modules/semver/ranges/simplify.js",
+          "size": 1355,
+          "sha256": "7b78581c13322bc68ece2088685386b2a9b51c15b94d0a2063bdf2546bd41934",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-167.bin"
+        },
+        {
+          "path": "node_modules/semver/ranges/subset.js",
+          "size": 7478,
+          "sha256": "ceb9eb6ed5bfc6c7ac7af7f47e5c3535444a4e66a0e2b58cdad4bd02a35d454d",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-168.bin"
+        },
+        {
+          "path": "node_modules/semver/ranges/to-comparators.js",
+          "size": 282,
+          "sha256": "6c5e966210cff270fa2850668aaf8460fac7759f8d99f282521ef7a78f4564e9",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-169.bin"
+        },
+        {
+          "path": "node_modules/semver/ranges/valid.js",
+          "size": 326,
+          "sha256": "5ef6f995af801868925940cf8df5735d565ebabb090b068695cae65218bcd3ac",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-170.bin"
+        },
+        {
+          "path": "node_modules/sharp/lib/channel.js",
+          "size": 5314,
+          "sha256": "3a1ef088e4165a8668af15ede598e01e07c1e0969559508a10353f22d9d475ff",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-171.bin"
+        },
+        {
+          "path": "node_modules/sharp/lib/colour.js",
+          "size": 5373,
+          "sha256": "75632dab93e6ad871b84d72e3fe4e38f75104b933896f3be99dc10aefa6556d1",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-172.bin"
+        },
+        {
+          "path": "node_modules/sharp/lib/composite.js",
+          "size": 9014,
+          "sha256": "b68ce011e4974632fa8e30bb536a793b02b192f5db34e1050f583a24e897c3a5",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-173.bin"
+        },
+        {
+          "path": "node_modules/sharp/lib/constructor.js",
+          "size": 18522,
+          "sha256": "60294dae54a05140910fcc1252ab34e6bbfca25dfb6d111c98d24956a181eecd",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-174.bin"
+        },
+        {
+          "path": "node_modules/sharp/lib/index.js",
+          "size": 395,
+          "sha256": "d05f36fbe66ab0fb834bc10280f2546b85d7eca8198467f1f39a8764f8c372b7",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-175.bin"
+        },
+        {
+          "path": "node_modules/sharp/lib/input.js",
+          "size": 28890,
+          "sha256": "e557f597061d3bd099ae66125ea31d94fa16721eb13bacb43c804778450e2629",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-176.bin"
+        },
+        {
+          "path": "node_modules/sharp/lib/is.js",
+          "size": 3212,
+          "sha256": "9b9390a8975a1a8040f29d33aa27e5dddac1e0843a3094386bfa95cccdd16bd8",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-177.bin"
+        },
+        {
+          "path": "node_modules/sharp/lib/libvips.js",
+          "size": 5976,
+          "sha256": "60f37c1d9869529d301317e2b890e8517b5fe77a725d8f216bdf50a2862ec3a6",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-178.bin"
+        },
+        {
+          "path": "node_modules/sharp/lib/operation.js",
+          "size": 33338,
+          "sha256": "8f1e289bf9cd9cf2476305cde0ab6b4247888b5fbbe8b36581f69ac1a273a562",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-179.bin"
+        },
+        {
+          "path": "node_modules/sharp/lib/output.js",
+          "size": 59003,
+          "sha256": "eb5fd4cfc0ff099efe0d19c277b507bb3b4960d8b26052252844f92a18cbf72f",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-180.bin"
+        },
+        {
+          "path": "node_modules/sharp/lib/resize.js",
+          "size": 20845,
+          "sha256": "c8eb257898f0600d8b720a9d7263009805a9c2582dc404cc5f75bbc8ce656400",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-181.bin"
+        },
+        {
+          "path": "node_modules/sharp/lib/sharp.js",
+          "size": 4109,
+          "sha256": "104aee6cb80e60cb9148dcde1c68c7b33583281b0b9da818c269664115837dec",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-182.bin"
+        },
+        {
+          "path": "node_modules/sharp/lib/utility.js",
+          "size": 9743,
+          "sha256": "f0e557691a5016cb1c660b9b7f4ceb8b16039b98faba8fac6f40d9b1fe003cda",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-183.bin"
+        },
+        {
+          "path": "node_modules/sharp/LICENSE",
+          "size": 10273,
+          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-184.bin"
+        },
+        {
+          "path": "node_modules/sharp/package.json",
+          "size": 7707,
+          "sha256": "73227d78bb63448212e32d9b695b7d33a028c61aba22e669349fe1f4ca7d0a18",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-185.bin"
+        },
+        {
+          "path": "node_modules/simple-swizzle/index.js",
+          "size": 571,
+          "sha256": "0bdb7c43033fa0515741a869a336f5270c87b15be406d92f180854f76f655566",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-186.bin"
+        },
+        {
+          "path": "node_modules/simple-swizzle/LICENSE",
+          "size": 1077,
+          "sha256": "8f67ef1afdbd7b8ddc3e2da9968bb97af30795ae9c90a2cc4d867e5608216973",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-187.bin"
+        },
+        {
+          "path": "node_modules/simple-swizzle/package.json",
+          "size": 726,
+          "sha256": "87babf04f1bf696590824ef618468bada3631b38dacd032c82fdcf0cd72b6203",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-188.bin"
+        },
+        {
+          "path": "node_modules/tiny-invariant/dist/esm/package.json",
+          "size": 21,
+          "sha256": "5a065fe7d8eab2a582f428e11c2ea63aaf70607a54f69cfd5c711b5c53d91b32",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-189.bin"
+        },
+        {
+          "path": "node_modules/tiny-invariant/dist/esm/tiny-invariant.js",
+          "size": 452,
+          "sha256": "85b67e5cf9c9368c3f851c3a8398d1ad015a44df04d539f41e4cb585ed80bd12",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-190.bin"
+        },
+        {
+          "path": "node_modules/tiny-invariant/dist/tiny-invariant.cjs.js",
+          "size": 462,
+          "sha256": "b99584319564d8f89c49a3ea346a204606619fc1ec869c411026a0e19e9478f4",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-191.bin"
+        },
+        {
+          "path": "node_modules/tiny-invariant/dist/tiny-invariant.esm.js",
+          "size": 452,
+          "sha256": "85b67e5cf9c9368c3f851c3a8398d1ad015a44df04d539f41e4cb585ed80bd12",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-192.bin"
+        },
+        {
+          "path": "node_modules/tiny-invariant/dist/tiny-invariant.js",
+          "size": 841,
+          "sha256": "c5b3f93085b2e7154cec29b6f5ed9c8de07d64921f5c9d5882712882a1c24881",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-193.bin"
+        },
+        {
+          "path": "node_modules/tiny-invariant/dist/tiny-invariant.min.js",
+          "size": 302,
+          "sha256": "cdf911d95041b35cb203390175ba495255601e98bc909f04060a38dfcbf3544f",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-194.bin"
+        },
+        {
+          "path": "node_modules/tiny-invariant/LICENSE",
+          "size": 1073,
+          "sha256": "b1c501095de70182748cb8e8d97ac5577701a4ef3b755ba30d59fd87b24bdb0f",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-195.bin"
+        },
+        {
+          "path": "node_modules/tiny-invariant/package.json",
+          "size": 2585,
+          "sha256": "27d6815b2577f3e7184f5c69af817377a2e6a0390a68acdfd852402f81d8ba2c",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-196.bin"
+        },
+        {
+          "path": "NOTICES.txt",
+          "size": 60419,
+          "sha256": "a665416fd2751396f03a6469872a9b30e92e7ecc443edb996d074a10afd4915c",
+          "url": "https://github.com/zhq734/translation/releases/download/components-paddle-v1/paddle-darwin-arm64-v1-5cda51ac33098ac4-197.bin"
+        }
+      ]
+    }
+  ]
+}

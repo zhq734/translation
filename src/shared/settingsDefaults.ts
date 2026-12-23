@@ -225,13 +225,13 @@ export const DEFAULT_SETTINGS: Settings = {
   aiApiKeyConfigured: false,
   preferredTranslationProvider: 'auto',
   speechProvider: 'system',
-  ocrEnginePreference: 'auto',
+  ocrEnginePreference: 'system',
   ocrHotkey: 'Alt+O',
   ocrQuickHotkey: 'Alt+S',
   shortcutGuideSeen: false,
   ocrLang: 'auto',
   ocrScale: 1,
-  ocrTesseractEnabled: true,
+  ocrTesseractEnabled: false,
   webTranslationEnabled: true,
   webTranslationScope: 'all',
   webTranslationMaxBlocks: 1000,
@@ -713,7 +713,7 @@ export function normalizeSettings(rawSettings: LegacySettings = {}): Settings {
       : 'system',
     ocrEnginePreference: isOcrEnginePreference(merged.ocrEnginePreference)
       ? merged.ocrEnginePreference
-      : 'auto',
+      : 'system',
     ocrHotkey: String(merged.ocrHotkey || '').trim(),
     // 第二十二版新增快捷 OCR 快捷键；缺失时补默认值，显式清空必须原样保留。
     ocrQuickHotkey: normalizeShortcutSetting(
@@ -724,7 +724,7 @@ export function normalizeSettings(rawSettings: LegacySettings = {}): Settings {
     shortcutGuideSeen: schemaVersion >= 23 && rawSettings.shortcutGuideSeen === true,
     ocrLang: String(merged.ocrLang || 'auto').trim(),
     ocrScale: normalizeOcrScale(merged.ocrScale),
-    ocrTesseractEnabled: merged.ocrTesseractEnabled !== false,
+    ocrTesseractEnabled: merged.ocrTesseractEnabled === true,
     webTranslationEnabled: merged.webTranslationEnabled !== false,
     // 第十四版将网页翻译默认范围扩展为全部可见文本，修复导航、按钮和标签遗漏。
     webTranslationScope: schemaVersion < 14

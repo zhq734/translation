@@ -1,3 +1,4 @@
+import type { ComponentId, ComponentProgress, ComponentStatus } from './optionalComponents'
 import type { PortableRuntimeInfo } from './portable'
 import type { ScreenshotWindowCandidate, ScreenshotWindowPoint } from './screenshotWindowSelection'
 import type {
@@ -1605,7 +1606,8 @@ export interface Api {
   onSelectionMode(cb: () => void): () => void
   /** 请求主进程显示并固定手动翻译模式。 */
   openManualTranslate(): void
-  copy(text: string): void
+  /** 复制文本；参数为原文，返回系统写入确认，失败时拒绝。@author zhenghq */
+  copy(text: string): Promise<void>
   /** 读取系统剪贴板中的纯文本，供手动翻译右键快速粘贴。 */
   readClipboardText(): Promise<string>
   hide(): void
@@ -1965,6 +1967,14 @@ export interface Api {
   exportCaptureDiagnostics(): Promise<string | null>
   /** 获取 OCR 引擎与模型资产状态。 */
   getOcrStatus(): Promise<OcrStatus>
+  /** 获取固定可选组件状态，无参数，返回状态列表。@author zhenghq */
+  getOptionalComponents(): Promise<ComponentStatus[]>
+  /** 安装固定组件，参数为组件 ID，返回是否成功。@author zhenghq */
+  installOptionalComponent(id: ComponentId): Promise<boolean>
+  /** 取消指定组件下载，参数为 ID，无返回值。@author zhenghq */
+  cancelOptionalComponent(id: ComponentId): Promise<void>
+  /** 订阅受控进度，参数为回调，返回解除订阅函数。@author zhenghq */
+  onOptionalComponentProgress(cb: (progress: ComponentProgress) => void): () => void
   /** 保存 DeepLX 多地址。 */
   setDeepLxConfig(patch: DeepLxConfigPatch): Promise<Settings>
   /** 检测当前保存的 DeepLX 服务地址。 */

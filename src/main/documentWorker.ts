@@ -135,6 +135,8 @@ export class DocumentWorkerHost {
     if (isDocumentWorkerCacheRpcMessage(value)) return
     // 翻译 RPC 由独立客户端处理，任务宿主不得将其误判为协议请求。
     if (isDocumentWorkerTranslationRpcMessage(value)) return
+    // 组件结果交给独立 RPC 客户端，不作为新的文档任务处理。@author zhenghq
+    if (value && typeof value === 'object' && (value as Record<string, unknown>).type === 'component-result') return
     const message = parseDocumentWorkerRequest(value)
     if (!message) {
       const fallback = this.resolveInvalidEnvelope(value)

@@ -167,6 +167,7 @@ export class DocumentWorkerClient {
     if (this.disposed || this.exited) return
     if (isDocumentWorkerTranslationRpcMessage(value)) return
     if (isDocumentWorkerCacheRpcMessage(value)) return
+    if (value && typeof value === 'object' && (value as Record<string, unknown>).type === 'component-request') return
     const assetResult = parseDocumentWorkerAssetResult(value)
     if (assetResult) {
       if (this.isCurrent(assetResult.jobId, assetResult.generation)) {

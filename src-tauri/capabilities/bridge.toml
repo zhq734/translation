@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-legacy-bridge"
+description = "仅允许调用固定频道桥；频道、参数和窗口由 Rust 再次校验。"
+commands.allow = ["legacy_invoke", "legacy_send"]

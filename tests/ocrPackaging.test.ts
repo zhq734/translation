@@ -9,12 +9,13 @@ const packageJson = JSON.parse(readFileSync('package.json', 'utf8')) as {
     files: string[]
     asarUnpack: string[]
     mac: {
+      files?: string[]
       minimumSystemVersion?: string
       extendInfo?: Record<string, unknown>
-      extraResources?: Array<{ from: string; to: string }>
+      extraResources: Array<{ from: string; to: string }>
     }
-    win: { target: Array<{ target: string; arch: string[] }> }
-    linux: { target: Array<{ target: string; arch: string[] }> }
+    win: { files?: string[]; target: Array<{ target: string; arch: string[] }>; extraResources: Array<{ from: string; to: string }> }
+    linux: { files?: string[]; target: Array<{ target: string; arch: string[] }>; extraResources: Array<{ from: string; to: string }> }
   }
 }
 const packagingDoc = readFileSync('docs/ocr-packaging-verification.md', 'utf8')
@@ -27,17 +28,12 @@ const screenCaptureBuildScript = readFileSync('scripts/build-macos-screen-captur
  * @returns 无返回值。
  * @author zhenghq
  */
-test('OCR 模型资产与 native runtime 应纳入打包并解包', () => {
-  assert.ok(packageJson.build.files.includes('assets/ocr/**/*'))
-  assert.ok(packageJson.build.files.includes('node_modules/onnxruntime-node/**/*'))
-  assert.ok(packageJson.build.files.includes('node_modules/sharp/**/*'))
-  assert.ok(
-    packageJson.build.asarUnpack.includes('node_modules/@gutenye/**/*'),
-    '@gutenye OCR runtime 必须与 onnxruntime native 模块位于同一解包目录'
-  )
-  assert.ok(packageJson.build.asarUnpack.includes('assets/ocr/**/*'))
-  assert.ok(packageJson.build.asarUnpack.includes('node_modules/onnxruntime-node/**/*'))
-  assert.ok(packageJson.build.asarUnpack.includes('node_modules/sharp/**/*'))
+test('OCR 模型及完整 Paddle 原生运行时必须从基础包移除', () => {
+  assert.ok(packageJson.build.files.includes('!assets/ocr/**/*'))
+  for (const name of ['@gutenye', '@techstark', '@img', 'onnxruntime-node', 'onnxruntime-common', 'sharp']) {
+    assert.ok(packageJson.build.files.includes(`!node_modules/${name}/**/*`))
+    assert.ok(!packageJson.build.asarUnpack.includes(`node_modules/${name}/**/*`))
+  }
   assert.equal(packageJson.overrides.sharp, '0.34.2')
 })
 
@@ -138,4 +134,46 @@ test('macOS 打包应按原生架构拆分并保留双架构更新清单', () =>
   )
   assert.match(packageWorkflow, /latest-mac-\$\{\{ matrix\.arch \}\}\.yml/u)
   assert.match(packageWorkflow, /merge-mac-update-info\.mjs/u)
+})
+
+/** 校验跨系统依赖排除规则；无参数、无返回值。@author zhenghq */
+test('各平台安装包必须排除其他操作系统的 OCR 与文档原生运行时', () => {
+  const exclusions: Record<'mac' | 'win' | 'linux', string[]> = {
+    mac: [
+      '!node_modules/@napi-rs/canvas-linux-*/**/*',
+      '!node_modules/@napi-rs/canvas-win32-*/**/*',
+      '!node_modules/@img/sharp-linux-*/**/*',
+      '!node_modules/@img/sharp-win32-*/**/*',
+      '!node_modules/@img/sharp-libvips-linux-*/**/*',
+      '!node_modules/@img/sharp-libvips-win32-*/**/*'
+    ],
+    win: [
+      '!node_modules/@napi-rs/canvas-linux-*/**/*',
+      '!node_modules/@napi-rs/canvas-darwin-*/**/*',
+      '!node_modules/@img/sharp-linux-*/**/*',
+      '!node_modules/@img/sharp-darwin-*/**/*',
+      '!node_modules/@img/sharp-libvips-linux-*/**/*',
+      '!node_modules/@img/sharp-libvips-darwin-*/**/*'
+    ],
+    linux: [
+      '!node_modules/@img/sharp-win32-*/**/*',
+      '!node_modules/@img/sharp-darwin-*/**/*',
+      '!node_modules/@img/sharp-libvips-win32-*/**/*',
+      '!node_modules/@img/sharp-libvips-darwin-*/**/*'
+    ]
+  }
+  for (const [platform, patterns] of Object.entries(exclusions) as Array<[keyof typeof exclusions, string[]]>) {
+    const files = packageJson.build[platform].files ?? []
+    for (const pattern of patterns) assert.ok(files.includes(pattern), `${platform} 应排除 ${pattern}`)
+  }
+})
+
+/** PDF 字体改为按需组件，预览字体由 Renderer CSS 构建资源提供；无参数、无返回值。@author zhenghq */
+test('PDF 字体不额外随包，预览字体仍由 CSS 构建产物提供', () => {
+  const fontFiles = packageJson.build.files.filter((pattern) => pattern.includes('assets/fonts'))
+  assert.deepEqual(fontFiles, ['assets/fonts/OFL.txt'])
+  assert.match(readFileSync('src/renderer/src/document.css', 'utf8'), /NotoSansSC-Regular\.ttf/u)
+  for (const platform of ['mac', 'win', 'linux'] as const) {
+    assert.equal(packageJson.build[platform].extraResources.some((resource) => resource.to.startsWith('assets/fonts')), false)
+  }
 })

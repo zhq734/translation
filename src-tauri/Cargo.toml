@@ -1,0 +1,32 @@
+[package]
+name = "selection-translator-preview"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+authors = ["zhenghq"]
+description = "划词翻译 Tauri 原生预览（不替代 Electron）"
+license = "MIT"
+
+[lib]
+name = "selection_translator_preview"
+
+[[bin]]
+name = "selection-translator-preview"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = ["desktop"]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-clipboard-manager", "dep:tauri-plugin-global-shortcut", "dep:reqwest"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon"], optional = true }
+tauri-plugin-clipboard-manager = { version = "2", optional = true }
+tauri-plugin-global-shortcut = { version = "2", optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }

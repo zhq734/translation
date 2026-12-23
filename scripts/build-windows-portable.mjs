@@ -17,9 +17,9 @@ const outputDirectory = join(root, 'dist-portable')
  */
 export default function portableBaseConfiguration() {
   const { build } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-  const { appId, productName, npmRebuild, files, asarUnpack, icon, win } = build
+  const { appId, productName, npmRebuild, files, asarUnpack, afterPack, icon, win } = build
   return {
-    appId, productName, npmRebuild, files, asarUnpack, icon,
+    appId, productName, npmRebuild, files, asarUnpack, afterPack, icon,
     win: { files: win.files, extraResources: win.extraResources, icon: win.icon }
   }
 }
@@ -99,23 +99,15 @@ export async function verifyPortableArchive(archivePath, arch) {
     const required = [
       `${portableBaseConfiguration().productName}.exe`, 'portable.json', 'icudtl.dat',
       'resources/app.asar', 'resources/app-icon.ico', 'resources/build-info.json',
-      'resources/windows-uia-reader.exe',
-      `${unpacked}/assets/ocr/ppocrv6_tiny/det.onnx`,
-      `${unpacked}/assets/ocr/ppocrv6_tiny/rec.onnx`,
-      `${unpacked}/assets/ocr/ppocrv6_tiny/dict.txt`,
-      `${unpacked}/node_modules/@img/sharp-win32-${arch}/lib/sharp-win32-${arch}.node`,
-      `${unpacked}/node_modules/@img/sharp-win32-${arch}/lib/libvips-42.dll`,
+      'resources/windows-uia-reader.exe', 'resources/assets/fonts/OFL.txt',
       `${unpacked}/node_modules/@napi-rs/canvas-win32-${arch}-msvc/skia.win32-${arch}-msvc.node`,
       `${unpacked}/node_modules/@napi-rs/canvas-win32-${arch}-msvc/icudtl.dat`,
-      `${unpacked}/node_modules/onnxruntime-node/bin/napi-v6/win32/${arch}/onnxruntime_binding.node`,
-      `${unpacked}/node_modules/onnxruntime-node/bin/napi-v6/win32/${arch}/onnxruntime.dll`
     ]
     for (const name of required) {
       if (!names.includes(name)) throw new Error(`${arch} ZIP 缺少非空资源：${name}`)
     }
     const groups = [
       /^locales\/[^/]+\.pak$/u,
-      /^resources\/assets\/fonts\/.+\.(?:ttf|otf)$/u,
       new RegExp(`^${unpacked}/node_modules/uiohook-napi/(?:prebuilds/win32-${arch}|bin/win32-${arch}[^/]*|build/Release)/[^/]+\\.node$`, 'u'),
       new RegExp(`^${unpacked}/node_modules/(?:@koromix/koffi-win32-${arch}/win32_${arch}|koffi/build/koffi/win32_${arch})/koffi\\.node$`, 'u')
     ]

@@ -806,11 +806,14 @@ test('重译未完成时不重入，切换手动/OCR/历史时共享操作移入
       assert.equal(n.result.hidden, false)
       assert.equal(n['result-section-label'].hidden, false)
       assert.equal(n['ocr-copy'].hidden, false)
+      assert.equal(n['selection-source-actions'].hidden, false)
+      assert.equal(n['popup-provider-bar'].parentElement?.id, 'selection-provider-slot')
+      assert.equal(n.speak.parentElement?.id, 'selection-result-actions')
     }
-    assert.equal(n['popup-provider-bar'].parentElement?.id, mode === 'manual' ? 'manual-provider-slot' : 'footer-provider-slot', mode)
-    assert.equal(n.speak.parentElement?.id, mode === 'manual' ? 'manual-result-actions' : 'footer-actions', mode)
-    assert.equal(n.copy.parentElement?.id, mode === 'manual' ? 'manual-result-actions' : 'footer-actions', mode)
-    assert.equal(n['selection-source-actions'].hidden, true, mode)
+    assert.equal(n['popup-provider-bar'].parentElement?.id, mode === 'manual' ? 'manual-provider-slot' : mode === 'ocr' ? 'selection-provider-slot' : 'footer-provider-slot', mode)
+    assert.equal(n.speak.parentElement?.id, mode === 'manual' ? 'manual-result-actions' : mode === 'ocr' ? 'selection-result-actions' : 'footer-actions', mode)
+    assert.equal(n.copy.parentElement?.id, mode === 'manual' ? 'manual-result-actions' : mode === 'ocr' ? 'selection-result-actions' : 'footer-actions', mode)
+    assert.equal(n['selection-source-actions'].hidden, mode !== 'ocr', mode)
   }
   h.push('onManualTranslateOpen')
   assert.equal(n['manual-source'].value, '保留草稿')

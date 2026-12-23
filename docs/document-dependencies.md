@@ -74,7 +74,7 @@ Windows 打包任务一次产出 x64 与 arm64 安装包，因此 Windows 产物
 
 导出时完整嵌入静态 TrueType 字体，并关闭 `locl` 字体特性。前者避免 CFF/OTF 子集在部分 PDF 查看器中丢失中英文字形；后者避免 ASCII 字符被替换为其他字形后，ToUnicode 映射错位，导致复制、搜索得到乱码。
 
-macOS、Windows 与 Linux 的 `extraResources` 均把 `assets/fonts` 复制到 Resources 根目录；开发环境从项目根目录读取，打包后从 `process.resourcesPath` 读取。字体读取成功后会缓存，避免每次导出重复 IO。
+2026-12-23 起，PDF 字体使用 `pdf-font` 按需组件：优先校验 `<userData>/components/pdf-font-<version>`，缺失时经主进程确认下载；worker 只通过固定 ID RPC 请求资源。开发环境及旧版随包路径仍兼容。字体读取成功后缓存字节。Renderer CSS 的哈希 TTF 与 OFL 许可继续随包，PDF 专用 TTF 不再重复进入 `extraResources`。发布与验收边界见 [可选组件](optional-components.md)。
 
 ## 4. PDF 能力与保真边界
 
@@ -119,7 +119,7 @@ Win7 运行时通过平台能力探测禁用文档翻译入口，并提示当前
 
 - `npm run document:smoke`：Electron 33 + ABI 130 下完成真实 PDF 解析、扫描页 PNG、OCR 译文导出与 PDF 回读；
 - 字体文件存在、许可文本存在且 SHA-256 与本文一致；
-- 三平台 `extraResources` 包含字体，现代平台 `build.files` 包含文档依赖，`@napi-rs/canvas` 进入 `asarUnpack`；
+- 三平台不重复携带 PDF 字体，预览字体及许可保留；固定字体组件支持确认、校验与取消重试，`@napi-rs/canvas` 进入 `asarUnpack`；
 - Win7 配置排除文档依赖与字体。
 
 仍需在真实安装包环境验证：

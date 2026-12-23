@@ -60,11 +60,15 @@ function togglePin(): void {
   syncPinButton()
 }
 
-/** 复制完整 OCR 原文，保留换行空格；无参数和返回值。@author zhenghq */
-function copyText(): void {
+/** 复制完整 OCR 原文并等待系统确认；无参数，返回完成状态。@author zhenghq */
+async function copyText(): Promise<void> {
   if (!ocrPanelText.value.trim()) return
-  window.api.copy(ocrPanelText.value)
-  status.textContent = localeRuntime.translator.t('popup.copied')
+  try {
+    await window.api.copy(ocrPanelText.value)
+    status.textContent = localeRuntime.translator.t('popup.copied')
+  } catch {
+    status.textContent = localeRuntime.translator.t('popup.copyFailed')
+  }
 }
 
 /** 在独立窗口内增量翻译或切换译文，与截图会话无关；无参数，返回完成状态。@author zhenghq */

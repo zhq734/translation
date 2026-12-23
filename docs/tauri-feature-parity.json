@@ -1,0 +1,3400 @@
+{
+  "schemaVersion": 1,
+  "author": "zhenghq",
+  "auditedAt": "2026-12-23",
+  "releaseReady": false,
+  "defaultRuntime": "electron",
+  "previewDataDirectory": "app_data_dir/migration-preview",
+  "statusMeaning": "pending = 未完成逐平台真机验收；接口、适配器、白名单、静态测试和预览可运行都不代表功能完成。",
+  "auditSources": [
+    "src/shared/types.ts",
+    "src/preload/index.ts",
+    "electron.vite.config.ts",
+    "src/main/index.ts",
+    "src/main/ipc",
+    "src/renderer",
+    "docs/native-first-architecture.md"
+  ],
+  "features": [
+    {
+      "id": "windows",
+      "title": "窗口/生命周期",
+      "sourceFiles": [
+        "src/main/windowControls.ts",
+        "src/main/appLifecycle.ts",
+        "src/main/autoLaunch.ts",
+        "src/main/dockVisibility.ts"
+      ],
+      "acceptance": [
+        "九窗、托盘/菜单/自动启动、关闭/隐藏/最小化/最大化、透明/置顶、Dock/全屏空间、焦点交还、多屏 DPI、退出释放、便携路径。",
+        "逐目标 OS/CPU 用合成数据验证成功、错误、取消、权限拒绝/恢复、切窗/重启；记录版本、步骤、预期/实际与证据，接口或 mock 不算实现。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "selection",
+      "title": "划词/手动/历史",
+      "sourceFiles": [
+        "src/main/capture.ts",
+        "src/main/autoTrigger.ts",
+        "src/main/ipc/translationIpc.ts",
+        "src/renderer/src/popup.ts"
+      ],
+      "acceptance": [
+        "原生辅助功能/全局输入/复制降级，自动/按钮/热键模式，权限、剪贴板恢复、语言菜单、手动输入/粘贴/右键、流式/并发取消/过期隔离、固定/缩放/失焦、历史搜索收藏删除重译。",
+        "逐目标 OS/CPU 用合成数据验证成功、错误、取消、权限拒绝/恢复、切窗/重启；记录版本、步骤、预期/实际与证据，接口或 mock 不算实现。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "ocr",
+      "title": "截图 OCR",
+      "sourceFiles": [
+        "src/main/ipc/ocrIpc.ts",
+        "src/main/ocrDispatcher.ts",
+        "src/main/systemOcr.ts",
+        "src/renderer/src/selection.ts",
+        "src/renderer/src/ocr-result.ts"
+      ],
+      "acceptance": [
+        "屏录权限、框选/窗口吸附、多屏负坐标/缩放、ready/snapshot/session 隔离、识别/翻译/标注撤销、剪贴板图、复制/保存/导出、置顶 OCR 结果面板和流式取消。系统缺语言包明确失败，不静默下模型。",
+        "逐目标 OS/CPU 用合成数据验证成功、错误、取消、权限拒绝/恢复、切窗/重启；记录版本、步骤、预期/实际与证据，接口或 mock 不算实现。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "screenshot-pin",
+      "title": "贴图/提示",
+      "sourceFiles": [
+        "src/main/screenshotPinWindow.ts",
+        "src/shared/screenshotPin.ts",
+        "src/renderer/src/pin.ts",
+        "src/renderer/src/toast.ts"
+      ],
+      "acceptance": [
+        "多 pin 图像初始化、拖拽/滚轮/右键/关闭、ID 隔离、透明边界、跨屏/缩放、动作成功失败 toast/测量/定时隐藏、资源释放。",
+        "逐目标 OS/CPU 用合成数据验证成功、错误、取消、权限拒绝/恢复、切窗/重启；记录版本、步骤、预期/实际与证据，接口或 mock 不算实现。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "document",
+      "title": "文档",
+      "sourceFiles": [
+        "src/main/ipc/documentIpc.ts",
+        "src/main/documentWorkspaceTaskService.ts",
+        "src/main/documentWorkerRuntime.ts",
+        "src/renderer/src/document.ts"
+      ],
+      "acceptance": [
+        "合成 PDF/DOCX/EPUB/TXT/图片；选择/拖放审批、大小/格式头/路径拒绝、批量解析/OCR/翻译、模式切换、任务代际/取消/分目标重试重译；双栏/图片覆盖、目录/搜索/定位/编辑、多标签/历史/缓存/滚动缩放；授权源文件/资产，PDF 水印/部分导出/取消/打开目录，大任务响应。",
+        "逐目标 OS/CPU 用合成数据验证成功、错误、取消、权限拒绝/恢复、切窗/重启；记录版本、步骤、预期/实际与证据，接口或 mock 不算实现。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "web-reader",
+      "title": "网页",
+      "sourceFiles": [
+        "src/main/ipc/webReaderIpc.ts",
+        "src/main/webReaderSecurity.ts",
+        "src/main/pageTranslationCoordinator.ts",
+        "src/renderer/src/webReader.ts"
+      ],
+      "acceptance": [
+        "地址/前进后退刷新、原生视图边界/层级/遮挡/焦点、重定向和危险 URL、远端桥隔离；文本/图片提取翻译、原文/译文/双语、动态更新、进度/取消/缓存、PDF 导出。",
+        "逐目标 OS/CPU 用合成数据验证成功、错误、取消、权限拒绝/恢复、切窗/重启；记录版本、步骤、预期/实际与证据，接口或 mock 不算实现。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "subtitle",
+      "title": "字幕",
+      "sourceFiles": [
+        "src/main/ipc/subtitleIpc.ts",
+        "src/main/realtimeSubtitleController.ts",
+        "src/main/subtitleSession.ts",
+        "src/renderer/src/subtitle.ts"
+      ],
+      "acceptance": [
+        "系统音频/麦克风与权限，Deepgram/Whisper/DashScope/OpenAI Realtime/Gemini Live 按既有配置；开始/暂停/恢复/停止/断线重连、增量/最终句/翻译顺序、显示模式/外观、拖拽/置顶/命中/穿透和释放。",
+        "逐目标 OS/CPU 用合成数据验证成功、错误、取消、权限拒绝/恢复、切窗/重启；记录版本、步骤、预期/实际与证据，接口或 mock 不算实现。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "pronunciation",
+      "title": "发音",
+      "sourceFiles": [
+        "src/main/pronunciationService.ts",
+        "src/main/aiPronunciation.ts",
+        "src/main/edgeSpeech.ts",
+        "src/renderer/src/edgeSpeechPlayback.ts"
+      ],
+      "acceptance": [
+        "词典与 AI IPA、变体、已登记音频下载/取消、过期结果隔离、焦点保护；系统朗读/Edge 合成和播放/取消/分块，音频字节及错误语义不能由空结果代替。",
+        "逐目标 OS/CPU 用合成数据验证成功、错误、取消、权限拒绝/恢复、切窗/重启；记录版本、步骤、预期/实际与证据，接口或 mock 不算实现。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "translation-channels",
+      "title": "通道",
+      "sourceFiles": [
+        "src/main/translate.ts",
+        "src/main/aiTranslationClient.ts",
+        "src/main/dingtalkTranslation.ts",
+        "src/main/microsoftTranslation.ts",
+        "src/main/bilibiliIndexTranslation.ts"
+      ],
+      "acceptance": [
+        "当前 dingtalk/microsoft/ai/bili-index/deeplx-self/deeplx-public/google/mymemory 全八类翻译通道及多 AI 实例、auto 降级/首选顺序、模型列表/可用性检测、语言映射、流式/非流式、重试/超时/限流/取消/缓存和错误脱敏；跨划词/手动/OCR/文档/网页/字幕保持同一语义，Google 小闭环不代表全通道。",
+        "逐目标 OS/CPU 用合成数据验证成功、错误、取消、权限拒绝/恢复、切窗/重启；记录版本、步骤、预期/实际与证据，接口或 mock 不算实现。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "proxy-credentials",
+      "title": "代理/凭据",
+      "sourceFiles": [
+        "src/main/networkProxy.ts",
+        "src/main/network.ts",
+        "src/main/aiCredentials.ts",
+        "src/main/dingtalkCredentials.ts",
+        "src/main/deepLxConfig.ts"
+      ],
+      "acceptance": [
+        "system/direct/custom、认证/绕过/故障、HTTP/WebSocket 与全部网络消费者；AI/钉钉/字幕各提供方/DeepLX 配置及清除，凭据仅在安全存储，Renderer/事件/日志/导出不能暴露密钥。Electron safeStorage 密文不能假定跨宿主兼容，须经审批的迁移或重录方案。",
+        "逐目标 OS/CPU 用合成数据验证成功、错误、取消、权限拒绝/恢复、切窗/重启；记录版本、步骤、预期/实际与证据，接口或 mock 不算实现。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "shortcuts",
+      "title": "热键",
+      "sourceFiles": [
+        "src/main/globalShortcutRegistry.ts",
+        "src/main/ipc/settingsIpc.ts",
+        "src/renderer/src/settings.ts"
+      ],
+      "acceptance": [
+        "全部可配置动作录制/持久化/注册注销、冲突/失败状态/引导、切窗与重启无重复监听；各平台全局权限、Wayland/X11 限制真实验证，不静默丢快捷键。",
+        "逐目标 OS/CPU 用合成数据验证成功、错误、取消、权限拒绝/恢复、切窗/重启；记录版本、步骤、预期/实际与证据，接口或 mock 不算实现。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "updates",
+      "title": "更新",
+      "sourceFiles": [
+        "src/main/ipc/updaterIpc.ts",
+        "src/main/updateManager.ts",
+        "src/main/manualMacUpdate.ts",
+        "src/main/portableUpdater.ts"
+      ],
+      "acceptance": [
+        "检查/状态事件/发布页、下载进度/取消/续传/摘要、安装重启、失败恢复/回滚，macOS/Windows 安装版/便携/Linux 分别实装；隔离测试源，不能改坏 Electron 稳定更新源。",
+        "逐目标 OS/CPU 用合成数据验证成功、错误、取消、权限拒绝/恢复、切窗/重启；记录版本、步骤、预期/实际与证据，接口或 mock 不算实现。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "downloads",
+      "title": "下载/重型扩展",
+      "sourceFiles": [
+        "src/main/optionalComponentService.ts",
+        "src/main/optionalComponents.ts",
+        "src/main/paddleRuntime.ts",
+        "src/shared/paddle-runtimes.json",
+        "src/shared/optional-components.json"
+      ],
+      "acceptance": [
+        "启动和状态查询零隐式下载，明确确认运行时和模型；pdf-font/paddle-runtime/paddle-models 的进度/取消/重试/磁盘不足/权限/离线/重启复用，固定清单/OS/CPU/摘要/签名/许可/staging 原子安装、符号链接/损坏/注入拒绝，未发布禁安装。",
+        "逐目标 OS/CPU 用合成数据验证成功、错误、取消、权限拒绝/恢复、切窗/重启；记录版本、步骤、预期/实际与证据，接口或 mock 不算实现。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "themes-cache",
+      "title": "主题/缓存",
+      "sourceFiles": [
+        "src/renderer/src/theme.ts",
+        "src/renderer/public/themeBootstrap.js",
+        "src/renderer/src/locale.ts",
+        "src/renderer/src/documentViewer.ts",
+        "src/renderer/src/documentHistoryController.ts",
+        "src/renderer/src/settings.ts"
+      ],
+      "acceptance": [
+        "五主题×system/light/dark、系统深浅变化、首帧/跨窗主题语言同步；设置页签/诊断折叠、文档视图/多标签/历史/缩放/滚动/任务代际、翻译缓存保持。切窗/刷新/重启及存储禁用按原有生命周期验证。",
+        "逐目标 OS/CPU 用合成数据验证成功、错误、取消、权限拒绝/恢复、切窗/重启；记录版本、步骤、预期/实际与证据，接口或 mock 不算实现。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "diagnostics",
+      "title": "诊断",
+      "sourceFiles": [
+        "src/main/logging.ts",
+        "src/main/captureDiagnostics.ts",
+        "src/main/ipc/settingsIpc.ts"
+      ],
+      "acceptance": [
+        "日志初始读取/事件/解除/导出、划词摘要和导出、失败与权限反馈；只用合成数据，错误/路径/凭据脱敏；正式导出确认及发送者边界不省略。",
+        "逐目标 OS/CPU 用合成数据验证成功、错误、取消、权限拒绝/恢复、切窗/重启；记录版本、步骤、预期/实际与证据，接口或 mock 不算实现。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    }
+  ],
+  "api": [
+    {
+      "name": "windowMinimize",
+      "bindings": [
+        "send:window:minimize"
+      ],
+      "feature": "windows",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "windowToggleMaximize",
+      "bindings": [
+        "send:window:toggle-maximize"
+      ],
+      "feature": "windows",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "windowClose",
+      "bindings": [
+        "send:window:close"
+      ],
+      "feature": "windows",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "windowIsMaximized",
+      "bindings": [
+        "invoke:window:is-maximized"
+      ],
+      "feature": "windows",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onWindowMaximizedChanged",
+      "bindings": [
+        "on:window:maximized-changed",
+        "removeListener:window:maximized-changed"
+      ],
+      "feature": "windows",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onResult",
+      "bindings": [
+        "on:translate:result",
+        "removeListener:translate:result"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onTranslateDelta",
+      "bindings": [
+        "on:translate:delta",
+        "removeListener:translate:delta"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onManualTranslateOpen",
+      "bindings": [
+        "on:manual-translate:open",
+        "removeListener:manual-translate:open"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onSelectionMode",
+      "bindings": [
+        "on:popup:selection-mode",
+        "removeListener:popup:selection-mode"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "openManualTranslate",
+      "bindings": [
+        "send:manual-translate:open-request"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "copy",
+      "bindings": [
+        "invoke:popup:copy"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "readClipboardText",
+      "bindings": [
+        "invoke:clipboard:read-text"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "lookupPronunciation",
+      "bindings": [
+        "invoke:pronunciation:lookup"
+      ],
+      "feature": "pronunciation",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "fetchPronunciationAudio",
+      "bindings": [
+        "invoke:pronunciation:audio"
+      ],
+      "feature": "pronunciation",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "cancelPronunciationRequest",
+      "bindings": [
+        "send:pronunciation:cancel"
+      ],
+      "feature": "pronunciation",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setPronunciationInteraction",
+      "bindings": [
+        "send:pronunciation:interaction"
+      ],
+      "feature": "pronunciation",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "hide",
+      "bindings": [
+        "send:popup:hide"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setPopupLanguageInteraction",
+      "bindings": [
+        "send:popup:language-interaction"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "resizePopup",
+      "bindings": [
+        "send:popup:resize"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "resizePopupManually",
+      "bindings": [
+        "send:popup:resize-manual"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "openSettings",
+      "bindings": [
+        "send:settings:open"
+      ],
+      "feature": "windows",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "notifySettingsWindowPointerDown",
+      "bindings": [
+        "send:settings:pointerdown"
+      ],
+      "feature": "windows",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "openDocumentWorkspace",
+      "bindings": [
+        "send:document:open"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "startRealtimeSubtitle",
+      "bindings": [
+        "invoke:subtitle:start"
+      ],
+      "feature": "subtitle",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "stopRealtimeSubtitle",
+      "bindings": [
+        "invoke:subtitle:stop"
+      ],
+      "feature": "subtitle",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "pauseRealtimeSubtitle",
+      "bindings": [
+        "invoke:subtitle:pause"
+      ],
+      "feature": "subtitle",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "resumeRealtimeSubtitle",
+      "bindings": [
+        "invoke:subtitle:resume"
+      ],
+      "feature": "subtitle",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getRealtimeSubtitleStatus",
+      "bindings": [
+        "invoke:subtitle:get-status"
+      ],
+      "feature": "subtitle",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "openRealtimeSubtitleScreenRecordingSettings",
+      "bindings": [
+        "invoke:subtitle:open-screen-recording-settings"
+      ],
+      "feature": "subtitle",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onRealtimeSubtitleUpdate",
+      "bindings": [
+        "on:subtitle:update",
+        "removeListener:subtitle:update"
+      ],
+      "feature": "subtitle",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onRealtimeSubtitleViewModel",
+      "bindings": [
+        "on:subtitle:view-model",
+        "removeListener:subtitle:view-model"
+      ],
+      "feature": "subtitle",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onRealtimeSubtitleAppearance",
+      "bindings": [
+        "on:subtitle:appearance",
+        "removeListener:subtitle:appearance"
+      ],
+      "feature": "subtitle",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onRealtimeSubtitlePointerPoint",
+      "bindings": [
+        "on:subtitle:pointer-point",
+        "removeListener:subtitle:pointer-point"
+      ],
+      "feature": "subtitle",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setRealtimeSubtitleMouseInteraction",
+      "bindings": [
+        "send:subtitle:mouse-interaction"
+      ],
+      "feature": "subtitle",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "moveRealtimeSubtitleWindow",
+      "bindings": [
+        "send:subtitle:move-window"
+      ],
+      "feature": "subtitle",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setRealtimeSubtitleDragHitArea",
+      "bindings": [
+        "send:subtitle:drag-hit-area"
+      ],
+      "feature": "subtitle",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setRealtimeSubtitleCardHitArea",
+      "bindings": [
+        "send:subtitle:card-hit-area"
+      ],
+      "feature": "subtitle",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "selectDocumentFiles",
+      "bindings": [
+        "invoke:document:select-files"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "approveDocumentFile",
+      "bindings": [
+        "invoke:document:approve-file"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "approveDocumentFiles",
+      "bindings": [
+        "invoke:document:approve-files"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getDocumentPlatformCapability",
+      "bindings": [
+        "invoke:document:get-platform-capability"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "runDocument",
+      "bindings": [
+        "invoke:document:run"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "switchDocumentMode",
+      "bindings": [
+        "invoke:document:switch-mode"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "retryFailedDocument",
+      "bindings": [
+        "invoke:document:retry-failed"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "retryFailedDocumentTarget",
+      "bindings": [
+        "invoke:document:retry-failed-target"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "retranslateDocumentTarget",
+      "bindings": [
+        "invoke:document:retranslate-target"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "cancelDocument",
+      "bindings": [
+        "invoke:document:cancel"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "releaseDocumentJob",
+      "bindings": [
+        "invoke:document:release"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "exportDocumentPdf",
+      "bindings": [
+        "invoke:document:export-pdf"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "exportApprovedDocumentPdf",
+      "bindings": [
+        "invoke:document:export-approved-pdf"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "cancelDocumentExport",
+      "bindings": [
+        "invoke:document:cancel-export"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "openDocumentExportFolder",
+      "bindings": [
+        "invoke:document:open-export-folder"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onDocumentExportProgress",
+      "bindings": [
+        "on:document:export-progress",
+        "removeListener:document:export-progress"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "listDocumentHistory",
+      "bindings": [
+        "invoke:document:list-history"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "openDocumentHistory",
+      "bindings": [
+        "invoke:document:open-history"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "deleteDocumentHistory",
+      "bindings": [
+        "invoke:document:delete-history"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "clearDocumentCache",
+      "bindings": [
+        "invoke:document:clear-cache"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "clearDocumentTranslationCache",
+      "bindings": [
+        "invoke:document:clear-translation-cache"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getDocumentAsset",
+      "bindings": [
+        "invoke:document:get-asset"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getDocumentSource",
+      "bindings": [
+        "invoke:document:get-source"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getApprovedDocumentAsset",
+      "bindings": [
+        "invoke:document:get-approved-asset"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getApprovedDocumentSource",
+      "bindings": [
+        "invoke:document:get-approved-source"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onDocumentProgress",
+      "bindings": [
+        "on:document:progress",
+        "removeListener:document:progress"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onDocumentBlockTranslated",
+      "bindings": [
+        "on:document:block-translated",
+        "removeListener:document:block-translated"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onDocumentCompleted",
+      "bindings": [
+        "on:document:completed",
+        "removeListener:document:completed"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getDocumentDroppedFilePath",
+      "bindings": [
+        "local:getPathForFile"
+      ],
+      "feature": "document",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "openWebReader",
+      "bindings": [
+        "send:webview:open"
+      ],
+      "feature": "web-reader",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "closeWebReader",
+      "bindings": [
+        "send:webview:close"
+      ],
+      "feature": "web-reader",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "navigateWebReader",
+      "bindings": [
+        "invoke:webview:navigate"
+      ],
+      "feature": "web-reader",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "webViewBack",
+      "bindings": [
+        "send:webview:back"
+      ],
+      "feature": "web-reader",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "webViewForward",
+      "bindings": [
+        "send:webview:forward"
+      ],
+      "feature": "web-reader",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "webViewReload",
+      "bindings": [
+        "send:webview:reload"
+      ],
+      "feature": "web-reader",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "webViewSetBounds",
+      "bindings": [
+        "send:webview:set-bounds"
+      ],
+      "feature": "web-reader",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "webTranslateExtract",
+      "bindings": [
+        "invoke:web-translate:extract"
+      ],
+      "feature": "web-reader",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "webTranslateRun",
+      "bindings": [
+        "invoke:web-translate:run"
+      ],
+      "feature": "web-reader",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "webTranslateCancel",
+      "bindings": [
+        "send:web-translate:cancel"
+      ],
+      "feature": "web-reader",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "webTranslateSetMode",
+      "bindings": [
+        "invoke:web-translate:set-mode"
+      ],
+      "feature": "web-reader",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "exportWebPagePdf",
+      "bindings": [
+        "invoke:web-translate:export-pdf"
+      ],
+      "feature": "web-reader",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onWebReaderState",
+      "bindings": [
+        "on:web-reader:state",
+        "removeListener:web-reader:state"
+      ],
+      "feature": "web-reader",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onWebTranslateProgress",
+      "bindings": [
+        "on:web-translate:progress",
+        "removeListener:web-translate:progress"
+      ],
+      "feature": "web-reader",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onWebTranslatePageUpdated",
+      "bindings": [
+        "on:web-translate:page-updated",
+        "removeListener:web-translate:page-updated"
+      ],
+      "feature": "web-reader",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "stopService",
+      "bindings": [
+        "send:settings:stop-service"
+      ],
+      "feature": "windows",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setPinned",
+      "bindings": [
+        "send:popup:set-pinned"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onPinnedChanged",
+      "bindings": [
+        "on:popup:pinned",
+        "removeListener:popup:pinned"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onPopupSizeLocked",
+      "bindings": [
+        "on:popup:size-locked",
+        "removeListener:popup:size-locked"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onPopupHidden",
+      "bindings": [
+        "on:popup:hidden",
+        "removeListener:popup:hidden"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "translateSelection",
+      "bindings": [
+        "send:selection:translate"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "openOcrSelection",
+      "bindings": [
+        "send:ocr-selection:open"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "translateClipboardImage",
+      "bindings": [
+        "send:ocr-clipboard:translate"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onOcrSelectionBegin",
+      "bindings": [
+        "on:ocr-selection:begin",
+        "removeListener:ocr-selection:begin"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "confirmOcrSelectionReady",
+      "bindings": [
+        "send:ocr-selection:ready"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onOcrSelectionSnapshot",
+      "bindings": [
+        "on:ocr-selection:snapshot",
+        "removeListener:ocr-selection:snapshot"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onOcrSelectionFailed",
+      "bindings": [
+        "on:ocr-selection:failed",
+        "removeListener:ocr-selection:failed"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "submitOcrSelection",
+      "bindings": [
+        "send:ocr-selection:submit"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "cancelOcrSelection",
+      "bindings": [
+        "send:ocr-selection:cancel"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "recognizeOcrSelection",
+      "bindings": [
+        "send:ocr-selection:recognize"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "translateOcrSelection",
+      "bindings": [
+        "send:ocr-selection:translate"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "pinOcrPanel",
+      "bindings": [
+        "invoke:ocr-selection:panel-pin"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getPinnedOcrPanel",
+      "bindings": [
+        "invoke:ocr-result:init"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "notifyPinnedOcrPanelReady",
+      "bindings": [
+        "send:ocr-result:ready"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "translatePinnedOcrText",
+      "bindings": [
+        "invoke:ocr-result:translate",
+        "on:ocr-panel:translation-delta",
+        "removeListener:ocr-panel:translation-delta"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setPinnedOcrPanel",
+      "bindings": [
+        "send:ocr-result:set-pinned"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "resizePinnedOcrPanel",
+      "bindings": [
+        "send:ocr-result:resize"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "closePinnedOcrPanel",
+      "bindings": [
+        "send:ocr-result:close"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "translateOcrPanelText",
+      "bindings": [
+        "invoke:ocr-selection:panel-translate",
+        "on:ocr-panel:translation-delta",
+        "removeListener:ocr-panel:translation-delta"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "copyOcrSelectionImage",
+      "bindings": [
+        "send:ocr-selection:copy-image"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "saveOcrSelectionImage",
+      "bindings": [
+        "send:ocr-selection:save-image"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "copyAnnotatedOcrSelectionImage",
+      "bindings": [
+        "send:ocr-selection:copy-annotated-image"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "saveAnnotatedOcrSelectionImage",
+      "bindings": [
+        "send:ocr-selection:save-annotated-image"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "createScreenshotPin",
+      "bindings": [
+        "invoke:ocr-selection:create-pin"
+      ],
+      "feature": "screenshot-pin",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "dragScreenshotPin",
+      "bindings": [
+        "send:screenshot-pin:drag"
+      ],
+      "feature": "screenshot-pin",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "wheelScreenshotPin",
+      "bindings": [
+        "send:screenshot-pin:wheel"
+      ],
+      "feature": "screenshot-pin",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "closeScreenshotPin",
+      "bindings": [
+        "send:screenshot-pin:close"
+      ],
+      "feature": "screenshot-pin",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "showScreenshotPinContextMenu",
+      "bindings": [
+        "send:screenshot-pin:context-menu"
+      ],
+      "feature": "screenshot-pin",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onScreenshotPinInit",
+      "bindings": [
+        "on:screenshot-pin:init",
+        "removeListener:screenshot-pin:init"
+      ],
+      "feature": "screenshot-pin",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "requestOcrSelectionExportImage",
+      "bindings": [
+        "invoke:ocr-selection:export-image"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onOcrRecognizeResult",
+      "bindings": [
+        "on:ocr-selection:recognize-result",
+        "removeListener:ocr-selection:recognize-result"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onOcrActionResult",
+      "bindings": [
+        "on:ocr-selection:action-result",
+        "removeListener:ocr-selection:action-result"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "showScreenshotToast",
+      "bindings": [
+        "send:screenshot-toast:show"
+      ],
+      "feature": "screenshot-pin",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "showScreenshotToastWindow",
+      "bindings": [
+        "send:screenshot-toast:show-window"
+      ],
+      "feature": "screenshot-pin",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onShowScreenshotToast",
+      "bindings": [
+        "on:screenshot-toast:show",
+        "removeListener:screenshot-toast:show"
+      ],
+      "feature": "screenshot-pin",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "retranslate",
+      "bindings": [
+        "invoke:popup:retranslate"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "clearSelectionTranslation",
+      "bindings": [
+        "invoke:popup:clear-selection"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "translateManual",
+      "bindings": [
+        "invoke:manual-translate:submit"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "listTranslationHistory",
+      "bindings": [
+        "invoke:translation-history:list"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setTranslationHistoryFavorite",
+      "bindings": [
+        "invoke:translation-history:set-favorite"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "deleteTranslationHistory",
+      "bindings": [
+        "invoke:translation-history:delete"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "clearUnfavoritedTranslationHistory",
+      "bindings": [
+        "invoke:translation-history:clear-unfavorited"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "retranslateHistoryEntry",
+      "bindings": [
+        "invoke:translation-history:retranslate"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "synthesizeEdgeSpeech",
+      "bindings": [
+        "invoke:speech:edge-synthesize"
+      ],
+      "feature": "pronunciation",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "cancelEdgeSpeech",
+      "bindings": [
+        "send:speech:edge-cancel"
+      ],
+      "feature": "pronunciation",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getPortableInfo",
+      "bindings": [
+        "invoke:app:get-portable-info"
+      ],
+      "feature": "windows",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getSettings",
+      "bindings": [
+        "invoke:settings:get"
+      ],
+      "feature": "themes-cache",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setSettings",
+      "bindings": [
+        "invoke:settings:set"
+      ],
+      "feature": "themes-cache",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getShortcutRegistrationStates",
+      "bindings": [
+        "invoke:shortcuts:get-registration"
+      ],
+      "feature": "shortcuts",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onShortcutRegistrationChanged",
+      "bindings": [
+        "on:shortcuts:registration-changed",
+        "removeListener:shortcuts:registration-changed"
+      ],
+      "feature": "shortcuts",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onSettingsChanged",
+      "bindings": [
+        "on:settings:changed",
+        "removeListener:settings:changed"
+      ],
+      "feature": "themes-cache",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "dismissShortcutGuide",
+      "bindings": [
+        "invoke:shortcut-guide:dismiss"
+      ],
+      "feature": "shortcuts",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onShortcutGuideOpen",
+      "bindings": [
+        "on:shortcut-guide:open",
+        "removeListener:shortcut-guide:open"
+      ],
+      "feature": "shortcuts",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getLogHistory",
+      "bindings": [
+        "invoke:logs:get-history"
+      ],
+      "feature": "diagnostics",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onLogEntry",
+      "bindings": [
+        "on:logs:entry",
+        "removeListener:logs:entry"
+      ],
+      "feature": "diagnostics",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "exportLogs",
+      "bindings": [
+        "invoke:logs:export"
+      ],
+      "feature": "diagnostics",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getCaptureDiagnosticsSummary",
+      "bindings": [
+        "invoke:capture-diagnostics:get-summary"
+      ],
+      "feature": "diagnostics",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "exportCaptureDiagnostics",
+      "bindings": [
+        "invoke:capture-diagnostics:export"
+      ],
+      "feature": "diagnostics",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getOcrStatus",
+      "bindings": [
+        "invoke:ocr:get-status"
+      ],
+      "feature": "ocr",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getOptionalComponents",
+      "bindings": [
+        "invoke:components:list"
+      ],
+      "feature": "downloads",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "installOptionalComponent",
+      "bindings": [
+        "invoke:components:install"
+      ],
+      "feature": "downloads",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "cancelOptionalComponent",
+      "bindings": [
+        "invoke:components:cancel"
+      ],
+      "feature": "downloads",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onOptionalComponentProgress",
+      "bindings": [
+        "on:components:progress",
+        "removeListener:components:progress"
+      ],
+      "feature": "downloads",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setDeepLxConfig",
+      "bindings": [
+        "invoke:deeplx:configure"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "checkDeepLx",
+      "bindings": [
+        "invoke:deeplx:check"
+      ],
+      "feature": "translation-channels",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setDingTalkConfig",
+      "bindings": [
+        "invoke:dingtalk:configure"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "clearDingTalkSecret",
+      "bindings": [
+        "invoke:dingtalk:clear-secret"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setDeepgramConfig",
+      "bindings": [
+        "invoke:deepgram:configure"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "clearDeepgramApiKey",
+      "bindings": [
+        "invoke:deepgram:clear-key"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setWhisperConfig",
+      "bindings": [
+        "invoke:whisper:configure"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "clearWhisperApiKey",
+      "bindings": [
+        "invoke:whisper:clear-key"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setDashScopeConfig",
+      "bindings": [
+        "invoke:dashscope:configure"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "clearDashScopeApiKey",
+      "bindings": [
+        "invoke:dashscope:clear-key"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setOpenAIRealtimeConfig",
+      "bindings": [
+        "invoke:openai-realtime:configure"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "clearOpenAIRealtimeApiKey",
+      "bindings": [
+        "invoke:openai-realtime:clear-key"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setGeminiLiveConfig",
+      "bindings": [
+        "invoke:gemini-live:configure"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "clearGeminiLiveApiKey",
+      "bindings": [
+        "invoke:gemini-live:clear-key"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "checkDingTalk",
+      "bindings": [
+        "invoke:dingtalk:check"
+      ],
+      "feature": "translation-channels",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "checkBiliIndexTranslate",
+      "bindings": [
+        "invoke:bili-index:check"
+      ],
+      "feature": "translation-channels",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "checkMicrosoft",
+      "bindings": [
+        "invoke:microsoft:check"
+      ],
+      "feature": "translation-channels",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "setAiConfig",
+      "bindings": [
+        "invoke:ai:configure"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "clearAiApiKey",
+      "bindings": [
+        "invoke:ai:clear-key"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "listAiModels",
+      "bindings": [
+        "invoke:ai:list-models"
+      ],
+      "feature": "translation-channels",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "checkAi",
+      "bindings": [
+        "invoke:ai:check"
+      ],
+      "feature": "translation-channels",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getDockerCommand",
+      "bindings": [
+        "invoke:deeplx:docker-command"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "openDeployDoc",
+      "bindings": [
+        "send:deeplx:open-doc"
+      ],
+      "feature": "proxy-credentials",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getUpdateStatus",
+      "bindings": [
+        "invoke:updater:get-status"
+      ],
+      "feature": "updates",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "checkForUpdates",
+      "bindings": [
+        "invoke:updater:check"
+      ],
+      "feature": "updates",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "downloadUpdate",
+      "bindings": [
+        "invoke:updater:download"
+      ],
+      "feature": "updates",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "cancelUpdateDownload",
+      "bindings": [
+        "invoke:updater:cancel-download"
+      ],
+      "feature": "updates",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "installUpdate",
+      "bindings": [
+        "send:updater:install"
+      ],
+      "feature": "updates",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "openUpdatePage",
+      "bindings": [
+        "invoke:updater:open-release"
+      ],
+      "feature": "updates",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "removeMacOSQuarantine",
+      "bindings": [
+        "invoke:updater:remove-quarantine"
+      ],
+      "feature": "updates",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onUpdateStatusChanged",
+      "bindings": [
+        "on:updater:status",
+        "removeListener:updater:status"
+      ],
+      "feature": "updates",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    }
+  ],
+  "preloadExports": [
+    {
+      "name": "getSelectionTranslatorLocale",
+      "bindings": [
+        "sendSync:i18n:get-current-locale"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "getSelectionTranslatorWin7Compatibility",
+      "bindings": [
+        "sendSync:app:get-win7-compatibility"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "api",
+      "bindings": [],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    }
+  ],
+  "preloadBindings": [
+    "invoke:ai:check",
+    "invoke:ai:clear-key",
+    "invoke:ai:configure",
+    "invoke:ai:list-models",
+    "invoke:app:get-portable-info",
+    "invoke:bili-index:check",
+    "invoke:capture-diagnostics:export",
+    "invoke:capture-diagnostics:get-summary",
+    "invoke:clipboard:read-text",
+    "invoke:components:cancel",
+    "invoke:components:install",
+    "invoke:components:list",
+    "invoke:dashscope:clear-key",
+    "invoke:dashscope:configure",
+    "invoke:deepgram:clear-key",
+    "invoke:deepgram:configure",
+    "invoke:deeplx:check",
+    "invoke:deeplx:configure",
+    "invoke:deeplx:docker-command",
+    "invoke:dingtalk:check",
+    "invoke:dingtalk:clear-secret",
+    "invoke:dingtalk:configure",
+    "invoke:document:approve-file",
+    "invoke:document:approve-files",
+    "invoke:document:cancel",
+    "invoke:document:cancel-export",
+    "invoke:document:clear-cache",
+    "invoke:document:clear-translation-cache",
+    "invoke:document:delete-history",
+    "invoke:document:export-approved-pdf",
+    "invoke:document:export-pdf",
+    "invoke:document:get-approved-asset",
+    "invoke:document:get-approved-source",
+    "invoke:document:get-asset",
+    "invoke:document:get-platform-capability",
+    "invoke:document:get-source",
+    "invoke:document:list-history",
+    "invoke:document:open-export-folder",
+    "invoke:document:open-history",
+    "invoke:document:release",
+    "invoke:document:retranslate-target",
+    "invoke:document:retry-failed",
+    "invoke:document:retry-failed-target",
+    "invoke:document:run",
+    "invoke:document:select-files",
+    "invoke:document:switch-mode",
+    "invoke:gemini-live:clear-key",
+    "invoke:gemini-live:configure",
+    "invoke:logs:export",
+    "invoke:logs:get-history",
+    "invoke:manual-translate:submit",
+    "invoke:microsoft:check",
+    "invoke:ocr-result:init",
+    "invoke:ocr-result:translate",
+    "invoke:ocr-selection:create-pin",
+    "invoke:ocr-selection:export-image",
+    "invoke:ocr-selection:panel-pin",
+    "invoke:ocr-selection:panel-translate",
+    "invoke:ocr:get-status",
+    "invoke:openai-realtime:clear-key",
+    "invoke:openai-realtime:configure",
+    "invoke:popup:clear-selection",
+    "invoke:popup:retranslate",
+    "invoke:pronunciation:audio",
+    "invoke:pronunciation:lookup",
+    "invoke:settings:get",
+    "invoke:settings:set",
+    "invoke:shortcut-guide:dismiss",
+    "invoke:shortcuts:get-registration",
+    "invoke:speech:edge-synthesize",
+    "invoke:subtitle:get-status",
+    "invoke:subtitle:open-screen-recording-settings",
+    "invoke:subtitle:pause",
+    "invoke:subtitle:resume",
+    "invoke:subtitle:start",
+    "invoke:subtitle:stop",
+    "invoke:translation-history:clear-unfavorited",
+    "invoke:translation-history:delete",
+    "invoke:translation-history:list",
+    "invoke:translation-history:retranslate",
+    "invoke:translation-history:set-favorite",
+    "invoke:updater:cancel-download",
+    "invoke:updater:check",
+    "invoke:updater:download",
+    "invoke:updater:get-status",
+    "invoke:updater:open-release",
+    "invoke:updater:remove-quarantine",
+    "invoke:web-translate:export-pdf",
+    "invoke:web-translate:extract",
+    "invoke:web-translate:run",
+    "invoke:web-translate:set-mode",
+    "invoke:webview:navigate",
+    "invoke:whisper:clear-key",
+    "invoke:whisper:configure",
+    "invoke:window:is-maximized",
+    "local:getPathForFile",
+    "on:components:progress",
+    "on:document:block-translated",
+    "on:document:completed",
+    "on:document:export-progress",
+    "on:document:progress",
+    "on:logs:entry",
+    "on:manual-translate:open",
+    "on:ocr-panel:translation-delta",
+    "on:ocr-selection:action-result",
+    "on:ocr-selection:begin",
+    "on:ocr-selection:failed",
+    "on:ocr-selection:recognize-result",
+    "on:ocr-selection:snapshot",
+    "on:popup:hidden",
+    "on:popup:pinned",
+    "on:popup:selection-mode",
+    "on:popup:size-locked",
+    "on:screenshot-pin:init",
+    "on:screenshot-toast:show",
+    "on:settings:changed",
+    "on:shortcut-guide:open",
+    "on:shortcuts:registration-changed",
+    "on:subtitle:appearance",
+    "on:subtitle:pointer-point",
+    "on:subtitle:update",
+    "on:subtitle:view-model",
+    "on:translate:delta",
+    "on:translate:result",
+    "on:updater:status",
+    "on:web-reader:state",
+    "on:web-translate:page-updated",
+    "on:web-translate:progress",
+    "on:window:maximized-changed",
+    "removeListener:components:progress",
+    "removeListener:document:block-translated",
+    "removeListener:document:completed",
+    "removeListener:document:export-progress",
+    "removeListener:document:progress",
+    "removeListener:logs:entry",
+    "removeListener:manual-translate:open",
+    "removeListener:ocr-panel:translation-delta",
+    "removeListener:ocr-selection:action-result",
+    "removeListener:ocr-selection:begin",
+    "removeListener:ocr-selection:failed",
+    "removeListener:ocr-selection:recognize-result",
+    "removeListener:ocr-selection:snapshot",
+    "removeListener:popup:hidden",
+    "removeListener:popup:pinned",
+    "removeListener:popup:selection-mode",
+    "removeListener:popup:size-locked",
+    "removeListener:screenshot-pin:init",
+    "removeListener:screenshot-toast:show",
+    "removeListener:settings:changed",
+    "removeListener:shortcut-guide:open",
+    "removeListener:shortcuts:registration-changed",
+    "removeListener:subtitle:appearance",
+    "removeListener:subtitle:pointer-point",
+    "removeListener:subtitle:update",
+    "removeListener:subtitle:view-model",
+    "removeListener:translate:delta",
+    "removeListener:translate:result",
+    "removeListener:updater:status",
+    "removeListener:web-reader:state",
+    "removeListener:web-translate:page-updated",
+    "removeListener:web-translate:progress",
+    "removeListener:window:maximized-changed",
+    "send:deeplx:open-doc",
+    "send:document:open",
+    "send:manual-translate:open-request",
+    "send:ocr-clipboard:translate",
+    "send:ocr-result:close",
+    "send:ocr-result:ready",
+    "send:ocr-result:resize",
+    "send:ocr-result:set-pinned",
+    "send:ocr-selection:cancel",
+    "send:ocr-selection:copy-annotated-image",
+    "send:ocr-selection:copy-image",
+    "send:ocr-selection:open",
+    "send:ocr-selection:ready",
+    "send:ocr-selection:recognize",
+    "send:ocr-selection:save-annotated-image",
+    "send:ocr-selection:save-image",
+    "send:ocr-selection:submit",
+    "send:ocr-selection:translate",
+    "invoke:popup:copy",
+    "send:popup:hide",
+    "send:popup:language-interaction",
+    "send:popup:resize",
+    "send:popup:resize-manual",
+    "send:popup:set-pinned",
+    "send:pronunciation:cancel",
+    "send:pronunciation:interaction",
+    "send:screenshot-pin:close",
+    "send:screenshot-pin:context-menu",
+    "send:screenshot-pin:drag",
+    "send:screenshot-pin:wheel",
+    "send:screenshot-toast:show",
+    "send:screenshot-toast:show-window",
+    "send:selection:translate",
+    "send:settings:open",
+    "send:settings:pointerdown",
+    "send:settings:stop-service",
+    "send:speech:edge-cancel",
+    "send:subtitle:card-hit-area",
+    "send:subtitle:drag-hit-area",
+    "send:subtitle:mouse-interaction",
+    "send:subtitle:move-window",
+    "send:updater:install",
+    "send:web-translate:cancel",
+    "send:webview:back",
+    "send:webview:close",
+    "send:webview:forward",
+    "send:webview:open",
+    "send:webview:reload",
+    "send:webview:set-bounds",
+    "send:window:close",
+    "send:window:minimize",
+    "send:window:toggle-maximize",
+    "sendSync:app:get-win7-compatibility",
+    "sendSync:i18n:get-current-locale"
+  ],
+  "pages": [
+    {
+      "id": "index",
+      "html": "src/renderer/index.html",
+      "scripts": [
+        "./localeBootstrap.js",
+        "./themeBootstrap.js",
+        "./src/popup.ts"
+      ],
+      "styles": [
+        "./src/theme.css",
+        "./src/base.css",
+        "./src/style.css"
+      ],
+      "windowLabel": "popup",
+      "acceptance": [
+        "划词/手动/历史、语言菜单、发音、多通道/流式/错误、固定/缩放/焦点与右键粘贴保持原交互。",
+        "内容/滚动/历史筛选切窗返回不丢；语言/主题与设置事件同步，输入焦点和空/加载/失败态逐项截图。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "selection",
+      "html": "src/renderer/selection.html",
+      "scripts": [
+        "./localeBootstrap.js",
+        "./themeBootstrap.js",
+        "./src/selection.ts"
+      ],
+      "styles": [
+        "./src/theme.css",
+        "./src/base.css",
+        "./src/selection.css"
+      ],
+      "windowLabel": "selection",
+      "acceptance": [
+        "框选/吸附/标注/撤销/工具条、识别/翻译/复制/保存/贴图、权限失败与 Escape 取消都与原版一致。",
+        "新 session 清理旧图但切窗不能串会话；多屏不同缩放/负坐标、工具条溢出、原文编辑/译文流式样式对比。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "ocr-result",
+      "html": "src/renderer/ocr-result.html",
+      "scripts": [
+        "./localeBootstrap.js",
+        "./themeBootstrap.js",
+        "./src/ocr-result.ts"
+      ],
+      "styles": [
+        "./src/theme.css",
+        "./src/base.css",
+        "./src/selection.css",
+        "./src/ocr-result.css"
+      ],
+      "windowLabel": "ocr-result",
+      "acceptance": [
+        "初始面板数据/ready、原文编辑/翻译增量、置顶/缩放/关闭及错误状态真实可用。",
+        "窗口尺寸/位置、原文/译文及取消监听按原生命周期保留；selection.css 共用样式和深浅切换不漂移。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "settings",
+      "html": "src/renderer/settings.html",
+      "scripts": [
+        "./localeBootstrap.js",
+        "./themeBootstrap.js",
+        "./src/settings.ts"
+      ],
+      "styles": [
+        "./src/theme.css",
+        "./src/base.css",
+        "./src/settings.css",
+        "./src/settingsBrandEgg.css",
+        "./src/settingsLanguageConstellation.css"
+      ],
+      "windowLabel": "settings",
+      "acceptance": [
+        "全部设置页签、翻译通道/代理/凭据/热键/更新/组件/诊断可操作且错误明确，不把未实现按钮伪装成功。",
+        "设置页签及诊断折叠、主题/语言持久化；录制热键/表单草稿、焦点、窄屏滚动及跨窗切回按原行为验证。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "web-reader",
+      "html": "src/renderer/web-reader.html",
+      "scripts": [
+        "./localeBootstrap.js",
+        "./themeBootstrap.js",
+        "./src/webReader.ts"
+      ],
+      "styles": [
+        "./src/theme.css",
+        "./src/base.css",
+        "./src/webReader.css"
+      ],
+      "windowLabel": "web-reader",
+      "acceptance": [
+        "地址/导航/语言/模式、网页文本及图片翻译/进度/动态更新/取消/导出真实可用。",
+        "导航历史、当前页和翻译模式切窗返回保持；原生视图边界/层级/焦点/键盘、缩放和滚动不能被工具栏遮挡。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "document",
+      "html": "src/renderer/document.html",
+      "scripts": [
+        "./localeBootstrap.js",
+        "./themeBootstrap.js",
+        "./src/document.ts"
+      ],
+      "styles": [
+        "./src/theme.css",
+        "./src/base.css",
+        "./src/document.css"
+      ],
+      "windowLabel": "document",
+      "acceptance": [
+        "多文件/多格式选择拖放、搜索目录/定位/双栏覆盖/编辑、重试/取消/导出/历史操作全闭环。",
+        "文档标签、视图模式、缩放、双栏滚动、任务代际和缓存恢复；长内容 flex 高度/滚动及重开快照对比。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "toast",
+      "html": "src/renderer/toast.html",
+      "scripts": [
+        "./localeBootstrap.js",
+        "./themeBootstrap.js",
+        "./src/toast.ts"
+      ],
+      "styles": [
+        "./src/theme.css",
+        "./src/base.css",
+        "./src/toast.css"
+      ],
+      "windowLabel": "toast",
+      "acceptance": [
+        "截图动作提示的成功/错误消息、尺寸回传、窗口位置、定时隐藏与连续触发覆盖行为不变。",
+        "短/长消息、深浅主题及缩放对比；临时提示不要求跨重启持久化，但不能残留或遮挡交互。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "pin",
+      "html": "src/renderer/pin.html",
+      "scripts": [
+        "./localeBootstrap.js",
+        "./themeBootstrap.js",
+        "./src/pin.ts"
+      ],
+      "styles": [
+        "./src/theme.css",
+        "./src/base.css",
+        "./src/pin.css"
+      ],
+      "windowLabel": "pin",
+      "acceptance": [
+        "每个 pin 的图像/透明边界、拖动/滚轮缩放/右键/关闭，多 pin 不串 ID。",
+        "跨屏和切窗保留位置/缩放；图像像素不可用文字抗锯齿豁免，关闭后释放资源。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "subtitle",
+      "html": "src/renderer/subtitle.html",
+      "scripts": [
+        "./localeBootstrap.js",
+        "./themeBootstrap.js",
+        "./src/subtitle.ts"
+      ],
+      "styles": [
+        "./src/theme.css",
+        "./src/base.css",
+        "./src/subtitle.css"
+      ],
+      "windowLabel": "subtitle",
+      "acceptance": [
+        "字幕原文/译文/增量/最终句、悬浮拖拽/置顶/穿透/命中区域、暂停/恢复/停止和权限错误。",
+        "切窗不重置会话/外观/显示模式；长句换行、透明区域、字体/对齐/实时主题和多屏 DPI 对比。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    }
+  ],
+  "releaseGates": [
+    {
+      "id": "full-functionality",
+      "title": "全功能",
+      "sourceFiles": [
+        "src/shared/types.ts",
+        "src/preload/index.ts",
+        "electron.vite.config.ts",
+        "src/main/index.ts"
+      ],
+      "acceptance": [
+        "全部 API/事件/本地桥、九页及上表功能逐目标 OS/CPU 真机闭环；有成功/失败/取消/权限/并发/恢复证据，未实现拒绝且无空成功。类型检查/清单测试仅是前置。",
+        "逐平台/架构保存可重现证据并人工审核；任何 pending 或无证据项均阻断正式切换，不按完成百分比发布。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "visual",
+      "title": "视觉/交互",
+      "sourceFiles": [
+        "src/renderer/src/theme.css",
+        "src/renderer/src/base.css",
+        "src/renderer/public/themeBootstrap.js"
+      ],
+      "acceptance": [
+        "执行上述真实成对截图、差分和人工交互审核，几何/内容/主题/缓存无未批准回归；系统 WebView 差异逐项解释，不把“看起来差不多”当切换标准。",
+        "逐平台/架构保存可重现证据并人工审核；任何 pending 或无证据项均阻断正式切换，不按完成百分比发布。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "data-rollback",
+      "title": "数据/回滚",
+      "sourceFiles": [
+        "src/main/settings.ts",
+        "src/main/translationHistory.ts",
+        "src/main/documentTaskHistory.ts",
+        "src/renderer/src/documentViewer.ts"
+      ],
+      "acceptance": [
+        "显式授权导入、备份、schema/未知字段/损坏文件、设置/历史/收藏/缓存/存储原点/凭据兼容，旧版回滚与失败恢复验证完成，默认不触碰真实用户目录。",
+        "逐平台/架构保存可重现证据并人工审核；任何 pending 或无证据项均阻断正式切换，不按完成百分比发布。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "security-credentials",
+      "title": "桥接安全",
+      "sourceFiles": [
+        "src/main/webReaderSecurity.ts",
+        "src/main/ipc/documentIpc.ts",
+        "src/main/aiCredentials.ts",
+        "src/main/dingtalkCredentials.ts"
+      ],
+      "acceptance": [
+        "固定命令白名单、窗口/发送者权限、受控路径和 HTTPS URL、参数边界、远端隔离、监听注册/取消竞态与保密测试通过；不存在任意 shell/任意文件/任意 URL 入口。",
+        "逐平台/架构保存可重现证据并人工审核；任何 pending 或无证据项均阻断正式切换，不按完成百分比发布。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "signed-distribution",
+      "title": "签名交付",
+      "sourceFiles": [
+        "package.json",
+        ".github/workflows/package.yml",
+        "scripts/verify-platform-package.cjs"
+      ],
+      "acceptance": [
+        "macOS 最终 Developer ID、hardened runtime、原生 helper/扩展同 Team、**公证**及干净机 Gatekeeper；Windows 签名安装/卸载/升级/便携；Linux 依赖/权限/升级。开发 ad-hoc 或移除 quarantine 不是正式签名。校验和与许可审查完成。",
+        "逐平台/架构保存可重现证据并人工审核；任何 pending 或无证据项均阻断正式切换，不按完成百分比发布。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "optional-components",
+      "title": "重型按需安装",
+      "sourceFiles": [
+        "src/shared/paddle-runtimes.json",
+        "src/shared/paddle-runtime-policy.json",
+        "scripts/verify-published-components.mjs",
+        "docs/optional-components.md"
+      ],
+      "acceptance": [
+        "Paddle 运行时/模型、PDF 字体及其它已有资源的首次确认/取消/重试/离线/损坏/重启复用与真实 OCR/文档导出完成。固定远端发布清单、逐文件大小/摘要/OS/CPU/签名/许可、原子安装全部通过。现有 Node/N-API Paddle 不能直接用于 Rust 宿主，须完成经审计的受控进程或原生协议；不能携完整常驻 Node 后端冒充瘦身，也不能仅翻 `releaseReady` 发布候选。",
+        "逐平台/架构保存可重现证据并人工审核；任何 pending 或无证据项均阻断正式切换，不按完成百分比发布。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "webview-installation",
+      "title": "WebView/安装依赖",
+      "sourceFiles": [
+        "docs/native-first-architecture.md",
+        "package.json"
+      ],
+      "acceptance": [
+        "最低系统/架构和系统 WebView 版本明确，WebView2/WebKitGTK 缺失的干净机及离线安装实测；分别公开基础包、额外依赖下载、按需资源和离线完整体积，几十 MB 是待实测目标，不是承诺。",
+        "逐平台/架构保存可重现证据并人工审核；任何 pending 或无证据项均阻断正式切换，不按完成百分比发布。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "id": "performance-size",
+      "title": "性能与运营",
+      "sourceFiles": [
+        "docs/native-first-architecture.md",
+        "src/main/electronMemoryBudget.ts",
+        "src/main/documentWorkerRuntime.ts"
+      ],
+      "acceptance": [
+        "同环境测冷启动/空闲内存/峰值/响应、长文档/网页/字幕与取消释放、签名后实际体积、更新源隔离及回滚演练；无功能退化后再走独立发布评审。评审前保留 Electron 默认入口、稳定更新与旧包，不自动切换现有用户。",
+        "逐平台/架构保存可重现证据并人工审核；任何 pending 或无证据项均阻断正式切换，不按完成百分比发布。"
+      ],
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    }
+  ],
+  "visualComparison": {
+    "status": "pending",
+    "evidence": [],
+    "presets": [
+      "sakura",
+      "emerald",
+      "sky",
+      "navy",
+      "platinum-black"
+    ],
+    "modes": [
+      "system",
+      "light",
+      "dark"
+    ],
+    "systemSchemes": [
+      "light",
+      "dark"
+    ],
+    "viewports": [
+      {
+        "width": 800,
+        "height": 600
+      },
+      {
+        "width": 1280,
+        "height": 800
+      },
+      {
+        "width": 1440,
+        "height": 900
+      },
+      {
+        "width": 1920,
+        "height": 1080
+      }
+    ],
+    "scaleFactors": [
+      1,
+      1.25,
+      1.5,
+      2
+    ],
+    "states": [
+      "empty",
+      "loading",
+      "success",
+      "error",
+      "long-content",
+      "restored",
+      "permission-denied"
+    ],
+    "maxChannelDelta": 8,
+    "maxChangedPixelRatio": 0.001,
+    "maxUnapprovedGeometryDeltaPx": 0,
+    "policy": "同机相同环境逐宿主截图；阈值只作像素差分首筛，不豁免字体换行/几何/主题/图标/内容回归；系统 WebView 差异逐例审批，不能全局放宽阈值忽略。"
+  }
+}

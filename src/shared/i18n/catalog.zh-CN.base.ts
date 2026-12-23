@@ -508,6 +508,7 @@ export const zhCNBase = defineCatalog({
   'popup.retranslationFailed': '重新翻译失败',
   'popup.providerSwitchFailed': '翻译 API 切换失败',
   'popup.copied': '已复制',
+  'popup.copyFailed': '复制失败，请重试',
   'popup.unpinWindow': '取消固定弹窗',
   'popup.ocrCopied': '已复制 OCR 内容',
   'popup.translatingInto': '正在翻译为{{language}}…',
