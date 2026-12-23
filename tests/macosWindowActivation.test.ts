@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMainSource } from './helpers/mainSource.ts'
 import {
   activateMacosApplicationAndWaitForDeactivation,
   activateMacosApplicationAndConfirmWindow,
@@ -10,6 +11,7 @@ import {
   isFailedWindowActivation,
   MACOS_WINDOW_ENUMERATION_TIMEOUT_MS,
   MACOS_WINDOW_ENUMERATION_RETRY_TIMEOUT_MS,
+  retryMacosNativeSelectionAfterApplicationActivation,
   runWindowHelperWithListRetry,
   type MacosWindowActivationResult,
   type MacosWindowActivationDeps,
@@ -207,6 +209,139 @@ test('进程级激活后确认同一目标窗口位于最前时应报告精确�
     windowMatched: true
   })
   assert.equal(enumerationCount, 1, '激活后必须重新枚举并确认同一目标窗口')
+})
+
+/**
+ * 校验进程级激活后目标网页窗口被同进程紧凑辅助浮层遮挡时仍可精确确认。
+ *
+ * Chrome 的 Glic/Gemini 浮层会抢占 CGWindowList 最前位置，但目标网页窗口
+ * 仍是该进程首个正常内容窗口；若因此安全早退，所有取词都会被阻断。
+ * @returns 测试完成后的 Promise。
+ * @author zhenghq
+ */
+test('进程级激活后目标窗口被同进程紧凑辅助浮层遮挡时应报告精确成功', async () => {
+  let now = 1_000
+  const target = makeWindow({
+    windowNumber: 6704,
+    bounds: { x: 0, y: 33, width: 1728, height: 1005 },
+    title: 'CLI Proxy API Management Center'
+  })
+  const auxiliary = makeWindow({
+    windowNumber: 16136,
+    bounds: { x: 836, y: 105, width: 403, height: 84 },
+    title: ''
+  })
+  const background = makeWindow({
+    windowNumber: 6693,
+    bounds: { x: 0, y: 33, width: 1728, height: 1005 },
+    title: 'Dashboard | KataBump'
+  })
+  const result = await activateMacosApplicationAndConfirmWindow(makeSnapshot({
+    bundleId: 'com.google.chrome',
+    windowNumber: target.windowNumber,
+    bounds: target.bounds
+  }), {
+    activateApplication: async () => true,
+    enumerateWindows: async () => ({
+      windows: [auxiliary, target, background],
+      frontmostWindowNumber: auxiliary.windowNumber,
+      frontmostPid: 4242
+    }),
+    now: () => now,
+    sleep: async (ms) => {
+      now += ms
+    }
+  })
+
+  assert.deepEqual(result, {
+    activated: true,
+    confirmed: true,
+    outcome: 'exact',
+    windowCount: 3,
+    windowMatched: true
+  })
+})
+
+/**
+ * 校验首次 AX 直读不可信时，会按应用级激活结果受控重读一次。
+ * Safari 的窗口级 raise 不会保证应用成为前台，必须在 AX 失败后再激活应用。
+ * @returns 测试完成后的 Promise。
+ * @author zhenghq
+ */
+test('原生直读失败后应受控激活应用并重读一次', async () => {
+  const activation: MacosWindowActivationResult = {
+    activated: true,
+    confirmed: true,
+    outcome: 'exact',
+    windowCount: 2,
+    windowMatched: true
+  }
+  let activationCalls = 0
+  let readCalls = 0
+  const retried = await retryMacosNativeSelectionAfterApplicationActivation(
+    { status: 'unknown' as const, text: '' },
+    {
+      isTrustedSelection: (result) => result?.status === 'present',
+      isAborted: () => false,
+      activateAndConfirmWindow: async () => {
+        activationCalls += 1
+        return activation
+      },
+      readSelection: async () => {
+        readCalls += 1
+        return { status: 'present' as const, text: 'Safari 选区' }
+      }
+    }
+  )
+
+  assert.equal(activationCalls, 1, '首次 AX 失败后只允许发起一次应用级激活')
+  assert.equal(readCalls, 1, '应用级激活成功后只允许重读一次')
+  assert.deepEqual(retried.activation, activation)
+  assert.equal(retried.result?.text, 'Safari 选区')
+})
+
+/**
+ * 校验应用级激活未精确确认或已取消时不得继续重读 AX。
+ * @returns 测试完成后的 Promise。
+ * @author zhenghq
+ */
+test('应用级激活未确认或取消时不得继续原生直读', async () => {
+  let readCalls = 0
+  const failedActivation = await retryMacosNativeSelectionAfterApplicationActivation(
+    { status: 'unknown' as const, text: '' },
+    {
+      isTrustedSelection: () => false,
+      isAborted: () => false,
+      activateAndConfirmWindow: async () => ({
+        activated: true,
+        confirmed: false,
+        outcome: 'failed',
+        windowMatched: true
+      }),
+      readSelection: async () => {
+        readCalls += 1
+        return null
+      }
+    }
+  )
+  const aborted = await retryMacosNativeSelectionAfterApplicationActivation(
+    { status: 'unknown' as const, text: '' },
+    {
+      isTrustedSelection: () => false,
+      isAborted: () => true,
+      activateAndConfirmWindow: async () => {
+        throw new Error('取消后不得激活应用')
+      },
+      readSelection: async () => {
+        readCalls += 1
+        return null
+      }
+    }
+  )
+
+  assert.equal(failedActivation.activation?.outcome, 'failed')
+  assert.equal(aborted.activation, null)
+  assert.equal(readCalls, 0, '未精确确认或已取消时不得继续读取 AX')
 })
 
 /**
@@ -445,6 +580,55 @@ test('AX focused 不可用时应使用 CGWindowList 最前窗口确认目标窗�
   })
   assert.equal(raiseCalls, 0, '目标窗口已是全局最前窗口时不得调用 AXRaise')
   assert.equal(openCalls, 0, '目标窗口已是全局最前窗口时不得调用 open -b')
+})
+
+/**
+ * 校验目标窗口被同进程紧凑辅助浮层遮挡时，无需再次 raise 或 open -b。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('目标窗口被同进程紧凑辅助浮层遮挡时不得重复 raise', async () => {
+  let raiseCalls = 0
+  const target = makeWindow({
+    windowNumber: 6704,
+    bounds: { x: 0, y: 33, width: 1728, height: 1005 },
+    title: 'CLI Proxy API Management Center'
+  })
+  const auxiliary = makeWindow({
+    windowNumber: 16136,
+    bounds: { x: 836, y: 105, width: 403, height: 84 },
+    title: ''
+  })
+  const background = makeWindow({
+    windowNumber: 6693,
+    bounds: { x: 0, y: 33, width: 1728, height: 1005 },
+    title: 'Dashboard | KataBump'
+  })
+  const result = await activateMacosWindowSnapshot(makeSnapshot({
+    bundleId: 'com.google.chrome',
+    windowNumber: target.windowNumber,
+    bounds: target.bounds
+  }), makeDeps({
+    enumerateWindows: async () => ({
+      windows: [auxiliary, target, background],
+      frontmostWindowNumber: auxiliary.windowNumber,
+      frontmostPid: 4242
+    }),
+    readFocusedWindowNumber: async () => null,
+    raiseWindow: async () => {
+      raiseCalls += 1
+      return false
+    }
+  }))
+
+  assert.deepEqual(result, {
+    activated: true,
+    confirmed: true,
+    outcome: 'exact',
+    windowCount: 3,
+    windowMatched: true
+  })
+  assert.equal(raiseCalls, 0, '目标窗口位于辅助浮层之后时不得重复 raise')
 })
 
 /**
@@ -962,10 +1146,10 @@ test('取词入口上下文必须保留窗口定位失败状态', () => {
   )
   assert.match(hotkeySource, /windowLocate:\s*target\.outcome/u)
 
-  const indexSource = readFileSync('src/main/index.ts', 'utf8')
+  const indexSource = readMainSource()
   const contextAssignments = [
     extractFunction(indexSource, 'function onHotkey(): void {'),
-    extractFunction(indexSource, 'function scheduleSelectionAction(anchor: { x: number; y: number }): void {')
+    extractFunction(indexSource, 'function scheduleSelectionAction(')
   ]
   for (const assignment of contextAssignments) {
     assert.match(assignment, /windowLocate:\s*recorded\.snapshot\.windowLocate/u,
@@ -1226,7 +1410,7 @@ test('弹窗交还失败时不得执行整应用安全让出', () => {
   // 整应用安全让出仍仅供 OCR、阅读器与原生对话框等非弹窗场景使用。
   assert.match(
     source,
-    /const finishPopupWithoutAppYield\s*=\s*\(reason: string\): void => \{[\s\S]*?fallback\(\)/u,
+    /const finishPopupWithoutAppYield\s*=\s*\(\s*reason: string,[\s\S]*?fallback\(\)/u,
     '弹窗退化收尾必须只执行 fallback 隐藏弹窗自身'
   )
   assert.match(
@@ -1244,6 +1428,29 @@ test('弹窗交还失败时不得执行整应用安全让出', () => {
     /if \(keyWindowIsPopup\) \{\s*finishPopupWithoutAppYield\([\s\S]*?\} else \{\s*logFrontDiagnostic\([\s\S]*?yieldFrontmostApp\(fallback\)/u,
     '只有非弹窗路径才允许落入整应用安全让出'
   )
+})
+
+/**
+ * 校验弹窗交还失败时不得重复执行 fallback 收尾。
+ *
+ * `finishPopupWithoutAppYield()` 内部已经负责调用 fallback；调用方再次把它作为
+ * `afterRun` 传入会让隐藏、焦点释放等收尾动作执行两次，并可能引发窗口生命周期竞态。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('弹窗退化收尾不得重复执行 fallback', () => {
+  const source = stripComments(
+    extractFunction(macForegroundSource, 'export function handBackFrontmostThen(')
+  )
+  const failedCalls = source.match(
+    /finishPopupWithoutAppYield\(`handback-failed[^`]*`(?:,\s*[^)]*)?\)/gu
+  ) ?? []
+
+  assert.equal(failedCalls.length, 2, '应覆盖缺失源应用与交还超时两条失败分支')
+  for (const call of failedCalls) {
+    assert.doesNotMatch(call, /,\s*fallback\)$/u,
+      '失败分支只能传入原因，fallback 必须由统一收尾函数内部执行一次')
+  }
 })
 
 /**
@@ -1277,13 +1484,18 @@ test('弹窗精确激活失败时应先按源进程激活并确认失活', () =>
   // 必须先执行；即使仍未确认失活，弹窗也只能隐藏自身，不能再整应用显隐。
   assert.match(
     source,
-    /restoreFrontmostForPopup\(target\)/u,
-    '弹窗交还必须复用带进程级兜底的统一恢复入口'
+    /restoreFrontmostForPopup\(target, canRestorePopup\)/u,
+    '弹窗交还必须复用带进程级兜底与当前焦点门禁的统一恢复入口'
   )
   assert.match(
     source,
-    /if \(restored\)[\s\S]*?finish\(true,\s*'popup-front-restored'\)[\s\S]*?finish\(false\)/u,
+    /\.then\(\(restored\)\s*=>\s*\{[\s\S]*?if \(restored\)[\s\S]*?finish\(true,\s*'popup-front-restored'\)[\s\S]*?finish\(false\)/u,
     '统一恢复成功后才允许按交还成功收尾，未确认成功时只收尾弹窗自身'
+  )
+  assert.match(
+    source,
+    /const finishPopupWithoutAppYield = \([\s\S]*?try \{\s*fallback\(\)[\s\S]*?\}\s*finally \{\s*if \(keyWindowIsPopup\) onFrontRecheckComplete\?\.\(false\)/u,
+    '弹窗退化收尾必须只执行 fallback 隐藏弹窗自身，并释放设置页焦点保护'
   )
   assert.doesNotMatch(
     source,
@@ -1632,8 +1844,8 @@ test('弹窗隐藏完成后必须复核并恢复被抢回的源窗口', () => {
   )
   assert.match(
     source,
-    /if \(keyWindowIsPopup\)\s*\{\s*setTimeout/u,
-    '延迟复核只能用于翻译弹窗，不能误抢 OCR 或阅读器场景的新焦点'
+    /if \(keyWindowIsPopup\)\s*\{\s*if \(!keyWindow \|\| keyWindow\.isDestroyed\(\)\)\s*\{\s*onFrontRecheckComplete\?\.\(true\)\s*return\s*\}\s*setTimeout\(\(\) => \{\s*if \(!isCurrent\(\)\) return/u,
+    '延迟复核仅用于翻译弹窗，窗口已销毁时直接释放保护，过期轮次不得抢回焦点'
   )
   assert.match(
     source,
@@ -1642,8 +1854,8 @@ test('弹窗隐藏完成后必须复核并恢复被抢回的源窗口', () => {
   )
   assert.match(
     source,
-    /restoreFrontmostForPopup\(target\)/u,
-    '被抢回时必须复用带进程级兜底的同一源应用恢复入口'
+    /restoreFrontmostForPopup\(target, isCurrent\)/u,
+    '被抢回时必须复用带进程级兜底及关闭轮次门禁的同一源应用恢复入口'
   )
   assert.doesNotMatch(
     restoreSource,
@@ -1668,15 +1880,17 @@ test('弹窗隐藏后复核必须复用带进程级兜底的恢复入口', () =>
   const restoreSource = stripComments(
     extractFunction(macForegroundSource, 'async function restoreFrontmostForPopup(')
   )
-  const restoreCalls = source.match(/restoreFrontmostForPopup\(target\)/gu) ?? []
-  const recheckStart = source.indexOf('if (keyWindowIsPopup) {\n        setTimeout')
+  const restoreCalls = source.match(/restoreFrontmostForPopup\(target, (?:canRestorePopup|isCurrent)\)/gu) ?? []
+  const recheckStart = source.search(/if \(keyWindowIsPopup\) \{\s*if \(!keyWindow \|\| keyWindow\.isDestroyed\(\)\)/u)
   const recheckEnd = source.indexOf('}, POST_HIDE_FRONT_RECHECK_DELAY_MS)', recheckStart)
   const recheckSource = recheckStart >= 0 && recheckEnd > recheckStart
     ? source.slice(recheckStart, recheckEnd)
     : ''
 
-  assert.ok(restoreCalls.length >= 2,
-    '首次交还与隐藏后复核都必须调用统一恢复入口')
+  assert.deepEqual(restoreCalls.sort(), [
+    'restoreFrontmostForPopup(target, canRestorePopup)',
+    'restoreFrontmostForPopup(target, isCurrent)'
+  ], '首次交还与隐藏后复核必须各自携带门禁调用统一恢复入口')
   assert.match(
     restoreSource,
     /activateMacosApplicationAndWaitForDeactivation\(/u,
@@ -1684,12 +1898,153 @@ test('弹窗隐藏后复核必须复用带进程级兜底的恢复入口', () =>
   )
   assert.match(
     recheckSource,
-    /restoreFrontmostForPopup\(target\)/u,
-    '延迟复核必须调用统一恢复入口'
+    /setTimeout\(\(\) => \{\s*if \(!isCurrent\(\)\) return[\s\S]*?restoreFrontmostForPopup\(target, isCurrent\)/u,
+    '延迟复核必须先检查关闭轮次，并将门禁传入统一恢复入口'
   )
   assert.doesNotMatch(
     recheckSource,
     /void activateFrontmostSnapshot\(target\)/u,
     '弹窗延迟复核不得绕过进程级兜底直接重试 AX'
+  )
+})
+
+/**
+ * 校验弹窗隐藏后的当前轮次复核落定后才释放设置页焦点保护。
+ *
+ * 真机日志显示 `popup-front-restored` 与 `popup-hide` 之间设置页可能被提升；
+ * 如果等到复核恢复源应用时仍保持不可聚焦，失败路径会让设置页永久无法聚焦，
+ * 成功路径也可能错过保护窗口。回调必须在复核结束后执行，过期轮次不得释放新保护。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('弹窗隐藏后的前台复核完成时必须恢复设置页焦点候选资格', () => {
+  const source = readFileSync('src/main/macForeground.ts', 'utf8')
+  const popupSource = readFileSync('src/main/popup.ts', 'utf8')
+  const finishStart = source.indexOf("const finish = (handedBack: boolean")
+  const recheckEnd = source.indexOf('}, POST_HIDE_FRONT_RECHECK_DELAY_MS)', finishStart)
+  const finishSource = source.slice(finishStart, recheckEnd)
+  const popupRecheckStart = finishSource.search(/if \(keyWindowIsPopup\) \{\s*if \(!keyWindow \|\| keyWindow\.isDestroyed\(\)\)/u)
+  const recheckStart = finishSource.indexOf('setTimeout(() => {', popupRecheckStart)
+  const initialHide = finishSource.slice(0, popupRecheckStart)
+  const recheck = finishSource.slice(recheckStart)
+  const runIndex = finishSource.indexOf('run()')
+  const callbackIndex = recheck.indexOf('onFrontRecheckComplete?.(')
+  const activeIndex = recheck.indexOf('isMacAppActiveByEvents()')
+
+  assert.ok(runIndex >= 0, '成功交还后必须隐藏弹窗')
+  assert.ok(popupRecheckStart > runIndex, '复核分支必须仅用于已隐藏的翻译弹窗')
+  assert.ok(recheckStart > runIndex, '延迟复核必须安排在真实隐藏之后')
+  assert.ok(activeIndex >= 0, '延迟复核必须判断本应用是否重新置前')
+  assert.doesNotMatch(
+    initialHide,
+    /onFrontRecheckComplete\?\.\(\)/u,
+    '首次隐藏后不得立即恢复设置页焦点，必须等待复核落定'
+  )
+  assert.match(
+    recheck,
+    /if \(!isMacAppActiveByEvents\(\)\) \{\s*onFrontRecheckComplete\?\.\(true\)\s*return/u,
+    '复核确认本应用未重新置前后才可恢复设置页焦点'
+  )
+  assert.match(
+    recheck,
+    /restoreFrontmostForPopup\(target, isCurrent\)[\s\S]*?\.finally\(\(\) => \{\s*if \(isCurrent\(\)\) onFrontRecheckComplete\?\.\(!isMacAppActiveByEvents\(\)\)/u,
+    '复核必须等再次交还落定且关闭轮次仍有效时，才可恢复设置页焦点'
+  )
+  assert.ok(callbackIndex > activeIndex, '恢复回调必须在复核判断完成后执行')
+  assert.match(popupSource, /handBackFrontmostThen\([\s\S]*?onFrontRecheckComplete/u,
+    '弹窗必须把设置页焦点恢复接线到前台复核完成回调')
+})
+
+/**
+ * 校验弹窗无需交还的提前返回路径也必须释放设置页焦点保护。
+ *
+ * 设置页焦点保护在 `hidePopup()` 入口就已挂起；若应用已经失活、窗口不是
+ * key window 或没有源应用记录时直接 `run()` 返回，关闭完成回调不会执行，
+ * 设置页会永久不可聚焦。所有同步提前返回路径都必须经统一收尾释放保护。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('弹窗无需交还的提前返回路径也必须释放设置页焦点保护', () => {
+  const source = stripComments(
+    extractFunction(macForegroundSource, 'export function handBackFrontmostThen(')
+  )
+  const earlyReturnSection = source.slice(
+    source.indexOf('const focused = BrowserWindow.getFocusedWindow()'),
+    source.indexOf('const target = pendingReturnApp')
+  )
+  const popupBranches = earlyReturnSection.match(
+    /if \(keyWindowIsPopup\)[\s\S]*?\n\s*\}/gu
+  ) ?? []
+
+  assert.ok(popupBranches.length >= 2, '应覆盖弹窗的提前返回分支')
+  for (const branch of popupBranches) {
+    assert.doesNotMatch(
+      branch,
+      /(?<!\w)run\(\)/u,
+      '弹窗提前返回路径不得裸调用 run()，否则会泄漏设置页焦点保护'
+    )
+  }
+  assert.match(
+    earlyReturnSection,
+    /finishPopupWithoutAppYield/u,
+    '弹窗提前返回必须复用统一退化收尾并释放焦点保护'
+  )
+})
+
+/**
+ * 校验弹窗关闭只释放自己的焦点租约，不得越过仍在进行的划词生命周期。
+ *
+ * 用户连续划词时，上一轮弹窗关闭可能晚于下一轮划词开始。关闭回调若直接恢复
+ * 设置页可聚焦性，macOS 会立即把它重新选为 key window 并顶到源应用之前。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('弹窗关闭释放焦点后仍须尊重后续划词生命周期租约', () => {
+  const indexSource = readMainSource()
+  const releaseSource = stripComments(
+    extractFunction(indexSource, 'function releaseSelectionInteraction(')
+  )
+  const recheckSource = stripComments(
+    extractFunction(
+      indexSource,
+      'function releaseSettingsWindowFocusLeaseAfterFrontRecheck('
+    )
+  )
+
+  assert.match(
+    recheckSource,
+    /const slot = restoreSettingsWindowFocusAfterPopupFrontRecheck[\s\S]*?if \(!slot \|\| slot\.token !== token\) return[\s\S]*?slot\.restore\(\)/u,
+    '弹窗关闭复核完成时必须释放关闭阶段取得的租约'
+  )
+  assert.match(
+    releaseSource,
+    /if \(!isPopupVisible\(\)\)[\s\S]*?releaseSelectionFocusLease\(\)/u,
+    '弹窗已经隐藏且交互收尾时才能释放划词生命周期租约'
+  )
+  assert.match(
+    indexSource,
+    /suspendSettingsWindowFocusForPopupHide\(\s*process\.platform,\s*settingsWin,\s*\{\s*appActive:\s*isMacAppActiveByEvents\(\)\s*\}\s*\)/u,
+    '划词生命周期与关闭阶段必须共用同一焦点租约实现'
+  )
+})
+
+/**
+ * 校验弹窗持有 key window 但应用未激活时不得交还旧源应用。
+ *
+ * 钉住弹窗后用户切换到其它应用，再点击弹窗关闭按钮：nonactivating panel
+ * 会成为 key window，但本应用整体仍处于未激活状态。此时必须只隐藏弹窗并
+ * 丢弃过期的源应用记录，让前台自然留在用户当前正在使用的应用；若仍按旧
+ * 记录交还，界面会被拽回划词时的源应用页面。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('弹窗持有 key window 但应用未激活时只隐藏弹窗不交还旧源应用', () => {
+  const source = stripComments(
+    extractFunction(macForegroundSource, 'export function handBackFrontmostThen(')
+  )
+  assert.match(
+    source,
+    /if \(keyWindowIsPopup && !isMacAppActiveByEvents\(\) && focused === keyWindow\) \{[\s\S]*?forgetFrontmostApp\(\)[\s\S]*?finishPopupWithoutAppYield\('popup-key-window-without-app-active'/u,
+    '应用未激活时关闭弹窗只能隐藏自身并丢弃过期记录，不得激活划词源应用'
   )
 })

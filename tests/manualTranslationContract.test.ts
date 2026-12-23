@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMainSource } from './helpers/mainSource.ts'
 import {
   findOpeningTagById,
   readAttributeI18nKey,
@@ -12,20 +13,23 @@ const html = readFileSync('src/renderer/index.html', 'utf8')
 const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
 const styles = readFileSync('src/renderer/src/style.css', 'utf8')
 const preload = readFileSync('src/preload/index.ts', 'utf8')
-const main = readFileSync('src/main/index.ts', 'utf8')
+const main = readMainSource()
 const popup = readFileSync('src/main/popup.ts', 'utf8')
 const types = readFileSync('src/shared/types.ts', 'utf8')
 
-test('悬浮窗应包含手动翻译入口、输入区、计数、提交和复制控件', () => {
+/** 验证手动翻译保留输入相关控件，并共享唯一的译文复制控件；无参数、无返回值。@author zhenghq */
+test('悬浮窗应包含手动翻译入口、输入区、计数、提交和共享复制控件', () => {
   assert.match(html, /id="manual-mode"[^>]*aria-pressed=/u)
   assert.match(html, /textarea[^>]*id="manual-source"[^>]*maxlength="5000"/u)
-  assert.match(html, /id="manual-clear"/u)
+  assert.match(html, /id="manual-clear"[^>]*data-tooltip[^>]*aria-label:popup\.clearManualSource/u)
   assert.match(html, /id="manual-count"[^>]*aria-live=/u)
   assert.match(html, /id="manual-submit"/u)
   assert.match(html, /id="manual-result"[^>]*aria-live=/u)
-  assert.match(html, /id="manual-copy"/u)
+  assert.match(html, /id="manual-result-actions"/u)
+  assert.equal(Array.from(html.matchAll(/id="copy"/gu)).length, 1)
 })
 
+/** 验证手动提交和共用的译文复制保护；无参数、无返回值。@author zhenghq */
 test('Renderer 应支持手动模式快捷提交、显式提交和安全复制', () => {
   // 裸 Enter 直接提交，⌘/Ctrl + Enter 组合键同时保留。
   assert.match(renderer, /function handleManualSourceKeydown\(event: KeyboardEvent\): void/u)
@@ -39,9 +43,9 @@ test('Renderer 应支持手动模式快捷提交、显式提交和安全复制',
   assert.match(renderer, /manualState\.loading/u)
   assert.match(
     renderer,
-    /if \(!manualState\.translation \|\| manualState\.loading \|\| manualState\.error \|\| manualState\.stale\) return/u
+    /function getCurrentTranslation\(\): string \{\s*if \(historyOpen\) return ''\s*if \(mode === 'manual'\) \{\s*if \(\s*!manualState\.translation\s*\|\| manualState\.loading\s*\|\| Boolean\(manualState\.error\)\s*\|\| manualState\.stale\s*\) return ''/u
   )
-  assert.match(renderer, /window\.api\.copy\(manualState\.translation\)/u)
+  assert.match(renderer, /async function copyTranslation\(\): Promise<void> \{\s*const translation = getCurrentTranslation\(\)\s*if \(!translation\) return\s*try \{\s*await window\.api\.copy\(translation\)/u)
 })
 
 test('手动输入框右键应读取剪贴板、替换选区并自动发起翻译', () => {
@@ -128,24 +132,21 @@ test('OCR 翻译结果应在弹窗展示 OCR 内容、引擎来源并复用复�
   assert.ok(ocrEngineBadgeTag)
   assert.equal(readAttributeI18nKey(ocrEngineBadgeTag, 'aria-label'), 'popup.ocrEngine')
   assert.match(html, new RegExp(`id="ocr-engine-badge"[^>]*aria-label="${tForTest('en-US', 'popup.ocrEngine')}"`, 'u'))
-  const ocrCopyTag = findOpeningTagById(html, 'ocr-copy')
-  assert.ok(ocrCopyTag)
-  assert.equal(readTextI18nKey(ocrCopyTag), 'popup.copyOcrContent')
-  assert.equal(readAttributeI18nKey(ocrCopyTag, 'aria-label'), 'popup.copyOcrContent')
-  assert.match(html, new RegExp(`id="ocr-copy"[^>]*>${tForTest('en-US', 'popup.copyOcrContent')}<`, 'u'))
+  assert.doesNotMatch(html, /id="ocr-copy"/u)
+  assert.match(html, /id="ocr-source-text" class="original ocr-source-text"/u)
   assert.match(renderer, /function renderOcrSource\(payload: TranslatePayload\): void/u)
   assert.match(renderer, /payload\.ocrRawText \?\? payload\.ocrText/u)
   assert.match(renderer, /const ocrText = getOcrRawText\(payload\)/u)
   assert.match(renderer, /ocrSourceTextEl\.textContent = ocrText/u)
   assert.doesNotMatch(renderer, /renderOcrSourceTabs/u)
   assert.match(renderer, /ocrEngineBadgeEl\.textContent = ocrEngineLabel\(payload\.ocrEngine\)/u)
-  assert.match(renderer, /const text = ocrSourceTextEl\.textContent \?\? ''[\s\S]*?if \(text\) window\.api\.copy\(text\)/u)
+  assert.match(renderer, /await window\.api\.copy\(original\)/u)
   assert.match(renderer, /syncSpeechButton\(\)/u)
   assert.match(html, /translation-section-source[\s\S]*id="ocr-source"[\s\S]*translation-section-target/u)
   assert.doesNotMatch(styles, /\.ocr-source\s*\{[^}]*border-top:/su)
   assert.match(styles, /\.ocr-source\s*\{[^}]*min-height:\s*0;/su)
   assert.match(styles, /\.ocr-source\[hidden\]\s*\{[^}]*display:\s*none/u)
-  assert.match(styles, /\.ocr-source-text\s*\{[^}]*max-height:[^;]+;[^}]*overflow-y:\s*auto;/su)
+  assert.match(styles, /\.original\s*\{[^}]*max-height:[^;]+;[^}]*overflow-y:\s*auto;/su)
   assert.doesNotMatch(styles, /\.ocr-source-tabs/u)
 })
 

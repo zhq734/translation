@@ -21,7 +21,7 @@ export interface OcrModelAssetMetadata {
   /** 模型许可。 */
   license: string
   /** 模型分发方式。 */
-  distribution: 'bundled'
+  distribution: 'bundled' | 'on-demand'
   /** 上游提供方。 */
   provider: string
   /** 上游来源链接。 */
@@ -133,17 +133,18 @@ function findMissingModelFiles(
 /**
  * 解析当前默认 PaddleOCR 兼容模型目录，并校验必需文件是否完整。
  * @param appPath Electron 应用路径。
+ * @param installedDirectory 可选的已通过大小和摘要验证的组件目录。
  * @returns 模型资产状态。
  * @author zhenghq
  */
-export function resolveBundledOcrModelAssets(appPath: string): OcrModelAssetStatus {
-  const modelDir = join(resolveOcrAssetRoot(appPath), ...GUTEN_PPOCRV4_RELATIVE_DIR)
+export function resolveBundledOcrModelAssets(appPath: string, installedDirectory?: string): OcrModelAssetStatus {
+  const modelDir = installedDirectory ?? join(resolveOcrAssetRoot(appPath), ...GUTEN_PPOCRV4_RELATIVE_DIR)
   const missingFiles = findMissingModelFiles(modelDir, GUTEN_PPOCRV4_REQUIRED_FILES)
   const ready = missingFiles.length === 0
   return {
     ready,
     modelDir,
-    metadata: GUTEN_PPOCRV4_METADATA,
+    metadata: installedDirectory ? { ...GUTEN_PPOCRV4_METADATA, distribution: 'on-demand' } : GUTEN_PPOCRV4_METADATA,
     models: ready
       ? {
           detectionPath: join(modelDir, 'ch_PP-OCRv4_det_infer.onnx'),

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMainSource } from './helpers/mainSource.ts'
 import { readTextI18nKey, tForTest } from './helpers/i18n.ts'
 
-const main = readFileSync('src/main/index.ts', 'utf8')
+const main = readMainSource()
 const popupMain = readFileSync('src/main/popup.ts', 'utf8')
 const preload = readFileSync('src/preload/index.ts', 'utf8')
 const types = readFileSync('src/shared/types.ts', 'utf8')
@@ -59,6 +60,77 @@ test('OCR loading 状态应展示识别中提示和 OCR 原文区域', () => {
   assert.match(popupRenderer, /function renderOcrLoading\(payload: TranslatePayload\): void/u)
   assert.match(popupRenderer, /if \(payload\.origin === 'ocr'\) \{\s*\n\s*renderOcrLoading\(payload\)/u)
   assert.match(popupRenderer, /ocrSourceTextEl\.textContent = payload\.original \?\? t\('popup\.ocrRecognizing'\)/u)
+})
+
+/**
+ * 校验 OCR 识别完成后先展示原文，译文区域继续显示翻译中。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('OCR 识别完成应先展示原文并异步等待译文', () => {
+  const processStart = main.indexOf('async function processOcrImageBytes')
+  const processEnd = main.indexOf('/**', processStart + 1)
+  const processSource = main.slice(processStart, processEnd)
+  const submitStart = main.indexOf('async function submitOcrSelection')
+  const submitEnd = main.indexOf('/**', submitStart + 1)
+  const submitSource = main.slice(submitStart, submitEnd)
+  const renderStart = popupRenderer.indexOf('function renderOcrLoading(payload: TranslatePayload): void')
+  const renderEnd = popupRenderer.indexOf('/**', renderStart + 1)
+  const renderSource = popupRenderer.slice(renderStart, renderEnd)
+
+  assert.match(processSource, /onRecognized/u, '图片识别管线应接收识别完成回调')
+  assert.match(
+    processSource,
+    /translateRecognizedOcrResult\(ocr,\s*settings,\s*onRecognized,\s*onDelta\)/u
+  )
+  assert.match(
+    submitSource,
+    /processOcrImageBytes\(\s*imageBytes,\s*settings,\s*showRecognizedOcrPopup,\s*sendOcrDelta\s*\)/u
+  )
+  assert.match(
+    submitSource,
+    /translateRecognizedOcrResult\(\s*cached,\s*settings,\s*showRecognizedOcrPopup,\s*sendOcrDelta\s*\)/u
+  )
+  const showRecognizedStart = main.indexOf('function showRecognizedOcrText')
+  const showRecognizedEnd = main.indexOf('/**', showRecognizedStart + 1)
+  const showRecognizedSource = main.slice(showRecognizedStart, showRecognizedEnd)
+  assert.match(showRecognizedSource, /loadingMessage:\s*t\('selection\.loadingTranslating'\)/u)
+  assert.match(showRecognizedSource, /ocrText:\s*recognized\.ocrText/u)
+  assert.match(showRecognizedSource, /ocrRawText:\s*recognized\.ocrRawText/u)
+  assert.match(renderSource, /if \(payload\.ocrText \|\| payload\.ocrRawText\)[\s\S]*?renderOcrSource\(payload\)/u)
+  assert.match(
+    popupRenderer,
+    /const hasRecognizedOcr = payload\.origin === 'ocr' && Boolean\(payload\.ocrText \|\| payload\.ocrRawText\)/u
+  )
+  assert.match(
+    popupRenderer,
+    /hasRecognizedOcr[\s\S]*?payload\.loadingMessage \?\? t\('popup\.translating'\)/u
+  )
+})
+
+/**
+ * 校验 OCR 与划词共用流式翻译链路，首个增量可在最终结果前更新同一弹窗。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('OCR 翻译应复用划词流式增量展示', () => {
+  const translateStart = main.indexOf('async function translateRecognizedOcrResult')
+  const translateEnd = main.indexOf('/**', translateStart + 1)
+  const translateSource = main.slice(translateStart, translateEnd)
+  const deltaStart = popupRenderer.indexOf('function handleTranslateDelta')
+  const deltaEnd = popupRenderer.indexOf('/**', deltaStart + 1)
+  const deltaSource = popupRenderer.slice(deltaStart, deltaEnd)
+
+  assert.match(translateSource, /onDelta,/u, 'OCR 翻译装配必须接收流式增量回调')
+  assert.match(translateSource, /translateStream\(/u, 'OCR 应复用划词的 translateStream 链路')
+  const submitStart = main.indexOf('async function submitOcrSelection')
+  const submitEnd = main.indexOf('/**', submitStart + 1)
+  const submitSource = main.slice(submitStart, submitEnd)
+  assert.match(submitSource, /origin:\s*'ocr'/u, 'OCR 增量必须使用 OCR 来源')
+  assert.match(submitSource, /sendPopupDelta\(payload\)/u, 'OCR 增量必须投递到划词同一流式通道')
+  assert.match(submitSource, /requestId !== latestTranslationRequest/u, 'OCR 增量必须校验当前请求')
+  assert.match(submitSource, /closeVersion !== getPopupCloseVersion\(\)/u, 'OCR 增量必须校验弹窗会话')
+  assert.match(deltaSource, /payload\.requestId !== latestSelectionRequestId/u, 'OCR 增量应沿用请求序号隔离')
 })
 
 /**
@@ -136,13 +208,18 @@ test('OCR 翻译应在原文位置展示 OCR 内容并隐藏原文标题', () =>
 test('OCR 结果切换语言应使用 OCR 文本重新翻译', () => {
   assert.match(popupRenderer, /let currentSelectionOrigin:\s*TranslatePayload\['origin'\]\s*=\s*'selection'/u)
   assert.match(popupRenderer, /currentSelectionOrigin = payload\.origin \?\? 'selection'/u)
-  assert.match(popupRenderer, /window\.api\.retranslate\(sourceLangEl\.value,\s*targetLangEl\.value,\s*currentSelectionOrigin\)/u)
-  assert.match(popupRenderer, /const currentText = currentSelectionOrigin === 'ocr' \? lastOcrText : lastOriginal/u)
+  // zhenghq：异步重译沿用事件时的来源快照，不得在等待设置保存后串用其他模式。
+  assert.match(popupRenderer, /const origin = mode === 'manual' \? 'manual' : currentSelectionOrigin === 'ocr' \? 'ocr' : 'selection'/u)
+  assert.match(popupRenderer, /window\.api\.retranslate\(sourceLang,\s*targetLang,\s*intent\.origin\)/u)
+  assert.match(popupRenderer, /const text = intent\.origin === 'ocr' \? lastOcrText : lastOriginal/u)
   assert.match(preload, /ipcRenderer\.invoke\('popup:retranslate',\s*sourceLang,\s*targetLang,\s*origin\)/u)
   assert.match(types, /retranslate\(sourceLang: string,\s*targetLang: string,\s*origin\?: TranslationOrigin\): Promise<void>/u)
   assert.match(main, /let lastOcrText = ''/u)
   assert.match(main, /lastOcrText = result\.ocrText/u)
-  assert.match(main, /const text = origin === 'ocr' \? lastOcrText : lastSelectedText/u)
+  assert.match(
+    main,
+    /const text = origin === 'ocr' \? dependencies\.getLastOcrText\(\) : dependencies\.getLastSelectedText\(\)/u
+  )
 })
 
 /**
@@ -216,14 +293,18 @@ test('OCR 截图应先清理框选会话，再把隐藏采集的快照传给 Ren
   assert.match(openSource, /sendToOcrSelectionWindow\(win,\s*'ocr-selection:snapshot'/u)
   // 预览负载构建已推迟到窗口显示之后：这里改为断言负载结果被送进 snapshot 事件，
   // 具体时机由 realtimeScreenshotOverlay 的时序测试保证。
-  assert.match(openSource, /preview\.buildPreviewPayload\(\)/u)
-  assert.match(openSource, /preview:\s*previewPayload/u)
+  assert.match(openSource, /autoTranslate \? null : preview\.buildPreviewPayload\(\)/u)
+  assert.match(openSource, /previewPayload = previewData\?\.preview/u)
+  assert.match(openSource, /\.\.\.\(autoTranslate \? \{\} : previewPayload\)/u)
   assert.ok(
     openSource.indexOf("'ocr-selection:begin'") < openSource.indexOf('captureOcrPreviewSnapshot('),
     'begin 事件必须早于屏幕采集'
   )
   assert.match(submitSource, /cropOcrSnapshotSelection\(bounds\)/u)
-  assert.match(submitSource, /processOcrImageBytes\(imageBytes,\s*settings\)/u)
+  assert.match(
+    submitSource,
+    /processOcrImageBytes\(\s*imageBytes,\s*settings,\s*showRecognizedOcrPopup,\s*sendOcrDelta\s*\)/u
+  )
   assert.doesNotMatch(submitSource, /await sleep\(OCR_CAPTURE_SETTLE_DELAY_MS\)/u)
   assert.doesNotMatch(submitSource, /captureOcrSelectionPng\(bounds,\s*settings\)/u)
 })
@@ -282,7 +363,7 @@ test('OCR 覆盖窗口应按目标屏幕外层边界对齐', () => {
  * @author zhenghq
  */
 test('OCR 覆盖窗口应使用 enableLargerThanScreen 而非 macOS 简单全屏', () => {
-  const windowStart = main.indexOf('function getOcrSelectionWindow(): BrowserWindow')
+  const windowStart = main.indexOf('function getOcrSelectionWindow(bounds: CaptureBounds): BrowserWindow')
   const windowEnd = main.indexOf('/**', windowStart + 1)
   const windowSource = main.slice(windowStart, windowEnd)
   assert.notStrictEqual(windowStart, -1, '应存在 OCR 覆盖窗口创建函数')
@@ -362,8 +443,12 @@ test('OCR 框选提示应与截图动作提示共用反色胶囊样式', () => {
 test('截图工具栏应避让 OCR 识别内容区域', () => {
   assert.match(selectionRenderer, /function avoidOcrToolbarPanelOverlap\(/u)
   assert.match(selectionRenderer, /avoidOcrToolbarPanelOverlap\(\)/u)
-  assert.match(selectionRenderer, /toolbarRight <= panelRect\.left/u)
-  assert.match(selectionRenderer, /toolbarBottom <= panelRect\.top/u)
+  // 布局已提取至纯函数，继续验证真实调用链和水平、垂直避让，而非绑定旧局部变量名。@author zhenghq
+  const layout = readFileSync('src/renderer/src/screenshotToolbarLayout.ts', 'utf8')
+  assert.match(selectionRenderer, /resolveScreenshotToolbarPosition\(\{/u)
+  assert.match(selectionRenderer, /panel: panelRect \?/u)
+  assert.match(layout, /clamped\.x \+ toolbar\.width <= panel\.x/u)
+  assert.match(layout, /clamped\.y \+ toolbar\.height <= panel\.y/u)
 })
 
 /**
@@ -403,14 +488,57 @@ test('OCR 识别只裁内存快照，不重新截屏', () => {
 })
 
 /**
- * 校验 macOS OCR 截图使用系统 screencapture，但不再持久化截图图片。
+ * 校验 macOS OCR 截图优先使用 ScreenCaptureKit helper，避免 screencapture 子进程
+ * 已生成截图却迟迟不退出时，被预览采集超时误判为采集失败。
  * @returns 无返回值。
  * @author zhenghq
  */
-test('macOS OCR 截图应使用原生 screencapture 且不保存诊断图片', () => {
-  assert.match(main, /execFileP\('screencapture',\s*\['-x',\s*'-R'/u)
-  assert.match(main, /logOcrCaptureDiagnostic\(png,\s*bounds,\s*'macos-screencapture'\)/u)
+test('macOS OCR 截图应优先使用 ScreenCaptureKit 且不保存诊断图片', () => {
+  const captureStart = main.indexOf('async function captureMacRegionAsPng')
+  assert.notStrictEqual(captureStart, -1, '未找到 macOS 区域采集函数')
+  const captureSource = main.slice(captureStart, main.indexOf('/**', captureStart + 1))
+
+  assert.match(captureSource, /macosScreenCapture\.capture\(bounds\)/u)
+  assert.match(captureSource, /execFileP\('screencapture',\s*\['-x',\s*'-R'/u)
+  assert.ok(
+    captureSource.indexOf('macosScreenCapture.capture(bounds)') <
+      captureSource.indexOf("execFileP('screencapture'"),
+    'ScreenCaptureKit 必须优先于 screencapture'
+  )
+  assert.match(main, /logOcrCaptureDiagnostic\(captured\.png,\s*bounds,\s*captured\.source\)/u)
   assert.doesNotMatch(main, /saveOcrCaptureImage|ocr-captures|writeFile\(path,\s*imageBytes\)/u)
+})
+
+/**
+ * 校验 macOS OCR 框选使用 ScreenCaptureKit 预览快照作为最终裁剪来源，
+ * 确保实际交互路径的采集来源可被日志准确识别。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('macOS OCR 框选预览应标记为 ScreenCaptureKit 来源', () => {
+  const previewStart = main.indexOf('async function captureOcrPreviewSnapshot')
+  assert.notStrictEqual(previewStart, -1, '未找到 OCR 预览采集函数')
+  const previewSource = main.slice(previewStart, main.indexOf('\n}', previewStart))
+  const macosBranch = previewSource.slice(previewSource.indexOf("const captured = process.platform === 'darwin'"))
+
+  assert.match(macosBranch, /captureMacRegionAsPng\(bounds\)/u)
+  assert.match(macosBranch, /source:\s*`\$\{captured\.source\}-preview`/u)
+  assert.doesNotMatch(
+    macosBranch,
+    /source:\s*'(?:macos-screen-capture-kit|macos-screencapture)-preview'/u,
+    '预览来源不得硬编码，否则降级到 screencapture 时会误报为 ScreenCaptureKit'
+  )
+})
+
+/**
+ * 校验 macOS OCR 预览与最终截图使用同一个 ScreenCaptureKit 客户端来源。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('macOS OCR 采集应初始化并释放 ScreenCaptureKit 客户端', () => {
+  assert.match(main, /createMacosScreenCaptureClient/u)
+  assert.match(main, /macosScreenCapture = process\.platform === 'darwin'[\s\S]*?createMacosScreenCaptureClient/u)
+  assert.match(main, /macosScreenCapture\?\.dispose\(\)/u)
 })
 
 /**
@@ -511,12 +639,12 @@ test('OCR 运行时依赖应锁定并纳入打包配置', () => {
   const pkg = JSON.parse(packageJson)
   assert.ok(pkg.dependencies['@gutenye/ocr-node'])
   assert.ok(pkg.dependencies['tesseract.js'])
-  assert.ok(pkg.build.files.includes('node_modules/@gutenye/**/*'))
-  assert.ok(pkg.build.files.includes('assets/ocr/**/*'))
-  assert.ok(pkg.build.files.includes('node_modules/onnxruntime-node/**/*'))
+  assert.ok(pkg.build.files.includes('!node_modules/@gutenye/**/*'))
+  assert.ok(pkg.build.files.includes('!assets/ocr/**/*'))
+  assert.ok(pkg.build.files.includes('!node_modules/onnxruntime-node/**/*'))
   assert.ok(pkg.build.files.includes('node_modules/tesseract.js/**/*'))
   assert.ok(pkg.build.asarUnpack.includes('assets/ocr/**/*'))
-  assert.ok(pkg.build.asarUnpack.includes('node_modules/onnxruntime-node/**/*'))
+  assert.ok(!pkg.build.asarUnpack.includes('node_modules/onnxruntime-node/**/*'))
   assert.match(benchmarkDoc, /@gutenye\/ocr-node`\s*\|\s*1\.4\.8/u)
   assert.match(benchmarkDoc, /onnxruntime-node`\s*\|\s*1\.27\.0/u)
   assert.match(benchmarkDoc, /PP-OCRv4 ONNX/u)
@@ -529,13 +657,13 @@ test('OCR 运行时依赖应锁定并纳入打包配置', () => {
  * @author zhenghq
  */
 test('OCR 框选窗口隐藏或关闭时应兜底恢复划词监听', () => {
-  const windowStart = main.indexOf('function getOcrSelectionWindow(): BrowserWindow')
+  const windowStart = main.indexOf('function getOcrSelectionWindow(bounds: CaptureBounds): BrowserWindow')
   const windowEnd = main.indexOf('\n}\n', windowStart)
   const windowSource = main.slice(windowStart, windowEnd)
 
   // 覆盖层被任何旁路收尾时都要恢复钩子，否则划词与双击会静默失效
   // hide / closed 收敛到共享事件处理器，恢复划词监听的职责随之转移，但契约不变。
-  assert.match(windowSource, /ocrSelectionWin\.on\('hide',[\s\S]*?restoreSelectionListener: restoreSelectionListenerAfterOcr/u)
+  assert.match(windowSource, /win\.on\('hide',[\s\S]*?restoreSelectionListener: restoreSelectionListenerAfterOcr[\s\S]*?ocrSelectionWindowShownSessions\.get\(win\), ocrSelectionSessionSeq, win\.isVisible\(\)/u)
   assert.match(windowSource, /ocrSelectionWin\.on\('closed',[\s\S]*?restoreSelectionListener: restoreSelectionListenerAfterOcr/u)
 })
 
@@ -562,7 +690,7 @@ test('Windows 截图应走 GDI 原生采集，Linux 保留 desktopCapturer', () 
 
   // Linux / 其他平台：继续使用 Electron desktopCapturer 缩略图路径
   assert.match(previewSource, /captureRegionAsPng\(bounds,\s*\{ ocrScale: 1 \}/u)
-  assert.match(previewSource, /electron-desktopCapturer-preview/u)
+  assert.match(previewSource, /source: 'electron-desktopCapturer'/u)
 })
 
 /**
@@ -638,7 +766,7 @@ test('带标注导出应通过主进程按需获取原始分辨率原图', () =>
     /cropCurrentOcrSelectionPng\(/u,
     '原图导出应复用 OCR 同源的原始像素裁剪入口，避免 nativeImage 通道差异'
   )
-  assert.match(exportHandlerSource, /data:image\/png;base64,/u, '原图导出应返回无损 PNG data URL')
+  assert.match(exportHandlerSource, /return \{ png \}/u, '原图导出应返回无损 PNG 字节')
 
   const exportStart = selectionRenderer.indexOf('async function buildAnnotatedExportPayload(')
   const exportEnd = selectionRenderer.indexOf('/**', exportStart + 1)

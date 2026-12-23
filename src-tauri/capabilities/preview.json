@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "preview",
+  "description": "预览仅允许两个本地窗口使用受校验桥和监听事件，不授予文件、shell、URL 或插件命令权限。",
+  "local": true,
+  "windows": ["popup", "settings"],
+  "permissions": [
+    "allow-legacy-bridge",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import JSZip from 'jszip'
+import fontkit from '@pdf-lib/fontkit'
 import {
   PDFDocument,
   StandardFonts,
@@ -1550,6 +1551,572 @@ test('PDF 原生表格应识别矢量网格并保留单元格文字与列宽', a
   assert.equal(new Set(runIds).size, runIds.length)
 })
 
+test('PDF 表格单元格必须按单元格边界而不是整页边界推断对齐', async () => {
+  const document = await PDFDocument.create()
+  const page = document.addPage([600, 800])
+  const font = await document.embedFont(StandardFonts.Helvetica)
+  // 第一列范围为 72-272，Helvetica 12pt 文本宽 66，x=139 时中心为 172。
+  page.drawText('CENTERED', { x: 139, y: 695, size: 12, font })
+  // 第二列范围为 272-528，文字右边界贴近单元格右边界，应识别为单元格内右对齐。
+  page.drawText('RIGHT', { x: 489, y: 695, size: 12, font })
+  page.drawText('LEFT_BODY', { x: 82, y: 655, size: 12, font })
+  page.drawText('42', { x: 506, y: 655, size: 12, font })
+  for (const y of [720, 680, 640]) {
+    page.drawLine({ start: { x: 72, y }, end: { x: 528, y }, thickness: 1 })
+  }
+  for (const x of [72, 272, 528]) {
+    page.drawLine({ start: { x, y: 640 }, end: { x, y: 720 }, thickness: 1 })
+  }
+
+  const model = await parsePdfDocument({
+    path: '/tmp/table-cell-alignment.pdf',
+    fileName: 'table-cell-alignment.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  })
+
+  const table = model.pages[0]!.blocks.find((block) => block.kind === 'table')
+  assert.equal(table?.kind, 'table')
+  if (table?.kind !== 'table') return
+  const textBlocks = table.rows.flatMap((row) => row.cells.flatMap((cell) =>
+    cell.blocks.filter((block) => block.kind === 'text')))
+  const centered = textBlocks.find((block) => block.runs.map((run) => run.text).join('') === 'CENTERED')
+  const right = textBlocks.find((block) => block.runs.map((run) => run.text).join('') === 'RIGHT')
+  assert.equal(centered?.textAlign, 'center', '第一列居中文字必须按单元格中心识别')
+  assert.equal(right?.textAlign, 'right', '单元格内贴右文字必须识别为右对齐')
+})
+
+test('PDF 表格左右留白均衡的短文本必须优先识别为居中', async () => {
+  const document = await PDFDocument.create()
+  const page = document.addPage([600, 800])
+  const font = await document.embedFont(StandardFonts.Helvetica)
+  const centeredText = 'CENTERED'
+  const textWidth = font.widthOfTextAtSize(centeredText, 12)
+  // 第一列范围为 72-144，文本右边界距单元格右边界仅 3pt，但左右留白均衡。
+  const textX = 72 + (72 - textWidth) / 2
+  page.drawText(centeredText, { x: textX, y: 695, size: 12, font })
+  page.drawText('RIGHT', { x: 489, y: 695, size: 12, font })
+  page.drawText('LEFT_BODY', { x: 82, y: 655, size: 12, font })
+  page.drawText('42', { x: 506, y: 655, size: 12, font })
+  for (const y of [720, 680, 640]) {
+    page.drawLine({ start: { x: 72, y }, end: { x: 528, y }, thickness: 1 })
+  }
+  for (const x of [72, 144, 528]) {
+    page.drawLine({ start: { x, y: 640 }, end: { x, y: 720 }, thickness: 1 })
+  }
+
+  const model = await parsePdfDocument({
+    path: '/tmp/table-cell-balanced-alignment.pdf',
+    fileName: 'table-cell-balanced-alignment.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  })
+
+  const table = model.pages[0]!.blocks.find((block) => block.kind === 'table')
+  assert.equal(table?.kind, 'table')
+  if (table?.kind !== 'table') return
+  const textBlocks = table.rows.flatMap((row) => row.cells.flatMap((cell) =>
+    cell.blocks.filter((block) => block.kind === 'text')))
+  const centered = textBlocks.find((block) => block.runs.map((run) => run.text).join('') === centeredText)
+  const right = textBlocks.find((block) => block.runs.map((run) => run.text).join('') === 'RIGHT')
+  assert.equal(centered?.textAlign, 'center', '左右留白均衡时必须优先识别为居中')
+  assert.equal(right?.textAlign, 'right', '仅贴右且左侧留白明显更大的文本仍必须识别为右对齐')
+})
+
+test('PDF 表格铺满单元格的长正文不得误判为居中', async () => {
+  const document = await PDFDocument.create()
+  document.registerFontkit(fontkit)
+  const page = document.addPage([600, 800])
+  const font = await document.embedFont(
+    readFileSync('assets/fonts/NotoSansSC-Regular.ttf'),
+    { subset: true }
+  )
+  const body = '请确认所需要的计算机软件著作权登记证书副本数量。登记证书和副本数量之和不能超过软件著作权人的数量'
+  page.drawText(body, { x: 78, y: 660, size: 10, font })
+  page.drawText('证书份数', { x: 152, y: 695, size: 10, font })
+  page.drawText('LEFT_BODY', { x: 82, y: 625, size: 12, font })
+  for (const y of [720, 680, 640]) {
+    page.drawLine({ start: { x: 72, y }, end: { x: 528, y }, thickness: 1 })
+  }
+  for (const x of [72, 272, 528]) {
+    page.drawLine({ start: { x, y: 640 }, end: { x, y: 720 }, thickness: 1 })
+  }
+  for (const x of [72, 528]) {
+    page.drawLine({ start: { x, y: 600 }, end: { x, y: 640 }, thickness: 1 })
+  }
+
+  const model = await parsePdfDocument({
+    path: '/tmp/table-cell-full-width-body.pdf',
+    fileName: 'table-cell-full-width-body.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  })
+
+  const table = model.pages[0]!.blocks.find((block) => block.kind === 'table')
+  assert.equal(table?.kind, 'table')
+  if (table?.kind !== 'table') return
+  const textBlocks = table.rows.flatMap((row) => row.cells.flatMap((cell) =>
+    cell.blocks.filter((block) => block.kind === 'text')))
+  const longBody = textBlocks.find((block) => block.runs.map((run) => run.text).join('') === body)
+  const heading = textBlocks.find((block) => block.runs.map((run) => run.text).join('') === '证书份数')
+  const ordinaryBody = textBlocks.find((block) => block.runs.map((run) => run.text).join('') === 'LEFT_BODY')
+  assert.equal(longBody?.textAlign, undefined, '铺满单元格的长正文必须保持默认左对齐')
+  assert.equal(heading?.textAlign, 'center', '同表中的短标题仍必须保留居中')
+  assert.equal(ordinaryBody?.textAlign, undefined, '普通左对齐正文不能被长正文规则连带居中')
+})
+
+test('PDF 表格单元格正文后的页码必须拆成同一视觉行的独立右对齐块', async () => {
+  const document = await PDFDocument.create()
+  document.registerFontkit(fontkit)
+  const page = document.addPage([600, 800])
+  const font = await document.embedFont(
+    readFileSync('assets/fonts/NotoSansSC-Regular.ttf'),
+    { subset: true }
+  )
+  page.drawText('材料类型', { x: 82, y: 695, size: 10, font })
+  page.drawText('BODY_TEXT', { x: 310, y: 695, size: 10, font })
+  // 真实 PDF 常把页码拆成数字与“页”两个文本项，必须用整段页码的右边界判断是否贴右。
+  page.drawText('4', { x: 505, y: 695, size: 10, font })
+  page.drawText('页', { x: 512, y: 695, size: 10, font })
+  for (const y of [720, 680]) {
+    page.drawLine({ start: { x: 72, y }, end: { x: 528, y }, thickness: 1 })
+  }
+  for (const x of [72, 300, 528]) {
+    page.drawLine({ start: { x, y: 680 }, end: { x, y: 720 }, thickness: 1 })
+  }
+
+  const model = await parsePdfDocument({
+    path: '/tmp/table-cell-page-number.pdf',
+    fileName: 'table-cell-page-number.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  })
+
+  const table = model.pages[0]!.blocks.find((block) => block.kind === 'table')
+  assert.equal(table?.kind, 'table')
+  if (table?.kind !== 'table') return
+  const bodyCell = table.rows[0]!.cells.find((cell) =>
+    cell.blocks.some((block) => block.kind === 'text' &&
+      block.runs.map((run) => run.text).join('').includes('BODY_TEXT')))
+  assert.ok(bodyCell, '正文单元格必须存在')
+  const textBlocks = bodyCell!.blocks.filter((block) => block.kind === 'text')
+  assert.equal(textBlocks.length, 2, '正文和页码必须拆成两个文本块')
+  const body = textBlocks.find((block) => block.runs.map((run) => run.text).join('').includes('BODY_TEXT'))
+  const pageNumber = textBlocks.find((block) => block.runs.map((run) => run.text).join('').includes('页'))
+  assert.ok(body && pageNumber, '正文和页码文本块必须同时存在')
+  assert.ok(pageNumber.bbox && body.bbox && pageNumber.bbox.x > body.bbox.x + 100,
+    '页码必须保留原始靠右横坐标')
+  assert.ok(pageNumber.bbox && body.bbox && Math.abs(pageNumber.bbox.y - body.bbox.y) <= 1,
+    '正文和页码必须保持同一视觉行顶部')
+  assert.equal(pageNumber.textAlign, 'right', '页码必须右对齐')
+  assert.equal(pageNumber.runs.every((run) => run.protected !== true), true,
+    '右侧页码必须可翻译，并支持手改与单块重译')
+})
+
+test('PDF 表格中独立成格的页数必须作为可翻译正文', async () => {
+  const document = await PDFDocument.create()
+  document.registerFontkit(fontkit)
+  const page = document.addPage([600, 800])
+  const font = await document.embedFont(
+    readFileSync('assets/fonts/NotoSansSC-Regular.ttf'),
+    { subset: true }
+  )
+  page.drawText('描述', { x: 82, y: 695, size: 10, font })
+  page.drawText('4', { x: 505, y: 695, size: 10, font })
+  page.drawText('页', { x: 512, y: 695, size: 10, font })
+  for (const y of [720, 680]) {
+    page.drawLine({ start: { x: 72, y }, end: { x: 528, y }, thickness: 1 })
+  }
+  for (const x of [72, 300, 528]) {
+    page.drawLine({ start: { x, y: 680 }, end: { x, y: 720 }, thickness: 1 })
+  }
+
+  const model = await parsePdfDocument({
+    path: '/tmp/table-cell-standalone-page-count.pdf',
+    fileName: 'table-cell-standalone-page-count.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  })
+
+  const table = model.pages[0]!.blocks.find((block) => block.kind === 'table')
+  assert.equal(table?.kind, 'table')
+  if (table?.kind !== 'table') return
+  const pageCountCell = table.rows[0]!.cells.find((cell) =>
+    cell.blocks.some((block) => block.kind === 'text' &&
+      block.runs.map((run) => run.text).join('').includes('页')))
+  assert.ok(pageCountCell, '独立页数单元格必须存在')
+  const textBlocks = pageCountCell!.blocks.filter((block) => block.kind === 'text')
+  assert.equal(textBlocks.length, 1, '独立页数单元格不能被拆成正文与受保护页码')
+  assert.equal(textBlocks[0]!.runs.map((run) => run.text).join(''), '4页')
+  assert.equal(textBlocks[0]!.runs.some((run) => run.protected === true), false,
+    '独立页数不属于右对齐页码，必须进入翻译并可手改')
+})
+
+test('PDF 表格中以破折号引导的页数必须作为可翻译正文', async () => {
+  const document = await PDFDocument.create()
+  document.registerFontkit(fontkit)
+  const page = document.addPage([600, 800])
+  const font = await document.embedFont(
+    readFileSync('assets/fonts/NotoSansSC-Regular.ttf'),
+    { subset: true }
+  )
+  page.drawText('—', { x: 310, y: 695, size: 10, font })
+  page.drawText('4', { x: 505, y: 695, size: 10, font })
+  page.drawText('页', { x: 512, y: 695, size: 10, font })
+  for (const y of [720, 680]) {
+    page.drawLine({ start: { x: 72, y }, end: { x: 528, y }, thickness: 1 })
+  }
+  for (const x of [72, 300, 528]) {
+    page.drawLine({ start: { x, y: 680 }, end: { x, y: 720 }, thickness: 1 })
+  }
+
+  const model = await parsePdfDocument({
+    path: '/tmp/table-cell-dash-page-count.pdf',
+    fileName: 'table-cell-dash-page-count.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  })
+
+  const table = model.pages[0]!.blocks.find((block) => block.kind === 'table')
+  assert.equal(table?.kind, 'table')
+  if (table?.kind !== 'table') return
+  const textBlocks = table.rows[0]!.cells.flatMap((cell) =>
+    cell.blocks.filter((block) => block.kind === 'text'))
+  assert.equal(textBlocks.length, 1, '破折号引导的页数不能被拆成正文与受保护页码')
+  assert.equal(textBlocks[0]!.runs.map((run) => run.text).join(''), '—4页')
+  assert.equal(textBlocks[0]!.runs.some((run) => run.protected === true), false,
+    '破折号不是实质正文，但页数仍属于可翻译内容')
+})
+
+test('PDF 表格中右侧独立页数不能被长正文带成受保护页码', async () => {
+  const document = await PDFDocument.create()
+  document.registerFontkit(fontkit)
+  const page = document.addPage([600, 800])
+  const font = await document.embedFont(
+    readFileSync('assets/fonts/NotoSansSC-Regular.ttf'),
+    { subset: true }
+  )
+  page.drawText('打印签字或盖章的登记申请表', { x: 145.5, y: 695, size: 9, font })
+  // 真实申请表把页数和正文放在同一单元格，页数只是另一段靠右文本，不是页脚页码。
+  page.drawText('4', { x: 515.85, y: 695, size: 9, font })
+  page.drawText('页', { x: 521.25, y: 695, size: 9, font })
+  for (const y of [720, 680]) {
+    page.drawLine({ start: { x: 72, y }, end: { x: 528, y }, thickness: 1 })
+  }
+  for (const x of [72, 300, 528]) {
+    page.drawLine({ start: { x, y: 680 }, end: { x, y: 720 }, thickness: 1 })
+  }
+
+  const model = await parsePdfDocument({
+    path: '/tmp/table-cell-standalone-page-count-with-body.pdf',
+    fileName: 'table-cell-standalone-page-count-with-body.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  })
+
+  const table = model.pages[0]!.blocks.find((block) => block.kind === 'table')
+  assert.equal(table?.kind, 'table')
+  if (table?.kind !== 'table') return
+  const materialsCell = table.rows[0]!.cells.find((cell) =>
+    cell.blocks.some((block) => block.kind === 'text' &&
+      block.runs.map((run) => run.text).join('').includes('打印签字')))
+  assert.ok(materialsCell, '材料名称单元格必须存在')
+  const textBlocks = table.rows[0]!.cells.flatMap((cell) =>
+    cell.blocks.filter((block) => block.kind === 'text'))
+  assert.equal(textBlocks.length, 2, '正文与右侧页数必须拆成两个可独立操作的文本块')
+  const body = textBlocks.find((block) => block.runs.map((run) => run.text).join('').includes('打印签字'))
+  const pageCount = textBlocks.find((block) => block.runs.map((run) => run.text).join('') === '4页')
+  assert.ok(body && pageCount, '正文与页数文本块必须同时存在')
+  assert.ok(pageCount.bbox && body.bbox && pageCount.bbox.x > body.bbox.x + 100,
+    '页数必须保留原始靠右横坐标')
+  assert.equal(pageCount.textAlign, 'right', '右侧页数必须保持右对齐')
+  assert.equal(pageCount.runs.some((run) => run.protected === true), false,
+    '表格内容中的页数必须进入翻译并可手改、单块重译')
+})
+
+test('PDF 表格多行正文中的右侧页数必须保留为正文', async () => {
+  const document = await PDFDocument.create()
+  document.registerFontkit(fontkit)
+  const page = document.addPage([600, 800])
+  const font = await document.embedFont(
+    readFileSync('assets/fonts/NotoSansSC-Regular.ttf'),
+    { subset: true }
+  )
+  page.drawText('BODY_FIRST', { x: 310, y: 695, size: 10, font })
+  page.drawText('60', { x: 500, y: 695, size: 10, font })
+  page.drawText('页', { x: 512, y: 695, size: 10, font })
+  page.drawText('BODY_SECOND', { x: 310, y: 675, size: 10, font })
+  page.drawText('17', { x: 500, y: 675, size: 10, font })
+  page.drawText('页', { x: 512, y: 675, size: 10, font })
+  for (const y of [720, 650]) {
+    page.drawLine({ start: { x: 72, y }, end: { x: 528, y }, thickness: 1 })
+  }
+  for (const x of [72, 300, 528]) {
+    page.drawLine({ start: { x, y: 650 }, end: { x, y: 720 }, thickness: 1 })
+  }
+
+  const model = await parsePdfDocument({
+    path: '/tmp/table-cell-multiple-page-counts.pdf',
+    fileName: 'table-cell-multiple-page-counts.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  })
+
+  const table = model.pages[0]!.blocks.find((block) => block.kind === 'table')
+  assert.equal(table?.kind, 'table')
+  if (table?.kind !== 'table') return
+  const bodyCell = table.rows[0]!.cells.find((cell) =>
+    cell.blocks.some((block) => block.kind === 'text' &&
+      block.runs.map((run) => run.text).join('').includes('BODY_FIRST')))
+  assert.ok(bodyCell, '正文单元格必须存在')
+  const textBlocks = bodyCell!.blocks.filter((block) => block.kind === 'text')
+  assert.equal(textBlocks.length, 1, '多行正文中的多个页数不能拆成页码块')
+  assert.equal(textBlocks[0]!.runs.some((run) => run.protected === true), false,
+    '多行正文中的页数仍属于可翻译正文')
+})
+
+test('PDF 表格应把第二行缺失列分隔线的区域识别为横向合并单元格', async () => {
+  const document = await PDFDocument.create()
+  const page = document.addPage([600, 800])
+  const font = await document.embedFont(StandardFonts.Helvetica)
+  page.drawText('LEFT_TOP', { x: 82, y: 695, size: 12, font })
+  page.drawText('RIGHT_TOP', { x: 310, y: 695, size: 12, font })
+  page.drawText('MERGED_BOTTOM', { x: 82, y: 655, size: 12, font })
+  for (const y of [720, 680, 640]) {
+    page.drawLine({ start: { x: 72, y }, end: { x: 528, y }, thickness: 1 })
+  }
+  for (const x of [72, 528]) {
+    page.drawLine({ start: { x, y: 640 }, end: { x, y: 720 }, thickness: 1 })
+  }
+  page.drawLine({ start: { x: 300, y: 680 }, end: { x: 300, y: 720 }, thickness: 1 })
+
+  const model = await parsePdfDocument({
+    path: '/tmp/table-colspan.pdf',
+    fileName: 'table-colspan.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  })
+
+  const table = model.pages[0]!.blocks.find((block) => block.kind === 'table')
+  assert.equal(table?.kind, 'table')
+  if (table?.kind !== 'table') return
+  assert.equal(table.rows.length, 2)
+  assert.equal(table.rows[0]!.cells.length, 2,
+    `第一行应保留两列，实际列宽=${JSON.stringify(table.columnWidths)}`)
+  assert.equal(table.rows[0]!.cells.length, 2)
+  assert.equal(table.rows[1]!.cells.length, 1)
+  assert.equal(table.rows[1]!.cells[0]!.colSpan, 2)
+  assert.equal(table.rows[1]!.cells[0]!.rowSpan, 1)
+  assert.deepEqual(
+    table.rows[1]!.cells[0]!.blocks.flatMap((block) =>
+      block.kind === 'text' ? [block.runs.map((run) => run.text).join('')] : []),
+    ['MERGED_BOTTOM']
+  )
+})
+
+test('PDF 表格内部竖线恢复后不得把后续表单内容并入表头合并单元格', async () => {
+  const document = await PDFDocument.create()
+  const page = document.addPage([595.28, 841.89])
+  const font = await document.embedFont(StandardFonts.Helvetica)
+  const drawY = (y: number): number => page.getHeight() - y
+  const left = 60
+  const split = 141
+  const right = 535.5
+  const rowPositions = [100, 130, 160, 220, 280, 340, 400, 460, 520, 580]
+
+  // 表头是跨两列的标题；从下一行开始，内部竖线恢复并把左右两列分开。
+  for (const y of rowPositions) {
+    page.drawLine({ start: { x: left, y: drawY(y) }, end: { x: right, y: drawY(y) }, thickness: 1 })
+  }
+  page.drawLine({ start: { x: left, y: drawY(100) }, end: { x: left, y: drawY(580) }, thickness: 1 })
+  page.drawLine({ start: { x: right, y: drawY(100) }, end: { x: right, y: drawY(580) }, thickness: 1 })
+  page.drawLine({ start: { x: split, y: drawY(130) }, end: { x: split, y: drawY(580) }, thickness: 1 })
+
+  page.drawText('MERGED_TITLE', { x: 270, y: drawY(118), size: 10, font })
+  page.drawText('LABEL_A', { x: 82, y: drawY(148), size: 10, font })
+  page.drawText('BODY_A', { x: 145.5, y: drawY(148), size: 10, font })
+  page.drawText('LABEL_B', { x: 82, y: drawY(208), size: 10, font })
+  page.drawText('BODY_B', { x: 145.5, y: drawY(208), size: 10, font })
+  page.drawText('LABEL_C', { x: 82, y: drawY(268), size: 10, font })
+  page.drawText('BODY_C', { x: 145.5, y: drawY(268), size: 10, font })
+  page.drawText('SIGNATURE', { x: 145.5, y: drawY(568), size: 10, font })
+
+  const model = await parsePdfDocument({
+    path: '/tmp/table-header-then-split-columns.pdf',
+    fileName: 'table-header-then-split-columns.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  })
+
+  const table = model.pages[0]!.blocks.find((block) => block.kind === 'table')
+  assert.equal(table?.kind, 'table')
+  if (table?.kind !== 'table') return
+  assert.equal(table.rows.length, 9, `主表必须保留 9 行，实际 ${table.rows.length}`)
+  assert.equal(table.rows[0]!.cells.length, 1, '跨列表头应保持一个单元格')
+  assert.equal(table.rows[0]!.cells[0]!.colSpan, 2)
+  assert.equal(table.rows[0]!.cells[0]!.rowSpan, 1, '表头不能吞并后续表单行')
+  assert.equal(table.rows[1]!.cells.length, 2, '竖线恢复后的下一行必须保留两列')
+  const firstCellTexts = table.rows[1]!.cells.map((cell) => cell.blocks
+    .flatMap((block) => block.kind === 'text' ? [block.runs.map((run) => run.text).join('')] : []))
+  assert.deepEqual(firstCellTexts, [['LABEL_A'], ['BODY_A']])
+})
+
+test('PDF 合并单元格内的图片必须插入合并后的单元格而不是页面级区块', async () => {
+  const document = await PDFDocument.create()
+  const page = document.addPage([600, 800])
+  const font = await document.embedFont(StandardFonts.Helvetica)
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=',
+    'base64'
+  )
+  const image = await document.embedPng(png)
+  page.drawText('LEFT_TOP', { x: 82, y: 695, size: 12, font })
+  page.drawText('RIGHT_TOP', { x: 310, y: 695, size: 12, font })
+  page.drawText('MERGED_BOTTOM', { x: 82, y: 655, size: 12, font })
+  page.drawImage(image, { x: 360, y: 645, width: 80, height: 30 })
+  for (const y of [720, 680, 640]) {
+    page.drawLine({ start: { x: 72, y }, end: { x: 528, y }, thickness: 1 })
+  }
+  for (const x of [72, 528]) {
+    page.drawLine({ start: { x, y: 640 }, end: { x, y: 720 }, thickness: 1 })
+  }
+  page.drawLine({ start: { x: 300, y: 680 }, end: { x: 300, y: 720 }, thickness: 1 })
+
+  const model = await parsePdfDocument({
+    path: '/tmp/table-colspan-image.pdf',
+    fileName: 'table-colspan-image.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  }, {
+    renderEmbeddedImageToImage: async () => new Uint8Array([137, 80, 78, 71, 9, 9])
+  })
+
+  const parsedPage = model.pages[0]!
+  const table = parsedPage.blocks.find((block) => block.kind === 'table')
+  assert.equal(table?.kind, 'table')
+  if (table?.kind !== 'table') return
+  assert.equal(table.rows[1]!.cells.length, 1)
+  const mergedCell = table.rows[1]!.cells[0]!
+  assert.equal(mergedCell.colSpan, 2)
+  assert.equal(mergedCell.blocks.filter((block) => block.kind === 'image').length, 1,
+    '跨列合并单元格内的图片必须进入该单元格')
+  assert.equal(parsedPage.blocks.filter((block) => block.kind === 'image').length, 0,
+    '合并单元格内的图片不能重复输出为页面级图片')
+})
+
+test('PDF 跨行合并旁的第二行单元格图片必须进入自身单元格', async () => {
+  const document = await PDFDocument.create()
+  const page = document.addPage([600, 800])
+  const font = await document.embedFont(StandardFonts.Helvetica)
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=',
+    'base64'
+  )
+  const image = await document.embedPng(png)
+  page.drawText('ROWSPAN_TOP_LEFT', { x: 82, y: 695, size: 12, font })
+  page.drawText('ROWSPAN_TOP_RIGHT', { x: 310, y: 695, size: 12, font })
+  page.drawText('ROWSPAN_BOTTOM_RIGHT', { x: 310, y: 655, size: 12, font })
+  // 图片位于第二行右侧，和左侧跨两行单元格不在同一列。
+  page.drawImage(image, { x: 360, y: 645, width: 80, height: 30 })
+  // 中间横线在左列留出极短接缝，形成左侧跨两行的 T 形合并。
+  for (const y of [720, 640]) {
+    page.drawLine({ start: { x: 72, y }, end: { x: 528, y }, thickness: 1 })
+  }
+  page.drawLine({ start: { x: 302, y: 680 }, end: { x: 528, y: 680 }, thickness: 1 })
+  page.drawLine({ start: { x: 72, y: 640 }, end: { x: 72, y: 720 }, thickness: 1 })
+  page.drawLine({ start: { x: 528, y: 640 }, end: { x: 528, y: 720 }, thickness: 1 })
+  page.drawLine({ start: { x: 300, y: 640 }, end: { x: 300, y: 720 }, thickness: 1 })
+
+  const model = await parsePdfDocument({
+    path: '/tmp/table-rowspan-adjacent-image.pdf',
+    fileName: 'table-rowspan-adjacent-image.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  }, {
+    renderEmbeddedImageToImage: async () => new Uint8Array([137, 80, 78, 71, 9, 9])
+  })
+
+  const parsedPage = model.pages[0]!
+  const table = parsedPage.blocks.find((block) => block.kind === 'table')
+  assert.equal(table?.kind, 'table')
+  if (table?.kind !== 'table') return
+  assert.equal(table.rows[0]!.cells[0]!.rowSpan, 2, '左列必须识别为跨两行单元格')
+  assert.equal(table.rows[1]!.cells.length, 1, '第二行只应保留右侧独立单元格')
+  const topRightCell = table.rows[0]!.cells[1]!
+  const bottomRightCell = table.rows[1]!.cells[0]!
+  assert.equal(topRightCell.blocks.filter((block) => block.kind === 'image').length, 0,
+    '第二行图片不能被错误插入第一行右侧单元格')
+  assert.equal(bottomRightCell.blocks.filter((block) => block.kind === 'image').length, 1,
+    '第二行图片必须进入第二行右侧单元格')
+  assert.equal(parsedPage.blocks.filter((block) => block.kind === 'image').length, 0,
+    '跨行合并旁的表格图片不能退回页面级图片')
+})
+
+test('PDF 同时跨行跨列的合并单元格图片必须按真实占用矩阵归属', async () => {
+  const document = await PDFDocument.create()
+  const page = document.addPage([600, 800])
+  const font = await document.embedFont(StandardFonts.Helvetica)
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=',
+    'base64'
+  )
+  const image = await document.embedPng(png)
+  page.drawText('MERGED_TOP_LEFT', { x: 82, y: 695, size: 12, font })
+  page.drawText('TOP_RIGHT', { x: 298, y: 695, size: 12, font })
+  page.drawText('MIDDLE_RIGHT', { x: 298, y: 655, size: 12, font })
+  page.drawText('BOTTOM_LEFT', { x: 82, y: 615, size: 12, font })
+  page.drawText('BOTTOM_MIDDLE', { x: 190, y: 615, size: 12, font })
+  page.drawText('BOTTOM_RIGHT', { x: 298, y: 615, size: 12, font })
+  // 图片位于 2×2 合并区域的右下物理格，必须归属到左上合并单元格。
+  page.drawImage(image, { x: 200, y: 645, width: 60, height: 30 })
+  for (const y of [720, 640, 600]) {
+    page.drawLine({ start: { x: 72, y }, end: { x: 528, y }, thickness: 1 })
+  }
+  // 中间横线从第二条内部竖线开始，形成 2×2 合并区域与右侧两行的 T 形边界。
+  page.drawLine({ start: { x: 288, y: 680 }, end: { x: 528, y: 680 }, thickness: 1 })
+  for (const x of [72, 288, 396, 528]) {
+    page.drawLine({ start: { x, y: 600 }, end: { x, y: 720 }, thickness: 1 })
+  }
+  // 第一条内部竖线只在最后一行存在，用于证明前两行确实跨列合并。
+  page.drawLine({ start: { x: 180, y: 600 }, end: { x: 180, y: 640 }, thickness: 1 })
+
+  const model = await parsePdfDocument({
+    path: '/tmp/table-row-col-span-image.pdf',
+    fileName: 'table-row-col-span-image.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  }, {
+    renderEmbeddedImageToImage: async () => new Uint8Array([137, 80, 78, 71, 8, 8])
+  })
+
+  const parsedPage = model.pages[0]!
+  const table = parsedPage.blocks.find((block) => block.kind === 'table')
+  assert.equal(table?.kind, 'table')
+  if (table?.kind !== 'table') return
+  const mergedCell = table.rows[0]!.cells[0]!
+  assert.equal(mergedCell.rowSpan, 2)
+  assert.equal(mergedCell.colSpan, 2)
+  assert.equal(mergedCell.blocks.filter((block) => block.kind === 'image').length, 1,
+    '2×2 合并区域右下物理格的图片必须进入合并单元格')
+  assert.equal(table.rows[1]!.cells.some((cell) => cell.cellId === mergedCell.cellId), false,
+    '合并单元格不能重复出现在第二行')
+  assert.equal(parsedPage.blocks.filter((block) => block.kind === 'image').length, 0,
+    '合并单元格内的图片不能退回页面级图片')
+})
+
 test('PDF 表格单元格的多个视觉行必须合并为一个翻译块', async () => {
   const document = await PDFDocument.create()
   const page = document.addPage([600, 800])
@@ -2444,6 +3011,53 @@ test('PDF 表格内嵌图片必须归属单元格并避免页面级重复输出'
     '表格内图片不能同时作为页面级区块重复输出')
 })
 
+test('PDF 表格单元格内相互重叠的图片必须保留为同一叠放组', async () => {
+  const document = await PDFDocument.create()
+  const page = document.addPage([600, 800])
+  const font = await document.embedFont(StandardFonts.Helvetica)
+  const clearPng = readFileSync('tests/fixtures/ocr-scaling/clear.png')
+  const lowContrastPng = readFileSync('tests/fixtures/ocr-scaling/low-contrast.png')
+  const bottomImage = await document.embedPng(clearPng)
+  const topImage = await document.embedPng(lowContrastPng)
+  const drawY = (y: number): number => page.getHeight() - y
+  page.drawText('Source', { x: 82, y: drawY(105), size: 12, font })
+  page.drawText('Layered image', { x: 310, y: drawY(105), size: 12, font })
+  // 两张图片位于同一单元格且大幅重叠，必须按原始图层叠放，不能逐张进入普通流。
+  page.drawImage(bottomImage, { x: 330, y: drawY(245), width: 150, height: 120 })
+  page.drawImage(topImage, { x: 350, y: drawY(225), width: 110, height: 80 })
+  for (const y of [70, 130, 260]) {
+    page.drawLine({ start: { x: 72, y: drawY(y) }, end: { x: 528, y: drawY(y) }, thickness: 1 })
+  }
+  for (const x of [72, 300, 528]) {
+    page.drawLine({ start: { x, y: drawY(260) }, end: { x, y: drawY(70) }, thickness: 1 })
+  }
+
+  const model = await parsePdfDocument({
+    path: '/tmp/table-stacked-images.pdf',
+    fileName: 'table-stacked-images.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  }, {
+    renderEmbeddedImageToImage: async (_page, _pageIndex, _objectId) => clearPng,
+    registerAssetBytes: () => undefined
+  })
+
+  const table = model.pages[0]!.blocks.find((block) => block.kind === 'table')
+  assert.equal(table?.kind, 'table')
+  if (table?.kind !== 'table') return
+  const cellImages = table.rows.flatMap((row) => row.cells.flatMap((cell) =>
+    cell.blocks.filter((block) => block.kind === 'image')))
+  assert.equal(cellImages.length, 2, '同一单元格内的两张图片都必须保留')
+  if (cellImages[0]?.kind !== 'image' || cellImages[1]?.kind !== 'image') return
+  assert.ok(cellImages[0].stackGroupId, '表格内重叠图片必须生成叠放组标识')
+  assert.equal(cellImages[0].stackGroupId, cellImages[1].stackGroupId)
+  assert.deepEqual(
+    [cellImages[0].stackOrder, cellImages[1].stackOrder].sort((left, right) => left! - right!),
+    [0, 1]
+  )
+})
+
 test('PDF 稀疏表头下图片独占无文本行时仍必须归属单元格', async () => {
   const document = await PDFDocument.create()
   const page = document.addPage([600, 800])
@@ -2998,6 +3612,141 @@ test('PDF 12pt 居中图注应识别居中，而正文左边界上的短行必�
   const shortBlock = textBlocks.find((block) => block.kind === 'text' && block.runs[0]?.text === 'Short left note')
   assert.equal(captionBlock?.kind === 'text' ? captionBlock.textAlign : undefined, 'center')
   assert.equal(shortBlock?.kind === 'text' ? shortBlock.textAlign : undefined, undefined)
+})
+
+test('PDF 原生图表题注应识别 caption，正文中的图表引用不能被误判', async () => {
+  const document = await PDFDocument.create()
+  document.registerFontkit(fontkit)
+  const englishFont = await document.embedFont(StandardFonts.Helvetica)
+  const chineseFont = await document.embedFont(readFileSync('assets/fonts/NotoSansSC-Regular.ttf'))
+  const page = document.addPage([600, 800])
+  const figureCaption = 'Figure 1. Device deployment overview'
+  const tableCaption = '表 1：实验结果'
+  const tableReference = 'Table 1 shows the results for all groups.'
+  const chineseReference = '图 1 展示了系统架构。'
+  page.drawText(figureCaption, { x: 72, y: 720, size: 12, font: englishFont })
+  page.drawText(tableCaption, { x: 72, y: 650, size: 12, font: chineseFont })
+  page.drawText(tableReference, { x: 72, y: 580, size: 12, font: englishFont })
+  page.drawText(chineseReference, { x: 72, y: 510, size: 12, font: chineseFont })
+
+  const model = await parsePdfDocument({
+    path: '/tmp/caption-role.pdf',
+    fileName: 'caption-role.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  })
+
+  const textBlocks = model.pages[0]!.blocks.filter((block) => block.kind === 'text')
+  const roleOf = (text: string) => {
+    const block = textBlocks.find((candidate) => candidate.kind === 'text' && candidate.runs[0]?.text === text)
+    return block?.kind === 'text' ? block.role : undefined
+  }
+  assert.equal(roleOf(figureCaption), 'caption')
+  assert.equal(roleOf(tableCaption), 'caption')
+  assert.equal(roleOf(tableReference), 'paragraph')
+  assert.equal(roleOf(chineseReference), 'paragraph')
+})
+
+test('PDF 图注存在但图片对象漏检时，应回退保留题注上方版面', async () => {
+  const document = await PDFDocument.create()
+  const font = await document.embedFont(StandardFonts.Helvetica)
+  const page = document.addPage([600, 800])
+  page.drawText('Introduction body text before the figure.', { x: 72, y: 730, size: 12, font })
+  page.drawRectangle({ x: 72, y: 500, width: 456, height: 190, color: rgb(0.8, 0.9, 1) })
+  const caption = 'Figure 1. Device overview'
+  page.drawText(caption, { x: 72, y: 470, size: 12, font })
+  const renderedRegions: Array<{ x: number; y: number; width: number; height: number }> = []
+
+  const model = await parsePdfDocument({
+    path: '/tmp/figure-caption-fallback.pdf',
+    fileName: 'figure-caption-fallback.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  }, {
+    renderPageRegionToImage: async (_page, _pageIndex, bbox) => {
+      renderedRegions.push(bbox)
+      return pngHeader(600, 300)
+    }
+  })
+
+  const captionBlock = model.pages[0]!.blocks.find((block) =>
+    block.kind === 'text' && block.runs[0]?.text === caption)
+  const imageBlock = model.pages[0]!.blocks.find((block) => block.kind === 'image')
+  assert.equal(captionBlock?.kind === 'text' ? captionBlock.role : undefined, 'caption')
+  assert.equal(renderedRegions.length, 1)
+  assert.ok(imageBlock?.kind === 'image' && captionBlock?.bbox)
+  assert.ok(imageBlock.bbox!.y + imageBlock.bbox!.height <= captionBlock.bbox!.y)
+  assert.equal(imageBlock.renderPending, false)
+})
+
+test('PDF 表注存在但表格对象漏检时，应回退保留题注下方版面', async () => {
+  const document = await PDFDocument.create()
+  const font = await document.embedFont(StandardFonts.Helvetica)
+  const page = document.addPage([600, 800])
+  const caption = 'Table 1. Results by group'
+  page.drawText(caption, { x: 72, y: 680, size: 12, font })
+  page.drawRectangle({ x: 72, y: 300, width: 456, height: 340, color: rgb(0.95, 0.95, 0.95) })
+  const following = 'Following body paragraph after the table.'
+  page.drawText(following, { x: 72, y: 250, size: 12, font })
+  const renderedRegions: Array<{ x: number; y: number; width: number; height: number }> = []
+
+  const model = await parsePdfDocument({
+    path: '/tmp/table-caption-fallback.pdf',
+    fileName: 'table-caption-fallback.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  }, {
+    renderPageRegionToImage: async (_page, _pageIndex, bbox) => {
+      renderedRegions.push(bbox)
+      return pngHeader(600, 300)
+    }
+  })
+
+  const captionBlock = model.pages[0]!.blocks.find((block) =>
+    block.kind === 'text' && block.runs[0]?.text === caption)
+  const followingBlock = model.pages[0]!.blocks.find((block) =>
+    block.kind === 'text' && block.runs[0]?.text === following)
+  const imageBlock = model.pages[0]!.blocks.find((block) => block.kind === 'image')
+  assert.equal(captionBlock?.kind === 'text' ? captionBlock.role : undefined, 'caption')
+  assert.equal(renderedRegions.length, 1)
+  assert.ok(imageBlock?.kind === 'image' && captionBlock?.bbox && followingBlock?.bbox)
+  assert.ok(imageBlock.bbox!.y >= captionBlock.bbox!.y + captionBlock.bbox!.height)
+  assert.ok(imageBlock.bbox!.y < followingBlock.bbox!.y)
+})
+
+test('PDF 题注附近已有图片时不得重复生成回退截图', async () => {
+  const document = await PDFDocument.create()
+  const font = await document.embedFont(StandardFonts.Helvetica)
+  const page = document.addPage([600, 800])
+  page.drawText('Native body text before the figure.', { x: 72, y: 730, size: 12, font })
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=',
+    'base64'
+  )
+  const image = await document.embedPng(png)
+  page.drawImage(image, { x: 72, y: 500, width: 456, height: 180 })
+  page.drawText('Figure 1. Existing embedded figure', { x: 72, y: 470, size: 12, font })
+  const fallbackRegions: Array<{ x: number; y: number; width: number; height: number }> = []
+
+  const model = await parsePdfDocument({
+    path: '/tmp/caption-existing-image.pdf',
+    fileName: 'caption-existing-image.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  }, {
+    renderEmbeddedImageToImage: async () => pngHeader(456, 180),
+    renderPageRegionToImage: async (_page, _pageIndex, bbox) => {
+      fallbackRegions.push(bbox)
+      return pngHeader(456, 180)
+    }
+  })
+
+  assert.equal(fallbackRegions.length, 0)
+  assert.equal(model.pages[0]!.blocks.filter((block) => block.kind === 'image').length, 1)
 })
 
 test('PDF 宽标题居中时仍应识别对齐，而正文左对齐不能误判为居中', async () => {
@@ -4108,6 +4857,136 @@ test('PDF 原生文本页应提取页内图片区域并登记 OCR 资源', async
   assert.equal(model.warnings.some((warning) => warning.code === 'embedded-image-ocr-required'), true)
 })
 
+test('PDF 同位置叠放的多个图片对象必须保留为同一叠放组', async () => {
+  const document = await PDFDocument.create()
+  const page = document.addPage([600, 800])
+  page.drawText('Stacked images', { x: 50, y: 700, size: 20 })
+  const clearPng = readFileSync('tests/fixtures/ocr-scaling/clear.png')
+  const lowContrastPng = readFileSync('tests/fixtures/ocr-scaling/low-contrast.png')
+  const bottomImage = await document.embedPng(clearPng)
+  const topImage = await document.embedPng(lowContrastPng)
+  // 两个不同图片对象绘制在完全相同的位置，模拟设计稿中分层导出的叠图。
+  page.drawImage(bottomImage, { x: 100, y: 200, width: 200, height: 100 })
+  page.drawImage(topImage, { x: 100, y: 200, width: 200, height: 100 })
+  let renderCount = 0
+
+  const model = await parsePdfDocument({
+    path: '/tmp/stacked-images.pdf',
+    fileName: 'stacked-images.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  }, {
+    renderEmbeddedImageToImage: async () => {
+      renderCount += 1
+      return renderCount === 1 ? clearPng : lowContrastPng
+    },
+    registerAssetBytes: () => undefined
+  })
+
+  const imageBlocks = model.pages[0]!.blocks.filter((block) => block.kind === 'image')
+  assert.equal(renderCount, 2, '同一 bbox 的不同图片对象不能被误去重')
+  assert.equal(imageBlocks.length, 2)
+  assert.equal(imageBlocks[0]!.kind, 'image')
+  assert.equal(imageBlocks[1]!.kind, 'image')
+  if (imageBlocks[0]!.kind !== 'image' || imageBlocks[1]!.kind !== 'image') return
+  assert.equal(imageBlocks[0]!.stackGroupId, imageBlocks[1]!.stackGroupId)
+  assert.ok(imageBlocks[0]!.stackGroupId)
+  assert.deepEqual(
+    [imageBlocks[0]!.stackOrder, imageBlocks[1]!.stackOrder].sort((left, right) => left! - right!),
+    [0, 1]
+  )
+})
+
+test('PDF 不重叠的相邻图片不能被误识别为叠放组', async () => {
+  const document = await PDFDocument.create()
+  const page = document.addPage([600, 800])
+  page.drawText('Adjacent images', { x: 50, y: 700, size: 20 })
+  const png = readFileSync('tests/fixtures/ocr-scaling/clear.png')
+  const firstImage = await document.embedPng(png)
+  const secondImage = await document.embedPng(readFileSync('tests/fixtures/ocr-scaling/low-contrast.png'))
+  page.drawImage(firstImage, { x: 40, y: 200, width: 200, height: 100 })
+  page.drawImage(secondImage, { x: 300, y: 200, width: 200, height: 100 })
+
+  const model = await parsePdfDocument({
+    path: '/tmp/adjacent-images.pdf',
+    fileName: 'adjacent-images.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  }, {
+    renderEmbeddedImageToImage: async () => png,
+    registerAssetBytes: () => undefined
+  })
+
+  const imageBlocks = model.pages[0]!.blocks.filter((block) => block.kind === 'image')
+  assert.equal(imageBlocks.length, 2)
+  for (const block of imageBlocks) {
+    assert.equal(block.kind === 'image' ? block.stackGroupId : 'unexpected', undefined)
+    assert.equal(block.kind === 'image' ? block.stackOrder : -1, undefined)
+  }
+})
+
+test('PDF 图片内部的原生文字必须与图片共享覆盖组', async () => {
+  const document = await PDFDocument.create()
+  const page = document.addPage([600, 800])
+  const font = await document.embedFont(StandardFonts.Helvetica)
+  const png = readFileSync('tests/fixtures/ocr-scaling/clear.png')
+  const image = await document.embedPng(png)
+  page.drawImage(image, { x: 100, y: 200, width: 300, height: 180 })
+  // PDF 坐标以左下角为原点；换算成页面视图后，这段文字完整落在图片区域内部。
+  page.drawText('Overlay native text', { x: 140, y: 290, size: 16, font })
+  page.drawText('Body below the image', { x: 100, y: 150, size: 12, font })
+
+  const model = await parsePdfDocument({
+    path: '/tmp/image-overlay-text.pdf',
+    fileName: 'image-overlay-text.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  }, {
+    renderEmbeddedImageToImage: async () => png,
+    registerAssetBytes: () => undefined
+  })
+
+  const blocks = model.pages[0]!.blocks
+  const imageBlock = blocks.find((block) => block.kind === 'image')
+  const overlayText = blocks.find((block) =>
+    block.kind === 'text' && block.runs.some((run) => run.text.includes('Overlay native text')))
+  const body = blocks.find((block) =>
+    block.kind === 'text' && block.runs.some((run) => run.text.includes('Body below the image')))
+  assert.ok(imageBlock?.overlayGroupId)
+  assert.equal(imageBlock.overlayGroupId, overlayText?.overlayGroupId)
+  assert.equal(overlayText?.flowGroupId, undefined)
+  assert.equal(body?.overlayGroupId, undefined)
+})
+
+test('PDF 图片外部文字与图注不能被误归入覆盖组', async () => {
+  const document = await PDFDocument.create()
+  const page = document.addPage([600, 800])
+  const font = await document.embedFont(StandardFonts.Helvetica)
+  const png = readFileSync('tests/fixtures/ocr-scaling/clear.png')
+  const image = await document.embedPng(png)
+  page.drawImage(image, { x: 100, y: 200, width: 300, height: 180 })
+  // 图注位于图片下方，即使语义上是图注也不能被当作图片内覆盖文字。
+  page.drawText('Figure 1: Caption outside image', { x: 100, y: 180, size: 12, font })
+  page.drawText('Unrelated body text', { x: 100, y: 120, size: 12, font })
+
+  const model = await parsePdfDocument({
+    path: '/tmp/image-overlay-negative.pdf',
+    fileName: 'image-overlay-negative.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  }, {
+    renderEmbeddedImageToImage: async () => png,
+    registerAssetBytes: () => undefined
+  })
+
+  const blocks = model.pages[0]!.blocks
+  assert.equal(blocks.every((block) => block.overlayGroupId === undefined), true)
+})
+
 test('PDF 页数超过限制时必须停止后续页面并保留可本地化告警', async () => {
   const document = await PDFDocument.create()
   document.addPage([600, 800]).drawText('First page', { x: 50, y: 700, size: 20 })
@@ -4290,6 +5169,130 @@ test('PDF 表单的页面外框、T 型表头接缝与签名横线不能破坏�
     Math.abs((block.bbox?.y ?? 0) - 802.5) <= 1.5)
   assert.ok(formBottom, '表单容器底边必须保留，不能随页面外框一起被过滤')
   assert.ok(Math.abs((formBottom.bbox?.width ?? 0) - 475.5) <= 2)
+})
+
+test('PDF 表单承诺书与签名位于数据表外时不能因表框延续被并入合并单元格', async () => {
+  const document = await PDFDocument.create()
+  const page = document.addPage([595.28, 841.89])
+  const font = await document.embedFont(StandardFonts.Helvetica)
+  const drawY = (y: number): number => page.getHeight() - y
+  const tableLeft = 60.375
+  const splitX = 141
+  const tableRight = 535.125
+  const tableRows = [109.875, 132.75, 154.5, 176.25, 198, 281.25, 364.5, 447.75, 531, 614.25]
+
+  // 复现真实表单：数据表外框继续延伸到承诺书和签名区域，但内部两列在最后一条数据行结束。
+  page.drawLine({ start: { x: tableLeft, y: drawY(109.875) }, end: { x: tableLeft, y: drawY(802.5) }, thickness: 1 })
+  page.drawLine({ start: { x: tableRight, y: drawY(109.875) }, end: { x: tableRight, y: drawY(802.5) }, thickness: 1 })
+  page.drawLine({ start: { x: tableLeft, y: drawY(802.5) }, end: { x: tableRight, y: drawY(802.5) }, thickness: 1 })
+  // 真实 PDF 会把每条横线在内部列边界处拆成相邻线段；不能因为没有单条线
+  // 覆盖整行就误判为跨行合并单元格。
+  for (const y of tableRows) {
+    page.drawLine({ start: { x: tableLeft, y: drawY(y) }, end: { x: splitX, y: drawY(y) }, thickness: 0.75 })
+    page.drawLine({ start: { x: splitX, y: drawY(y) }, end: { x: tableRight, y: drawY(y) }, thickness: 0.75 })
+  }
+  // 首行是跨两列标题，后续数据行恢复内部竖线。
+  page.drawLine({ start: { x: splitX, y: drawY(132.75) }, end: { x: splitX, y: drawY(614.25) }, thickness: 0.75 })
+  page.drawText('Certificate copies', { x: 82, y: drawY(120), size: 10, font })
+  page.drawText('Required materials', { x: 82, y: drawY(143), size: 10, font })
+  page.drawText('Application form', { x: 82, y: drawY(165), size: 10, font })
+  page.drawText('Print and sign the form', { x: 145.5, y: drawY(165), size: 10, font })
+  page.drawText('Commitment and signature', { x: 65.25, y: drawY(630), size: 10, font })
+  page.drawText('Applicant signature', { x: 307.5, y: drawY(746.25), size: 10, font })
+
+  const model = await parsePdfDocument({
+    path: '/tmp/form-table-external-signature.pdf',
+    fileName: 'form-table-external-signature.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  }, {
+    renderEmbeddedImageToImage: async () => null,
+    renderPageRegionToImage: async () => null
+  })
+
+  const parsedPage = model.pages[0]!
+  const table = parsedPage.blocks.find((block) => block.kind === 'table')
+  assert.equal(table?.kind, 'table')
+  if (table?.kind !== 'table') return
+  assert.ok(Math.abs(table.bbox.y + table.bbox.height - 614.25) <= 1.5,
+    `数据表必须停在最后一条内部列线处，实际底边 ${table.bbox.y + table.bbox.height}`)
+  assert.equal(table.rows.length, 9, `主表必须保留 9 行，实际 ${table.rows.length}`)
+  assert.equal(table.rows[0]!.cells[0]!.colSpan, 2, '表头应保持跨两列')
+  assert.equal(table.rows[0]!.cells[0]!.rowSpan, 1, '表头不能吞并后续数据行')
+  assert.equal(table.rows[1]!.cells.length, 2, '内部竖线恢复后的行必须保留两列')
+  const tableText = table.rows.flatMap((row) => row.cells).flatMap((cell) => cell.blocks)
+    .flatMap((block) => block.kind === 'text' ? [block.runs.map((run) => run.text).join('')] : [])
+  assert.equal(tableText.some((text) => text.includes('Commitment')), false,
+    '承诺书必须留在表格外')
+  assert.equal(translatableText(model).some((text) => text.includes('Commitment')), true,
+    '承诺书仍必须作为正文保留')
+  assert.equal(translatableText(model).some((text) => text.includes('Applicant signature')), true,
+    '签名必须作为正文保留')
+})
+
+test('PDF 内部列线拆成多段时数据表底边仍必须停在最后一行', async () => {
+  const document = await PDFDocument.create()
+  const page = document.addPage([595.28, 841.89])
+  const font = await document.embedFont(StandardFonts.Helvetica)
+  const drawY = (y: number): number => page.getHeight() - y
+  const tableLeft = 60.375
+  const splitX = 141
+  const tableRight = 535.125
+  const tableRows = [109.875, 132.75, 154.5, 176.25, 198, 281.25, 364.5, 447.75, 531, 614.25]
+
+  // 复现真实 PDF：外框贯穿承诺书区域，内部列线被拆成互不相接的片段。
+  page.drawLine({ start: { x: tableLeft, y: drawY(109.875) }, end: { x: tableLeft, y: drawY(802.5) }, thickness: 1 })
+  page.drawLine({ start: { x: tableRight, y: drawY(109.875) }, end: { x: tableRight, y: drawY(802.5) }, thickness: 1 })
+  page.drawLine({ start: { x: tableLeft, y: drawY(802.5) }, end: { x: tableRight, y: drawY(802.5) }, thickness: 1 })
+  for (const y of tableRows) {
+    page.drawLine({ start: { x: tableLeft, y: drawY(y) }, end: { x: splitX, y: drawY(y) }, thickness: 0.75 })
+    page.drawLine({ start: { x: splitX, y: drawY(y) }, end: { x: tableRight, y: drawY(y) }, thickness: 0.75 })
+  }
+  for (const [start, end] of [
+    [110.25, 133.5],
+    [176.999, 198.75],
+    [198.75, 281.999],
+    [281.999, 365.25],
+    [365.25, 448.5],
+    [448.5, 531.75],
+    [531.75, 614.999]
+  ]) {
+    page.drawLine({ start: { x: splitX, y: drawY(start!) }, end: { x: splitX, y: drawY(end!) }, thickness: 0.75 })
+  }
+  page.drawText('Certificate copies', { x: 82, y: drawY(120), size: 10, font })
+  page.drawText('Required materials', { x: 82, y: drawY(143), size: 10, font })
+  page.drawText('Application form', { x: 82, y: drawY(165), size: 10, font })
+  page.drawText('Print and sign the form', { x: 145.5, y: drawY(165), size: 10, font })
+  page.drawText('Commitment and signature', { x: 65.25, y: drawY(630), size: 10, font })
+  page.drawText('Applicant signature', { x: 307.5, y: drawY(746.25), size: 10, font })
+
+  const model = await parsePdfDocument({
+    path: '/tmp/form-table-split-interior-line.pdf',
+    fileName: 'form-table-split-interior-line.pdf',
+    format: 'pdf',
+    sha256: FINGERPRINT,
+    bytes: await document.save()
+  }, {
+    renderEmbeddedImageToImage: async () => null,
+    renderPageRegionToImage: async () => null
+  })
+
+  const parsedPage = model.pages[0]!
+  const table = parsedPage.blocks.find((block) => block.kind === 'table')
+  assert.equal(table?.kind, 'table')
+  if (table?.kind !== 'table') return
+  assert.ok(Math.abs(table.bbox.y + table.bbox.height - 614.25) <= 1.5,
+    `数据表必须停在拆段内部列线的真实终点，实际底边 ${table.bbox.y + table.bbox.height}`)
+  assert.equal(table.rows.length, 9, `主表必须保留 9 行，实际 ${table.rows.length}`)
+  const tableText = table.rows.flatMap((row) => row.cells).flatMap((cell) => cell.blocks)
+    .flatMap((block) => block.kind === 'text' ? [block.runs.map((run) => run.text).join('')] : [])
+  assert.equal(tableText.some((text) => text.includes('Commitment')), false,
+    '承诺书必须留在表格外')
+  assert.equal(translatableText(model).some((text) => text.includes('Commitment')), true,
+    '承诺书仍必须作为正文保留')
+  assert.equal(translatableText(model).some((text) => text.includes('Applicant signature')), true,
+    '签名必须作为正文保留')
 })
 
 test('PDF 贴纸张边缘的整页装饰线不能进入译文预览', async () => {

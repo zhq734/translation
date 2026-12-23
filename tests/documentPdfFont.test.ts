@@ -31,14 +31,9 @@ test('开发环境应从应用根目录读取内置 CJK 字体', () => {
   assert.equal(path, `/app/${DOCUMENT_PDF_CJK_FONT_RELATIVE_PATH}`)
 })
 
-test('打包环境应从 Resources 根目录读取内置 CJK 字体', () => {
-  const path = resolveDocumentPdfFontPath({
-    isPackaged: true,
-    appPath: '/app.asar',
-    resourcesPath: '/Applications/Translator.app/Contents/Resources'
-  })
-
-  assert.equal(path, `/Applications/Translator.app/Contents/Resources/${DOCUMENT_PDF_CJK_FONT_RELATIVE_PATH}`)
+test('打包环境保留 PDF 字体组件的旧路径回退契约', () => {
+  const path = resolveDocumentPdfFontPath({ isPackaged: true, appPath: '/app.asar', resourcesPath: '/resources' })
+  assert.equal(path, `/resources/${DOCUMENT_PDF_CJK_FONT_RELATIVE_PATH}`)
 })
 
 test('字体读取失败时返回 null 并允许后续重试', async () => {
@@ -91,7 +86,7 @@ test('PDF 字体与文档运行时依赖必须纳入打包配置', () => {
     assert.equal(typeof packageJson.dependencies[dependency], 'string', `${dependency} 应为直接依赖`)
     assert.ok(packageJson.build.files.includes(`node_modules/${dependency}/**/*`), `${dependency} 应进入安装包`)
   }
-  assert.ok(packageJson.build.files.includes('assets/fonts/**/*'))
+  assert.ok(!packageJson.build.files.some((file) => file.includes('assets/fonts/NotoSansSC-Regular.ttf')))
   assert.ok(packageJson.build.asarUnpack.includes('node_modules/canvas/**/*'))
   assert.ok(packageJson.build.files.includes('node_modules/@napi-rs/**/*'))
   assert.ok(packageJson.build.asarUnpack.includes('node_modules/@napi-rs/**/*'))
@@ -139,12 +134,29 @@ test('Electron 打包必须重建原生依赖以匹配 canvas 的 Node ABI', () 
   )
 })
 
-test('三平台打包产物必须把 CJK 字体复制到 Resources 根目录', () => {
+/** 预览继续随包分发并附许可，PDF 不重复携带原始字体；无参数、无返回值。@author zhenghq */
+test('预览保留字体许可，PDF 字体使用按需组件且不重复随包', () => {
+  assert.ok(packageJson.build.files.includes('assets/fonts/OFL.txt'))
+  assert.ok(!packageJson.build.files.includes('assets/fonts/NotoSansSC-Regular.ttf'))
   for (const platform of ['mac', 'win', 'linux'] as const) {
-    const resources = packageJson.build[platform].extraResources
-    assert.ok(
-      resources.some((entry) => entry.from === 'assets/fonts' && entry.to === 'assets/fonts'),
-      `${platform} 必须声明字体 extraResources，否则打包后无法按 resourcesPath 读取`
-    )
+    assert.ok(!packageJson.build[platform].extraResources.some(entry => entry.from.endsWith('NotoSansSC-Regular.ttf')))
   }
+  assert.match(readFileSync('src/renderer/src/document.css', 'utf8'), /NotoSansSC-Regular\.ttf/u)
+})
+
+/** 字体不存在时才向固定组件入口求助，允许取消后重试；无参数、无返回值。@author zhenghq */
+test('缺失的 PDF 字体按需准备，命中后读取缓存目录', async () => {
+  resetDocumentPdfFontCache()
+  let prepared = 0
+  const paths: string[] = []
+  const bytes = new Uint8Array([1, 2, 3])
+  const result = await loadDocumentPdfFontBytes({
+    isPackaged: true, appPath: '/app.asar', resourcesPath: '/resources', userDataPath: '/user',
+    prepareComponent: async id => { assert.equal(id, 'pdf-font'); prepared++; return '/verified/font' },
+    readFile: async path => { paths.push(path); if (!path.startsWith('/verified')) throw new Error('missing'); return bytes }
+  })
+  assert.deepEqual(result, bytes)
+  assert.equal(prepared, 1)
+  assert.equal(paths.at(-1), '/verified/font/NotoSansSC-Regular.ttf')
+  resetDocumentPdfFontCache()
 })

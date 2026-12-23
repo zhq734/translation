@@ -466,3 +466,23 @@ test('TesseractOcrEngine worker 创建失败应转换为引擎不可用错误', 
     }
   )
 })
+
+/** 自动降级不得借旧默认开关隐式下载语言数据；无参数、无返回值。@author zhenghq */
+test('Tesseract 自动模式缺少语言缓存时不得创建会下载的 worker', async () => {
+  let creates = 0
+  const engine = new TesseractOcrEngine({ tessDataPath: '/missing/tessdata', fileExists: () => false,
+    createWorker: async () => { creates++; throw new Error('不应创建') } })
+  await engine.isAvailable(false)
+  await assert.rejects(engine.recognize({ imageBytes: Buffer.from([1]), language: 'en' }))
+  assert.equal(creates, 0)
+})
+
+/** 缓存失效也不能回落 CDN，自动模式强制只读本地来源；无参数、无返回值。@author zhenghq */
+test('Tesseract 未授权下载时 worker 使用本地模型和只读缓存', () => {
+  const options = buildTesseractWorkerOptions({
+    lang: 'eng', tessDataPath: '/cache/tessdata', langPath: 'https://example.com/models',
+    ...{ allowDownload: false }
+  })
+  assert.equal(options.langPath, '/cache/tessdata')
+  assert.equal((options as unknown as { cacheMethod: string }).cacheMethod, 'readOnly')
+})

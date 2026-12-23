@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMainSource } from './helpers/mainSource.ts'
 import {
   findOpeningTagById,
   readAttributeI18nKey,
   tForTest
 } from './helpers/i18n.ts'
 
-const main = readFileSync('src/main/index.ts', 'utf8')
+const main = readMainSource()
 const preload = readFileSync('src/preload/index.ts', 'utf8')
 const types = readFileSync('src/shared/types.ts', 'utf8')
 const selectionHtml = readFileSync('src/renderer/selection.html', 'utf8')
@@ -17,23 +18,24 @@ const toastHtml = readFileSync('src/renderer/toast.html', 'utf8')
 const toastRenderer = readFileSync('src/renderer/src/toast.ts', 'utf8')
 
 /**
- * 校验截图工具条提供五个图标按钮，并带有中文提示与无障碍名称。
+ * 校验截图工具条提供六个图标按钮，并带有本地化提示与无障碍名称。
  * @returns 无返回值。
  * @author zhenghq
  */
-test('截图工具条应提供文字识别、翻译、复制图片、保存到本地和取消五个图标按钮', () => {
+test('截图工具条应提供识别、翻译、复制、保存、贴图和取消六个图标按钮', () => {
   const toolbarStart = selectionHtml.indexOf('id="ocr-toolbar"')
   assert.notEqual(toolbarStart, -1)
   const toolbarStart2 = selectionHtml.indexOf('data-group="screenshot-actions"', toolbarStart)
   const toolbarEnd = selectionHtml.indexOf('</div>', toolbarStart2)
   const toolbarSource = selectionHtml.slice(toolbarStart2, toolbarEnd)
 
-  // 五个按钮齐全，title 与 aria-label 均从 data-i18n-attr 读取并按当前兜底语言生成期望值。
+  // 按当前兜底语言校验提示和无障碍名称。@author zhenghq
   for (const [id, key] of [
     ['ocr-recognize', 'selection.recognize'],
     ['ocr-translate', 'selection.translate'],
     ['ocr-copy-image', 'selection.copyImage'],
     ['ocr-save-image', 'selection.saveImage'],
+    ['ocr-pin-image', 'selection.pinImage'],
     ['ocr-cancel', 'common.cancel']
   ]) {
     const tag = findOpeningTagById(toolbarSource, id)
@@ -44,9 +46,9 @@ test('截图工具条应提供文字识别、翻译、复制图片、保存到�
     assert.match(tag, new RegExp(`aria-label="${tForTest('en-US', key)}"`, 'u'))
   }
 
-  // 按钮使用内联 SVG 图标表达，不再依赖第三方图标库
+  // 按钮使用内联 SVG 图标表达，不依赖第三方图标库。@author zhenghq
   const svgCount = (toolbarSource.match(/<svg/gu) ?? []).length
-  assert.equal(svgCount, 5)
+  assert.equal(svgCount, 6)
 })
 
 /**
@@ -205,8 +207,11 @@ test('截图翻译动作应复用现有 OCR 翻译流程', () => {
   assert.match(main, /ipcMain\.on\('ocr-selection:translate'/u)
   // 翻译继续走既有 submitOcrSelection 核心路径（隐藏窗口并打开翻译弹窗）
   assert.match(main, /cropOcrSnapshotSelection\(bounds\)/u)
-  // 翻译仍通过统一 OCR 流程执行一次预处理，不在裁剪阶段重复缩放。
-  assert.match(main, /processOcrImageBytes\(imageBytes,\s*settings\)/u)
+  // 翻译仍通过统一 OCR 流程执行一次预处理，并在识别完成后先展示原文。
+  assert.match(
+    main,
+    /processOcrImageBytes\(\s*imageBytes,\s*settings,\s*showRecognizedOcrPopup,\s*sendOcrDelta\s*\)/u
+  )
 })
 
 /**
@@ -214,16 +219,25 @@ test('截图翻译动作应复用现有 OCR 翻译流程', () => {
  * @returns 无返回值。
  * @author zhenghq
  */
-test('Renderer 应接入五个截图动作并防止识别重复提交', () => {
+test('Renderer 应接入六个截图动作并防止识别重复提交', () => {
   assert.match(selectionRenderer, /window\.api\.recognizeOcrSelection\(/u)
   assert.match(selectionRenderer, /window\.api\.translateOcrSelection\(/u)
   assert.match(selectionRenderer, /window\.api\.copyAnnotatedOcrSelectionImage\(/u)
   assert.match(selectionRenderer, /window\.api\.saveAnnotatedOcrSelectionImage\(/u)
+  assert.match(selectionRenderer, /ocrPinImageButton\.addEventListener\('click', pinCurrentOcrSelectionImage\)/u)
+  assert.match(selectionRenderer, /window\.api\.createScreenshotPin\(/u)
   assert.match(selectionRenderer, /window\.api\.onOcrRecognizeResult\(/u)
   assert.match(selectionRenderer, /window\.api\.onOcrActionResult\(/u)
   assert.match(selectionRenderer, /window\.api\.cancelOcrSelection\(\)/u)
   // 识别期间禁用识别按钮防止重复提交
   assert.match(selectionRenderer, /screenshotRecognizePending/u)
+})
+
+/** 校验工具栏按钮按 Enter 或空格时不触发截图翻译快捷键；无返回值。@author zhenghq */
+test('截图工具栏按钮应保留原生键盘激活行为', () => {
+  const keyStart = selectionRenderer.indexOf('function handleKeyDown(')
+  const keySource = selectionRenderer.slice(keyStart, selectionRenderer.indexOf('\n}', keyStart))
+  assert.match(keySource, /!\(event\.target instanceof HTMLButtonElement\)[\s\S]*?submitCurrentOcrSelection\(\)/u)
 })
 
 /**
@@ -245,9 +259,10 @@ test('主进程应实现独立的截图动作提示窗口', () => {
   assert.match(toastHtml, /id="toast"/u)
   assert.match(toastRenderer, /window\.api\.onShowScreenshotToast/u)
   assert.match(toastRenderer, /window\.api\.showScreenshotToastWindow/u)
-  // 提示窗口由主进程控制隐藏，与截图窗口生命周期解耦
+  // 提示窗口由主进程定时销毁，与截图窗口生命周期解耦
   assert.match(main, /screenshotToastHideTimer/u)
-  assert.match(main, /screenshotToastWin\.hide\(\)/u)
+  const handlerStart = main.indexOf('function handleScreenshotToastShowWindow')
+  assert.match(main.slice(handlerStart, main.indexOf('\n}', handlerStart)), /win\.destroy\(\)/u)
 })
 
 /**
@@ -255,12 +270,12 @@ test('主进程应实现独立的截图动作提示窗口', () => {
  * @returns 无返回值。
  * @author zhenghq
  */
-test('截图 Toast 应使用独立暂停原因并在隐藏后恢复', () => {
+test('截图 Toast 应使用独立暂停原因并在销毁后恢复', () => {
   const showStart = main.indexOf('function showScreenshotToast')
   const showSource = main.slice(showStart, main.indexOf('/**', showStart + 1))
   const toastSource = main.slice(
-    main.indexOf('function handleScreenshotToastShowWindow'),
-    main.indexOf('/**', main.indexOf('function handleScreenshotToastShowWindow') + 1)
+    main.indexOf('function getScreenshotToastWindow'),
+    main.indexOf('/**', main.indexOf('function getScreenshotToastWindow') + 1)
   )
 
   // 必须在异步 Toast 渲染前立即暂停，避免截图窗口先关闭造成“译”图标闪现。
@@ -271,12 +286,13 @@ test('截图 Toast 应使用独立暂停原因并在隐藏后恢复', () => {
 })
 
 /**
- * 校验 Toast 预热并在新提示显示前清理旧隐藏任务，避免提示刚显示就被旧 timer 隐藏。
+ * 校验 Toast 按需创建并在新提示显示前清理旧隐藏任务。
  * @returns 无返回值。
  * @author zhenghq
  */
-test('截图 Toast 应预热且按消息重新计时', () => {
-  assert.match(main, /getScreenshotToastWindow\(\)/u)
+test('截图 Toast 应按需创建且按消息重新计时', () => {
+  assert.match(main, /function showScreenshotToast\([\s\S]*?win = getScreenshotToastWindow\(\)/u)
+  assert.match(main, /\bload\.catch\([\s\S]*?win\.destroy\(\)/u)
   const handlerStart = main.indexOf('function handleScreenshotToastShowWindow')
   const handlerEnd = main.indexOf('/**', handlerStart + 1)
   const handlerSource = main.slice(handlerStart, handlerEnd)
@@ -433,6 +449,7 @@ test('复制和保存点击应先显示处理中提示并立即建立重复提�
   assert.match(selectionRenderer, /const exportPending = screenshotActionPending !== null \|\| pendingScreenshotRequestId !== null/u)
   assert.match(selectionRenderer, /ocrCopyImageButton\.disabled = blocked \|\| exportPending/u)
   assert.match(selectionRenderer, /ocrSaveImageButton\.disabled = blocked \|\| exportPending/u)
+  assert.match(selectionRenderer, /ocrPinImageButton\.disabled = blocked \|\| exportPending/u)
 })
 
 /**

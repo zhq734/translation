@@ -8,8 +8,8 @@ import {
   resolveDocumentImageContentBox,
   resolveDocumentOcrOverlayBox,
   resolveDocumentOcrRegionFlowTop,
-  resolveDocumentOcrSourceWidthRatio,
   resolveDocumentOcrTranslationHorizontalBounds,
+  shouldRenderDocumentOcrTranslationRegion,
   resolveOcrRegionFontSize,
   resolveOcrRegionGapBefore,
   resolveOcrRegionLineHeight,
@@ -119,6 +119,39 @@ test('OCR 遮罩与译文必须共用同一个安全覆盖框，左对齐短文�
   )
 })
 
+test('已识别 OCR 区域即使译文为空也必须保留可交互译文占位', () => {
+  const recognized = region({ x: 0.1, y: 0.2, width: 0.4, height: 0.1 })
+  assert.equal(shouldRenderDocumentOcrTranslationRegion(recognized), true)
+  assert.equal(shouldRenderDocumentOcrTranslationRegion({
+    ...recognized,
+    translatedText: '   '
+  }), true)
+  assert.equal(shouldRenderDocumentOcrTranslationRegion({
+    ...recognized,
+    translatedText: '已有译文'
+  }), true)
+})
+
+test('OCR 识别失败、跳过或无原文的区域不得生成译文交互占位', () => {
+  const recognized = region({ x: 0.1, y: 0.2, width: 0.4, height: 0.1 })
+  assert.equal(shouldRenderDocumentOcrTranslationRegion({
+    ...recognized,
+    status: 'failed'
+  }), false)
+  assert.equal(shouldRenderDocumentOcrTranslationRegion({
+    ...recognized,
+    status: 'skipped'
+  }), false)
+  assert.equal(shouldRenderDocumentOcrTranslationRegion({
+    ...recognized,
+    status: 'pending'
+  }), false)
+  assert.equal(shouldRenderDocumentOcrTranslationRegion({
+    ...recognized,
+    text: '   '
+  }), false)
+})
+
 test('OCR 译文必须优先锚定原文顶部，仅横向重叠时才避让前序译文', () => {
   const previous = { left: 20, right: 120, top: 40, bottom: 96 }
   assert.equal(
@@ -132,6 +165,14 @@ test('OCR 译文必须优先锚定原文顶部，仅横向重叠时才避让前�
   assert.equal(
     resolveDocumentOcrRegionFlowTop(40, { left: 130, right: 230 }, [previous], 4),
     40
+  )
+})
+
+test('同列前序 OCR 译文变短后，后续区域仍必须优先保留原文顶部', () => {
+  const previous = { left: 20, right: 120, top: 40, bottom: 56 }
+  assert.equal(
+    resolveDocumentOcrRegionFlowTop(120, { left: 20, right: 120 }, [previous], 4),
+    120
   )
 })
 
@@ -152,27 +193,6 @@ test('OCR 左对齐译文必须扩展到同行右侧区域之前，避免窄框�
   assert.deepEqual(
     resolveDocumentOcrTranslationHorizontalBounds(current, [current, sameRow, lowerRow]),
     { x: 0.05, width: 0.27 }
-  )
-})
-
-test('OCR 白底宽度必须按原识别框占扩宽译文框的比例计算', () => {
-  const sourceBox = { x: 0.05, y: 0.2, width: 0.04, height: 0.02 }
-  const horizontalBounds = { x: 0.05, width: 0.27 }
-
-  assert.equal(
-    resolveDocumentOcrSourceWidthRatio(sourceBox, horizontalBounds),
-    0.04 / 0.27
-  )
-  assert.equal(
-    resolveDocumentOcrSourceWidthRatio(
-      { ...sourceBox, width: 0.3 },
-      horizontalBounds
-    ),
-    1
-  )
-  assert.equal(
-    resolveDocumentOcrSourceWidthRatio(sourceBox, { x: 0.05, width: 0 }),
-    1
   )
 })
 

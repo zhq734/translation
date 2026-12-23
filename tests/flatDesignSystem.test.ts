@@ -8,7 +8,8 @@ const RENDERER_ENTRIES = [
   'src/renderer/selection.html',
   'src/renderer/web-reader.html',
   'src/renderer/document.html',
-  'src/renderer/toast.html'
+  'src/renderer/toast.html',
+  'src/renderer/pin.html'
 ] as const
 
 const COMPONENT_STYLES = [
@@ -17,7 +18,8 @@ const COMPONENT_STYLES = [
   'src/renderer/src/selection.css',
   'src/renderer/src/webReader.css',
   'src/renderer/src/document.css',
-  'src/renderer/src/toast.css'
+  'src/renderer/src/toast.css',
+  'src/renderer/src/pin.css'
 ] as const
 
 test('共享主题应提供完整的扁平化设计 Token', () => {
@@ -75,12 +77,12 @@ test('共享基础样式应提供扁平控件、可见焦点与降低动态效�
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/u)
 })
 
-test('六类 Renderer 应在主题之后、组件样式之前引用共享基础样式', () => {
+test('七类 Renderer 应在主题之后、组件样式之前引用共享基础样式', () => {
   for (const file of RENDERER_ENTRIES) {
     const html = readFileSync(file, 'utf8')
     const themeIndex = html.indexOf('./src/theme.css')
     const baseIndex = html.indexOf('./src/base.css')
-    const componentIndex = html.search(/\.\/src\/(?:style|settings|selection|webReader|document|toast)\.css/u)
+    const componentIndex = html.search(/\.\/src\/(?:style|settings|selection|webReader|document|toast|pin)\.css/u)
     assert.ok(themeIndex >= 0, `${file} 缺少 theme.css`)
     assert.ok(baseIndex > themeIndex, `${file} 未在主题后引用 base.css`)
     assert.ok(componentIndex > baseIndex, `${file} 未在基础样式后引用组件样式`)
@@ -94,10 +96,15 @@ test('组件样式不得硬编码主题颜色', () => {
   }
 })
 
-test('sky 应作为默认现代蓝色基线', () => {
+/**
+ * 校验默认 sky 仍为可读蓝色，保留渐变兼容接口；旧亮蓝色未达到白字 4.5:1。
+ * @returns 无返回值，通过断言报告结果。
+ * @author zhenghq
+ */
+test('sky 应作为默认 Quiet Studio 蓝色基线', () => {
   const themeSource = readFileSync('src/renderer/src/theme.ts', 'utf8')
   const css = readFileSync('src/renderer/src/theme.css', 'utf8')
   assert.match(themeSource, /DEFAULT_THEME(?:\s*:\s*ThemePreset)?\s*=\s*['"]sky['"]/u)
-  assert.match(css, /:root\s*\{[\s\S]*--button-bg:\s*#3b82f6/u)
+  assert.match(css, /:root,\s*:root\[data-theme-mode='light'\]\s*\{[^}]*--button-bg:\s*#315da8/u)
   assert.match(css, /--accent-gradient:\s*linear-gradient\(135deg,\s*var\(--accent-start\),\s*var\(--accent-end\)\)/u)
 })

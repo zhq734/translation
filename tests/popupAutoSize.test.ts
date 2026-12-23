@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMainSource } from './helpers/mainSource.ts'
 import {
   POPUP_AUTO_SIZE_LIMITS,
+  POPUP_COMPACT_HEIGHT_THRESHOLD,
+  isCompactPopupHeight,
   isPopupAutoSizeRequest,
+  resolveNaturalHeightWithWorkspaceOverflow,
   resolvePopupAutoSize,
   resolvePopupResizeBounds
 } from '../src/shared/popupAutoSize.ts'
@@ -106,7 +110,7 @@ test('弹窗自适应尺寸应贯通渲染进程、preload 与主进程', () => 
   const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
   const preload = readFileSync('src/preload/index.ts', 'utf8')
   const types = readFileSync('src/shared/types.ts', 'utf8')
-  const main = readFileSync('src/main/index.ts', 'utf8')
+  const main = readMainSource()
   const popupMain = readFileSync('src/main/popup.ts', 'utf8')
 
   assert.match(renderer, /function measureAutoSize/u)
@@ -120,6 +124,34 @@ test('弹窗自适应尺寸应贯通渲染进程、preload 与主进程', () => 
   assert.match(main, /isPopupAutoSizeRequest/u)
   assert.match(popupMain, /export function resizePopup\(/u)
   assert.match(popupMain, /resolvePopupResizeBounds\(/u)
+})
+
+/**
+ * 校验右下角可见可访问的缩放角标与独立手动尺寸消息，并禁止自动消息覆盖人工尺寸。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('翻译弹窗右下角拖拽后仅人工可改变尺寸', () => {
+  const html = readFileSync('src/renderer/index.html', 'utf8')
+  const css = readFileSync('src/renderer/src/style.css', 'utf8')
+  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const preload = readFileSync('src/preload/index.ts', 'utf8')
+  const ipc = readFileSync('src/main/ipc/popupIpc.ts', 'utf8')
+  const main = readFileSync('src/main/popup.ts', 'utf8')
+
+  assert.match(html, /id="popup-resize-handle"[^>]*aria-label/u)
+  assert.match(css, /#popup-resize-handle\s*\{[^}]*position:\s*absolute;[^}]*right:\s*\d+px;[^}]*bottom:\s*\d+px;/su)
+  assert.match(css, /cursor:\s*nwse-resize/u)
+  assert.match(renderer, /setPointerCapture\(event\.pointerId\)/u)
+  assert.match(renderer, /event\.screenX/u)
+  assert.match(renderer, /window\.api\.resizePopupManually\(/u)
+  assert.match(preload, /ipcRenderer\.send\('popup:resize-manual', size\)/u)
+  assert.match(ipc, /ipcMain\.on\('popup:resize-manual'/u)
+  assert.match(ipc, /dependencies\.isPopupWebContents\(event\.sender\)/u)
+  assert.match(main, /if \(source === 'auto' && manuallySized\) return/u)
+  assert.match(main, /webContents\.send\('popup:size-locked'\)/u)
+  assert.match(renderer, /window\.api\.onPopupSizeLocked\(/u)
+  assert.match(renderer, /if \(manuallySized\) \{\s*positionPronunciationCard\(\)\s*return/u)
 })
 
 /**
@@ -140,4 +172,65 @@ test('流式返回期间弹窗应周期性随内容增长自适应放大', () =>
   // 调度必须是节流而非去抖：连续请求不能重置计时器。
   assert.match(scheduler, /export function createThrottledScheduler/u)
   assert.doesNotMatch(renderer, /function requestAutoResize\(\): void \{\s*if \(autoResizeTimer\) clearTimeout/u)
+})
+
+/**
+ * 校验自然高度会叠加工作区溢出补偿，避免窗口小于最小布局需求出现双层滚动条。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('弹窗自然高度应叠加工作区滚动溢出补偿', () => {
+  assert.equal(resolveNaturalHeightWithWorkspaceOverflow(441, 25), 466)
+  assert.equal(resolveNaturalHeightWithWorkspaceOverflow(441, 0), 441)
+  assert.equal(resolveNaturalHeightWithWorkspaceOverflow(441, -3), 441)
+  assert.equal(resolveNaturalHeightWithWorkspaceOverflow(Number.NaN, 0), 0)
+  assert.equal(resolveNaturalHeightWithWorkspaceOverflow(Number.POSITIVE_INFINITY, 0), 0)
+})
+
+/**
+ * 校验渲染进程在落地高度下补偿可见工作区溢出，长文粘贴后不叠出第二条滚动条。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('手动翻译粘贴长文：测量需按落地高度补偿工作区溢出', () => {
+  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+
+  assert.match(renderer, /measureWorkspaceOverflowAt\(/u)
+  assert.match(renderer, /resolveNaturalHeightWithWorkspaceOverflow\(/u)
+  // 仅手动翻译与翻译历史是可滚动工作区，划词视图 overflow hidden 无需补偿。
+  assert.match(renderer, /\.manual-view:not\(\[hidden\]\), \.history-view:not\(\[hidden\]\)/u)
+})
+
+/**
+ * 校验紧凑高度阈值判断与原 max-height: 400px 媒体查询语义一致。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('弹窗紧凑高度阈值应与原媒体查询语义一致', () => {
+  assert.equal(POPUP_COMPACT_HEIGHT_THRESHOLD, 400)
+  assert.equal(isCompactPopupHeight(400), true)
+  assert.equal(isCompactPopupHeight(320), true)
+  assert.equal(isCompactPopupHeight(400.5), false)
+  assert.equal(isCompactPopupHeight(Number.NaN), false)
+})
+
+/**
+ * 校验紧凑布局由渲染进程类名驱动，测量始终按普通布局进行并按最终高度同步类名。
+ * 否则矮窗下按紧凑布局测得的高度越过阈值后，紧凑样式失效会导致首次打开再次溢出。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('弹窗紧凑布局应改由类名驱动且测量不感知紧凑态', () => {
+  const css = readFileSync('src/renderer/src/style.css', 'utf8')
+  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+
+  assert.doesNotMatch(css, /@media \(max-height: 400px\)/u)
+  assert.match(css, /#popup\.compact-height #manual-hint\s*\{/u)
+  assert.match(css, /#popup\.compact-height \.header\s*\{/u)
+  assert.match(css, /#popup\.compact-height \.history-view\s*\{/u)
+
+  // 测量期间必须先移除紧凑类，按普通布局测量，结束后按最终窗口高度同步类名。
+  assert.match(renderer, /classList\.remove\('compact-height'\)/u)
+  assert.match(renderer, /function syncCompactHeightClass\(/u)
+  assert.match(renderer, /syncCompactHeightClass\(window\.innerHeight\)/u)
 })

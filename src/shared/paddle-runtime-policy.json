@@ -1,0 +1,9 @@
+{
+  "minNapi": 9,
+  "packages": [
+    "@gutenye/ocr-node", "@gutenye/ocr-common", "@gutenye/ocr-models",
+    "@techstark/opencv-js", "tiny-invariant", "js-clipper",
+    "onnxruntime-node", "onnxruntime-common", "sharp", "color", "color-convert",
+    "color-name", "color-string", "simple-swizzle", "is-arrayish", "detect-libc", "semver"
+  ]
+}

@@ -8,6 +8,7 @@ const BUTTON_SIZE = 36
 const EDGE_GAP = 8
 
 let win: BrowserWindow | null = null
+let selectionButtonFactory: (() => BrowserWindow) | null = null
 let rendererReady = false
 let pendingAnchor: { x: number; y: number } | null = null
 /**
@@ -127,11 +128,14 @@ export function createSelectionButton(
     pendingAnchor = null
   })
 
-  if (process.env['ELECTRON_RENDERER_URL']) {
-    win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/selection.html`)
-  } else {
-    win.loadFile(join(__dirname, '../renderer/selection.html'))
-  }
+  const created = win
+  const load = process.env['ELECTRON_RENDERER_URL']
+    ? created.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/selection.html`)
+    : created.loadFile(join(__dirname, '../renderer/selection.html'))
+  void load?.catch((error) => {
+    console.warn('[selection-button] 页面加载失败', error)
+    if (!created.isDestroyed()) created.destroy()
+  })
 
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   return win
@@ -144,9 +148,21 @@ export function createSelectionButton(
  * @author zhenghq
  */
 export function showSelectionButton(anchor: { x: number; y: number }): void {
+  if (!win) selectionButtonFactory?.()
   if (!win) return
   pendingAnchor = anchor
   showReadySelectionButton(anchor)
+}
+
+/**
+ * 保存选区按钮的创建参数；首次检测到有效选区时才启动渲染进程。
+ * @param preloadPath 预加载脚本路径。
+ * @param onInternalWindowHidden 图标隐藏后通知主进程的回调。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+export function configureSelectionButton(preloadPath: string, onInternalWindowHidden: () => void): void {
+  selectionButtonFactory = () => createSelectionButton(preloadPath, onInternalWindowHidden)
 }
 
 /**

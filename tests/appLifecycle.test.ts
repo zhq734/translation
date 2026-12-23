@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMainSource } from './helpers/mainSource.ts'
 import {
   isMacOSDiskImageExecution,
   shouldOpenSettingsOnInitialLaunch
@@ -36,7 +37,7 @@ test('首次启动设置窗口策略应在 macOS、Windows 和 Linux 打开设�
 })
 
 test('主进程应在初始化全局监听前提示 DMG 启动风险，并由第二实例打开设置窗口', () => {
-  const source = readFileSync('src/main/index.ts', 'utf8')
+  const source = readMainSource()
   const warningIndex = source.indexOf('await confirmMacOSInstalledApplicationLaunch()')
   const applyListenerIndex = source.indexOf('\n  applySelectionListener()\n')
   const initializationIndex = source.indexOf('const initialization = app.whenReady()')
@@ -56,12 +57,12 @@ test('主进程应在初始化全局监听前提示 DMG 启动风险，并由第
   )
 })
 
-test('macOS 点击 Dock 图标时应优先恢复网页阅读器，没有可恢复页面才打开设置', () => {
-  const source = readFileSync('src/main/index.ts', 'utf8')
+test('macOS 点击 Dock 图标时应恢复全部已有窗口并聚焦最近使用窗口', () => {
+  const source = readMainSource()
 
   assert.match(
     source,
-    /function activateExistingPageOrOpenSettings\(\): void \{[\s\S]*?webReader\?\.focusExistingWindow\(\)[\s\S]*?openSettings\(\)/u
+    /function activateExistingPageOrOpenSettings\(\): void \{[\s\S]*?ownedWindowFocusRecency\.resolveMostRecent\([\s\S]*?showOwnWindowForInteraction\(target\)/u
   )
   assert.match(
     source,
@@ -70,12 +71,13 @@ test('macOS 点击 Dock 图标时应优先恢复网页阅读器，没有可恢�
 })
 
 test('划词交互期间的 activate 事件不应打开设置窗口', () => {
-  const source = readFileSync('src/main/index.ts', 'utf8')
+  const source = readMainSource()
 
   // activate 会在“译”按钮等自有窗口被激活时触发，不只是 Dock 点击。
   // 必须先判断是否为真正的 Dock 激活，否则划词过程中会突然弹出设置页并抢走原生选区。
   assert.match(source, /function shouldTreatActivateAsDockLaunch/u)
   const guardStart = source.indexOf('function shouldTreatActivateAsDockLaunch')
+  assert.ok(guardStart >= 0)
   const guardSource = source.slice(guardStart, source.indexOf('\n}', guardStart))
   // 选区按钮或翻译弹窗可见时属于划词交互，不能视为 Dock 激活
   assert.match(guardSource, /isSelectionButtonVisible\(\)/u)
@@ -83,6 +85,8 @@ test('划词交互期间的 activate 事件不应打开设置窗口', () => {
   // hiservices 自动修复执行期间仍可能有内部 activate，不能当作 Dock 启动。
   assert.match(guardSource, /hiServicesRepairRunning/u)
   assert.match(guardSource, /isOcrSelectionVisible\(\)/u)
+  assert.match(guardSource, /\.\.\.readContext\(\)/u,
+    'activate 判定必须消费统一的交互状态快照')
 
   const activateSource = extractActivateCallback(source)
   assert.match(
@@ -101,29 +105,27 @@ test('“译”按钮窗口不应因激活自身而抢走前台应用焦点', ()
   assert.doesNotMatch(source, /win\.focus\(\)/u)
 })
 
-test('Dock 激活必须显式置前已有阅读器，并在设置页打开后补一次窗口级置前', () => {
-  const source = readFileSync('src/main/index.ts', 'utf8')
+test('Dock 激活必须恢复全部窗口、聚焦最近窗口，并在设置页打开后补一次置前', () => {
+  const source = readMainSource()
   const activateStart = source.indexOf('function activateExistingPageOrOpenSettings(): void {')
   const activateSource = source.slice(
     activateStart,
     source.indexOf('// ---- 主进程日志层 ----', activateStart)
   )
 
-  // activate 判定存在短暂状态空档，可能把内部动作误放行。已可见且未最小化的
-  // 阅读器必须走 focusExistingWindow()：它只返回 true、不重新 show()+focus()，
-  // 因此即便误放行也不会把后台阅读器顶到划词应用之上；不可见或最小化时仍会
-  // 正常恢复，保证真实 Dock 启动可用。被遮挡时的强制置前由显式快捷键入口负责。
+  // Dock 激活先恢复全部窗口，再按最近获得焦点的顺序选择唯一目标。只有恢复
+  // 隐藏窗口时关闭聚焦，最终 showOwnWindowForInteraction(target) 才表达用户意图。
   assert.match(
     activateSource,
-    /webReader\?\.focusExistingWindow\(\)/u,
-    'Dock 激活已有阅读器时必须走不会强制置前的恢复入口'
+    /ownedWindowFocusRecency\.resolveMostRecent\(/u,
+    'Dock 激活必须按最近使用顺序选择窗口'
   )
   // Dock 点击的激活事件可能晚于第一次 show/focus 到达并覆盖焦点；设置页复用
   // 分支缺少新建分支的最终置前，需在打开完成后让出一轮事件循环再补一次。
   assert.match(
     activateSource,
-    /openSettings\(\{ bringToFront: true \}\)[\s\S]*?yieldToEventLoop\(\)[\s\S]*?showOwnWindowForInteraction\(target,\s*\{\s*raiseLevel:\s*false\s*\}\)/u,
-    'Dock 打开设置页后必须等待激活事件落定并再次窗口级置前，但不得提升到 screen-saver'
+    /openSettings\(\{[\s\S]*?bringToFront:\s*true[\s\S]*?explicitEntry:\s*true[\s\S]*?source:\s*'dock'[\s\S]*?dockActivationEpoch[\s\S]*?\}\)[\s\S]*?yieldToEventLoop\(\)[\s\S]*?bringSettingsWindowToFrontSafely\(target,\s*\{[\s\S]*?raiseLevel:\s*false/u,
+    'Dock 打开设置页后必须等待激活事件落定并再次安全置前，但不得提升到 screen-saver'
   )
 })
 
@@ -142,7 +144,7 @@ function extractActivateCallback(source: string): string {
 }
 
 test('activate 回调必须在任何异步边界之前采集同步调用栈与毫秒时间戳', () => {
-  const source = readFileSync('src/main/index.ts', 'utf8')
+  const source = readMainSource()
   const callbackSource = extractActivateCallback(source)
 
   // 调用栈一旦延迟到 await/then 之后采集，就只剩事件循环帧，无法指认派发者。
@@ -158,7 +160,7 @@ test('activate 回调必须在任何异步边界之前采集同步调用栈与�
 })
 
 test('activate 放行与拦截分支都必须输出含判定、原因与调用栈的取证日志', () => {
-  const source = readFileSync('src/main/index.ts', 'utf8')
+  const source = readMainSource()
   const guardStart = source.indexOf('function shouldTreatActivateAsDockLaunch')
   assert.ok(guardStart >= 0, '应存在 activate 判定函数')
   const guardSource = source.slice(guardStart, source.indexOf('\n}', guardStart))

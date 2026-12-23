@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # OCR 使用 CPU；仅跳过 ONNX 安装脚本额外下载的 CUDA/TensorRT，CPU 库已随 npm 包提供。
+  ONNXRUNTIME_NODE_INSTALL: 'skip'
+
 concurrency:
   group: package-${{ github.ref }}
   cancel-in-progress: false
@@ -36,8 +40,14 @@ jobs:
       - name: 安装依赖
         run: npm ci
 
+      - name: 配置迁移契约测试的 Rust 工具链
+        uses: dtolnay/rust-toolchain@1.90.0
+
       - name: 运行单元测试
         run: npm test
+
+      - name: 校验资源清单与已发布组件
+        run: npm run components:check && npm run components:verify-published
 
       - name: 运行类型检查
         run: npm run typecheck
@@ -68,7 +78,7 @@ jobs:
           - name: macOS arm64
             platform: macos
             arch: arm64
-            os: macos-14
+            os: macos-15
             command: dist:mac:arm64:ci
             unsigned_command: dist:mac:arm64:unsigned
             artifact_name: packages-macos-arm64
@@ -86,6 +96,14 @@ jobs:
               dist/SelectionTranslator-*-Setup-*.exe
               dist/latest*.yml
               dist/*.blockmap
+          - name: Windows Portable x64 + arm64
+            platform: windows
+            os: windows-2025
+            command: dist:win:portable
+            artifact_name: packages-windows-portable
+            artifact_path: |
+              dist-portable/SelectionTranslator-*-Portable-x64.zip
+              dist-portable/SelectionTranslator-*-Portable-arm64.zip
           - name: Windows 7 x64
             platform: windows
             os: windows-2025
@@ -115,6 +133,18 @@ jobs:
 
       - name: 安装依赖
         run: npm ci
+
+      - name: 安装 Linux 实时字幕音频系统依赖
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libpulse-dev pkg-config
+
+      - name: 安装 macOS Rust 双架构 target
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: rustup target add --toolchain stable aarch64-apple-darwin x86_64-apple-darwin
 
       - name: 同步发布版本
         if: startsWith(github.ref, 'refs/tags/') || inputs.version != ''
@@ -182,8 +212,8 @@ jobs:
             {
               echo '### ⚠️ macOS 未签名安装包'
               echo
-              echo '本次运行未配置 Apple 发布凭据，macOS 产物不支持应用内自动安装。'
-              echo '请从 Release 下载 DMG、拖入“应用程序”并覆盖旧版本；首次打开前请按 README 处理 Gatekeeper 隔离属性。'
+              echo '本次运行未配置 Apple 发布凭据，macOS 产物仍可手动安装，但无法通过自动升级前的代码签名校验。'
+              echo '固定安装在 /Applications/划词翻译.app 时，缺少有效签名的更新会安全降级为手动安装；首次打开前请按 README 处理 Gatekeeper 隔离属性。'
             } >> "$GITHUB_STEP_SUMMARY"
           else
             printf 'macOS 发布凭据配置不完整，缺少: %s\n' "${missing[*]}" >&2
@@ -247,6 +277,26 @@ jobs:
             xcrun stapler validate "$app"
             spctl --assess --type execute --verbose=4 "$app"
           done
+
+      - name: 记录最终安装包体积
+        shell: bash
+        run: |
+          if [[ "${{ matrix.command }}" == "dist:win:portable" ]]; then
+            node scripts/verify-platform-package.cjs dist-portable
+          elif [[ "${{ matrix.command }}" == "dist:win:win7" ]]; then
+            node scripts/verify-platform-package.cjs dist-win7
+          else
+            node scripts/verify-platform-package.cjs dist
+          fi
+
+      - name: 上传包体积明细
+        uses: actions/upload-artifact@v7
+        with:
+          name: size-${{ matrix.artifact_name }}
+          path: |
+            dist/package-size-*.json
+            dist-portable/package-size-*.json
+          if-no-files-found: ignore
 
       - name: 上传安装包
         uses: actions/upload-artifact@v7

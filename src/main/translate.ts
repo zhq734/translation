@@ -1,9 +1,12 @@
 import type {
+  BilibiliIndexCheckStatus,
   DingTalkCheckStatus,
   MicrosoftCheckStatus,
   Settings,
+  AiTranslationModel,
   TranslationProviderId
 } from '../shared/types'
+import { getTranslationChannels, TRANSLATION_PROVIDERS } from '../shared/translationProviders'
 import type { DingTalkCredentials } from './dingtalkConfig'
 import { DingTalkError, toDingTalkCheckStatus } from './dingtalkErrors'
 import { resolveDingTalkLanguagePair } from './dingtalkLanguage'
@@ -13,6 +16,11 @@ import { toMicrosoftCheckStatus } from './microsoftErrors'
 import { resolveMicrosoftLanguagePair } from './microsoftLanguage'
 import { MicrosoftTranslationClient } from './microsoftTranslation'
 import { AiTranslationClient } from './aiTranslationClient'
+import { AiError, isAiTimeoutError } from './aiErrors'
+import {
+  BilibiliIndexTranslationClient,
+  toBilibiliIndexCheckStatus
+} from './bilibiliIndexTranslation'
 import { BoundedLruCache } from './boundedLruCache'
 import { translateMain } from './messages'
 import type { DocumentTranslationRequestContext } from '../shared/documentTranslation'
@@ -23,6 +31,7 @@ const MYMEMORY_ENDPOINT = 'https://api.mymemory.translated.net/get'
 const DINGTALK_CHANNEL = 'dingtalk'
 const MICROSOFT_CHANNEL = 'microsoft'
 const AI_CHANNEL = 'ai'
+const BILIBILI_INDEX_CHANNEL = 'bili-index'
 const AI_CHECK_TEXT = 'hello'
 
 const MAX_CHARS = 5000
@@ -34,6 +43,8 @@ export interface TranslateOutput {
   detectedLang?: string
   provider?: TranslationProviderId
   channel?: string
+  /** 本次实际命中的稳定翻译通道标识。 */
+  channelId?: string
 }
 
 /** 翻译运行时依赖。 */
@@ -42,6 +53,8 @@ export interface TranslationRuntimeOptions {
   fetch: DingTalkFetch
   /** 可注入时钟，用于熔断和 Token 生命周期测试。 */
   now?: () => number
+  /** 可注入的 AI 请求超时毫秒数，省略时使用客户端默认值。 */
+  aiTimeoutMs?: number
 }
 
 interface DeepLxResponse {
@@ -59,12 +72,38 @@ interface MyMemoryResponse {
 }
 
 interface TranslationChannel {
-  id: TranslationProviderId
+  id: string
+  providerId?: TranslationProviderId
+  model?: AiTranslationModel
   name: string
   breakerKey: string
   cooldownMs: number
   maxChars: number
   run: () => Promise<TranslateOutput>
+}
+
+/**
+ * 为网页、文档等非弹窗入口保留原单模型和固定降级顺序，不复制或更改 AI 凭证。
+ * @param settings 当前公开设置。
+ * @returns 仅使用兼容首模型、保留原提供商首选的设置快照。
+ * @author zhenghq
+ */
+export function legacyTranslationSettings(settings: Settings, preserveExplicitModel = false): Settings {
+  const explicitModel = preserveExplicitModel && settings.preferredTranslationProvider.startsWith('ai:')
+    ? settings.aiTranslationModels.find(({ id }) => `ai:${id}` === settings.preferredTranslationProvider)
+    : undefined
+  const firstModel = explicitModel ?? settings.aiTranslationModels[0]
+  return {
+    ...settings,
+    aiTranslationModels: firstModel ? [firstModel] : [],
+    translationChannelOrder: [
+      ...(firstModel ? [`ai:${firstModel.id}`] : []),
+      ...TRANSLATION_PROVIDERS.filter(({ id }) => id !== 'ai').map(({ id }) => id)
+    ],
+    preferredTranslationProvider: !preserveExplicitModel && settings.preferredTranslationProvider.startsWith('ai:')
+      ? 'ai'
+      : settings.preferredTranslationProvider
+  }
 }
 
 /** 流式翻译增量回调。 */
@@ -75,11 +114,68 @@ export interface TranslateStreamOptions {
   signal?: AbortSignal
   /** 可选的文档术语与相邻语义上下文；仅 AI 通道使用。 */
   context?: DocumentTranslationRequestContext
+  /** 是否跳过通用翻译缓存读取；为 true 时新结果仍会写回缓存。 */
+  bypassCache?: boolean
 }
 
 interface CachedTranslation extends TranslateOutput {
   provider: TranslationProviderId
   channel: string
+}
+
+interface StructuredTranslationError {
+  kind?: string
+  retryAfterMs?: number
+}
+
+/**
+ * 读取翻译通道错误中可供上层重试决策使用的结构化字段。
+ * @param error 翻译通道抛出的原始错误。
+ * @returns 已校验的错误分类和重试等待时间。
+ * @author zhenghq
+ */
+function structuredTranslationError(error: unknown): StructuredTranslationError | null {
+  if (typeof error !== 'object' || error === null) return null
+  const source = error as { kind?: unknown; retryAfterMs?: unknown }
+  const details: StructuredTranslationError = {}
+  if (typeof source.kind === 'string' && source.kind) details.kind = source.kind
+  if (
+    typeof source.retryAfterMs === 'number' &&
+    Number.isFinite(source.retryAfterMs) &&
+    source.retryAfterMs >= 0
+  ) {
+    details.retryAfterMs = Math.floor(source.retryAfterMs)
+  }
+  return details.kind || details.retryAfterMs !== undefined ? details : null
+}
+
+/**
+ * 判断错误是否为语言守卫对 AI 完整译文的整体否决。
+ * @param error 翻译通道抛出的原始错误。
+ * @returns 守卫整体否决时返回 true，其余情况返回 false。
+ * @author zhenghq
+ */
+function isLanguageGuardRejection(error: unknown): boolean {
+  return error instanceof AiError && error.languageGuardRejected === true
+}
+
+/**
+ * 创建保留限流分类和服务端建议等待时间的通道聚合错误。
+ * @param message 包含已尝试通道的脱敏错误摘要。
+ * @param details 从通道错误中保留的结构化字段。
+ * @returns 可供实时字幕重试策略读取的聚合错误。
+ * @author zhenghq
+ */
+function createChannelAggregateError(
+  message: string,
+  details: StructuredTranslationError | null
+): Error {
+  const error = new Error(message)
+  if (details?.kind) Object.assign(error, { kind: details.kind })
+  if (details?.retryAfterMs !== undefined) {
+    Object.assign(error, { retryAfterMs: details.retryAfterMs })
+  }
+  return error
 }
 
 /**
@@ -100,7 +196,7 @@ export function parseDeepLxUrls(value: string): string[] {
  * @author zhenghq
  */
 function estimateCachedTranslationBytes(key: string, value: CachedTranslation): number {
-  return (key.length + value.translation.length + (value.detectedLang?.length ?? 0) + value.provider.length + value.channel.length) * 2
+  return (key.length + value.translation.length + (value.detectedLang?.length ?? 0) + value.provider.length + value.channel.length + (value.channelId?.length ?? 0)) * 2
 }
 
 /**
@@ -120,6 +216,7 @@ export class TranslationRuntime {
   private readonly dingTalkClient: DingTalkTranslationClient
   private readonly microsoftClient: MicrosoftTranslationClient
   private readonly aiClient: AiTranslationClient
+  private readonly bilibiliIndexClient: BilibiliIndexTranslationClient
   private deepLxRoundRobinIndex = 0
 
   constructor(private readonly options: TranslationRuntimeOptions) {
@@ -130,7 +227,8 @@ export class TranslationRuntime {
       tokenManager
     })
     this.microsoftClient = new MicrosoftTranslationClient({ fetch: options.fetch, now: this.now })
-    this.aiClient = new AiTranslationClient({ fetch: options.fetch })
+    this.aiClient = new AiTranslationClient({ fetch: options.fetch, timeoutMs: options.aiTimeoutMs })
+    this.bilibiliIndexClient = new BilibiliIndexTranslationClient({ fetch: options.fetch })
   }
 
   /**
@@ -160,12 +258,22 @@ export class TranslationRuntime {
       settings.aiEnabled,
       settings.aiProtocol,
       settings.aiBaseUrl,
-      settings.aiModel
+      settings.aiModel,
+      settings.biliIndexTranslateEnabled,
+      settings.biliIndexTranslateModel,
+      undefined,
+      settings.aiTranslationModels,
+      settings.translationChannelOrder
     )
     const hit = this.cache.get(key)
-    if (hit) return { ...hit, channel: translateMain('translate.channel.cached') }
+    if (hit) return { ...hit, channel: hit.provider === 'ai' ? `${translateMain('translate.channel.cached')}: ${hit.channel}` : translateMain('translate.channel.cached') }
 
-    const channels = this.createChannels(input, settings, dingTalkCredentials, aiApiKey)
+    const channels = this.createChannels(
+      input,
+      settings,
+      dingTalkCredentials,
+      aiApiKey
+    )
     let lastError = translateMain('translate.error.allChannelsFailed')
     for (const channel of channels) {
       if (input.length > channel.maxChars) {
@@ -182,10 +290,12 @@ export class TranslationRuntime {
         const successful: CachedTranslation = {
           ...output,
           channel: channel.name,
-          provider: channel.id
+          provider: channel.providerId ?? channel.id as TranslationProviderId,
+          channelId: channel.id
         }
         if (settings.preferredTranslationProvider === 'auto' ||
-            settings.preferredTranslationProvider === channel.id) {
+            settings.preferredTranslationProvider === channel.id ||
+            (settings.preferredTranslationProvider === 'ai' && channel.id === `ai:${settings.aiTranslationModels[0]?.id}`)) {
           this.cache.set(key, successful)
         }
         console.log(`[translate] 成功，通道 = ${channel.name}`)
@@ -202,7 +312,8 @@ export class TranslationRuntime {
 
   /**
    * 按多通道顺序执行翻译，AI 通道使用真实流式回调；其它通道返回完整结果。
-   * 首个安全片段出现前允许继续降级，出现后失败则保留已展示内容并停止降级。
+   * 首个安全片段出现前允许继续降级，出现后失败则保留已展示内容并停止降级；
+   * 语言守卫在流式结束时对完整译文的整体否决属于内容质量错误，即使已展示片段也继续降级替换。
    * @param text 待翻译文本。
    * @param settings 当前公开设置快照。
    * @param dingTalkCredentials 主进程解密后的钉钉凭证快照。
@@ -216,8 +327,9 @@ export class TranslationRuntime {
     settings: Settings,
     dingTalkCredentials: DingTalkCredentials | null,
     aiApiKey: string | null,
-    options: TranslateStreamOptions
+    options: TranslateStreamOptions,
   ): Promise<TranslateOutput> {
+    options.signal?.throwIfAborted()
     if (text.length > MAX_CHARS) {
       throw new Error(translateMain('translate.error.tooLong', { max: MAX_CHARS }))
     }
@@ -231,43 +343,81 @@ export class TranslationRuntime {
       settings.aiProtocol,
       settings.aiBaseUrl,
       settings.aiModel,
-      options.context
+      settings.biliIndexTranslateEnabled,
+      settings.biliIndexTranslateModel,
+      options.context,
+      settings.aiTranslationModels,
+      settings.translationChannelOrder
     )
-    const hit = this.cache.get(key)
-    if (hit) return { ...hit, channel: translateMain('translate.channel.cached') }
+    const hit = options.bypassCache ? undefined : this.cache.get(key)
+    if (hit) return { ...hit, channel: hit.provider === 'ai' ? `${translateMain('translate.channel.cached')}: ${hit.channel}` : translateMain('translate.channel.cached') }
 
-    const channels = this.createChannels(input, settings, dingTalkCredentials, aiApiKey)
+    const channels = this.createChannels(
+      input,
+      settings,
+      dingTalkCredentials,
+      aiApiKey
+    )
     let lastError = translateMain('translate.error.allChannelsFailed')
+    let structuredError: StructuredTranslationError | null = null
+    let aiAlreadyVisible = false
     for (const channel of channels) {
+      options.signal?.throwIfAborted()
+      // 已展示模型的片段不能与另一个模型的增量拼接；原超时/语言守卫仍可降级到完整结果通道。
+      if (aiAlreadyVisible && channel.providerId === 'ai') continue
       if (input.length > channel.maxChars) continue
       if (this.isTripped(channel.breakerKey)) continue
       let visibleDeltaCount = 0
       try {
-        const output = channel.id === 'ai'
-          ? await this.aiStreamChannel(text, settings, aiApiKey, (delta) => {
+        const output = channel.providerId === 'ai'
+          ? (settings.aiStreamEnabled === false
+            ? await this.aiChannel(text, settings, aiApiKey, channel.model)
+            : await this.aiStreamChannel(text, settings, aiApiKey, (delta) => {
               visibleDeltaCount += 1
+              aiAlreadyVisible = true
               options.onDelta(delta)
-            }, options.signal, options.context)
+            }, options.signal, options.context, channel.model))
           : await channel.run()
+        options.signal?.throwIfAborted()
         this.resetBreaker(channel.breakerKey)
         const successful: CachedTranslation = {
           ...output,
           channel: channel.name,
-          provider: channel.id
+          provider: channel.providerId ?? channel.id as TranslationProviderId,
+          channelId: channel.id
         }
         if (settings.preferredTranslationProvider === 'auto' ||
-            settings.preferredTranslationProvider === channel.id) {
+            settings.preferredTranslationProvider === channel.id ||
+            (settings.preferredTranslationProvider === 'ai' && channel.id === `ai:${settings.aiTranslationModels[0]?.id}`)) {
           this.cache.set(key, successful)
         }
         return successful
       } catch (error) {
+        options.signal?.throwIfAborted()
         const message = error instanceof Error ? error.message : translateMain('translate.error.unknown')
         lastError = `${channel.name}: ${message}`
+        const details = structuredTranslationError(error)
+        if (
+          details &&
+          (!structuredError ||
+            (details.kind === 'rate-limit' && structuredError.kind !== 'rate-limit') ||
+            (details.kind === 'rate-limit' &&
+              details.retryAfterMs !== undefined &&
+              details.retryAfterMs > (structuredError.retryAfterMs ?? -1)))
+        ) {
+          structuredError = details
+        }
         this.trip(channel.breakerKey, channel.cooldownMs)
-        if (visibleDeltaCount > 0) throw error
+        // 超时意味着通道卡住（上游无响应或流中断），即使已展示部分增量也应切换
+        // 后续通道继续翻译；其它错误保持“保留已展示内容、停止降级”的原有策略。
+        if (
+          visibleDeltaCount > 0
+          && !isLanguageGuardRejection(error)
+          && !isAiTimeoutError(error)
+        ) throw error
       }
     }
-    throw new Error(lastError)
+    throw createChannelAggregateError(lastError, structuredError)
   }
 
   /**
@@ -311,6 +461,25 @@ export class TranslationRuntime {
   }
 
   /**
+   * 不经过普通翻译缓存检测 Bilibili Index-Translate 文本翻译链路。
+   * @returns 设置页可展示的结构化脱敏状态。
+   * @author zhenghq
+   */
+  async checkBilibiliIndex(): Promise<BilibiliIndexCheckStatus> {
+    try {
+      await this.bilibiliIndexClient.translate({
+        text: translateMain('translate.check.sampleText'),
+        sourceLang: 'ZH',
+        targetLang: 'EN',
+        model: 'index-mt-9b'
+      })
+      return { ok: true, code: 'available', message: translateMain('translate.check.biliIndexAvailable') }
+    } catch (error) {
+      return toBilibiliIndexCheckStatus(error)
+    }
+  }
+
+  /**
    * 在微软启用状态变化后清理结果缓存、网页鉴权和微软熔断状态。
    * @returns 无返回值。
    * @author zhenghq
@@ -319,6 +488,18 @@ export class TranslationRuntime {
     this.cache.clear()
     this.microsoftClient.reset()
     this.resetBreaker(MICROSOFT_CHANNEL)
+  }
+
+  /**
+   * 在 Bilibili Index-Translate 启用状态或模型变化后清理结果缓存和熔断状态。
+   * @returns 无返回值。
+   * @author zhenghq
+   */
+  resetBilibiliIndexRuntime(): void {
+    this.cache.clear()
+    for (const key of this.breaker.keys()) {
+      if (key.startsWith(`${BILIBILI_INDEX_CHANNEL}:`)) this.breaker.delete(key)
+    }
   }
 
   /**
@@ -358,19 +539,33 @@ export class TranslationRuntime {
     text: string,
     settings: Settings,
     dingTalkCredentials: DingTalkCredentials | null,
-    aiApiKey: string | null
+    aiApiKey: string | null,
   ): TranslationChannel[] {
     const channels: TranslationChannel[] = []
-    if (settings.aiEnabled &&
-        settings.aiBaseUrl.trim() &&
-        settings.aiModel.trim()) {
+    if (settings.aiEnabled && settings.aiBaseUrl.trim()) {
+      for (const model of settings.aiTranslationModels) {
+        if (!model.model.trim()) continue
+        channels.push({
+          id: `ai:${model.id}`,
+          providerId: 'ai',
+          name: `${translateMain('translate.channel.ai')} (${model.name === model.model ? model.model : `${model.name}: ${model.model}`})`,
+          breakerKey: `ai:${JSON.stringify([model.id, settings.aiProtocol, settings.aiBaseUrl, model.model])}`,
+          cooldownMs: 60_000,
+          maxChars: MAX_CHARS,
+          model,
+          run: () => this.aiChannel(text, settings, aiApiKey, model)
+        })
+      }
+    }
+    if (settings.biliIndexTranslateEnabled) {
+      const model = settings.biliIndexTranslateModel
       channels.push({
-        id: 'ai',
-        name: translateMain('translate.channel.ai'),
-        breakerKey: AI_CHANNEL,
+        id: 'bili-index',
+        name: translateMain('translate.channel.biliIndex'),
+        breakerKey: `${BILIBILI_INDEX_CHANNEL}:${model}`,
         cooldownMs: 60_000,
         maxChars: MAX_CHARS,
-        run: () => this.aiChannel(text, settings, aiApiKey)
+        run: () => this.bilibiliIndexChannel(text, settings, model)
       })
     }
     if (settings.dingTalkEnabled &&
@@ -447,26 +642,34 @@ export class TranslationRuntime {
       maxChars: MYMEMORY_MAX_CHARS,
       run: () => this.myMemoryChannel(text, settings)
     })
+    const orderedChannels = getTranslationChannels(settings)
+    const rank = new Map(orderedChannels.map(({ id }, index) => [id, index]))
+    channels.sort((a, b) => (rank.get(a.id) ?? rank.get(a.providerId ?? a.id) ?? orderedChannels.length) -
+      (rank.get(b.id) ?? rank.get(b.providerId ?? b.id) ?? orderedChannels.length))
     const preferred = settings.preferredTranslationProvider
     if (preferred === 'auto') return channels
-    const preferredChannels = channels.filter((channel) => channel.id === preferred)
-    if (preferredChannels.length === 0 || channels[0]?.id === preferred) return channels
-    return [...preferredChannels, ...channels.filter((channel) => channel.id !== preferred)]
+    const preferredId = preferred === 'ai' && settings.aiTranslationModels[0]
+      ? `ai:${settings.aiTranslationModels[0].id}`
+      : preferred
+    const preferredChannels = channels.filter((channel) => channel.id === preferredId)
+    if (!preferredChannels.length || channels[0] === preferredChannels[0]) return channels
+    return [...preferredChannels, ...channels.filter((channel) => !preferredChannels.includes(channel))]
   }
 
   /**
    * 执行 AI 翻译请求，主进程从安全存储读取 API Key。
- * @param text 待翻译文本。
- * @param settings 当前公开设置。
- * @param apiKey 主进程解密后的 AI API Key。
- * @returns AI 翻译结果。
- * @author zhenghq
+   * @param text 待翻译文本。
+   * @param settings 当前公开设置。
+   * @param apiKey 主进程解密后的 AI API Key。
+   * @param model 当前通道的独立模型配置，省略时使用兼容首模型。
+   * @returns AI 翻译结果。
+   * @author zhenghq
    */
-  private async aiChannel(text: string, settings: Settings, apiKey: string | null): Promise<TranslateOutput> {
+  private async aiChannel(text: string, settings: Settings, apiKey: string | null, model?: AiTranslationModel): Promise<TranslateOutput> {
     const translation = await this.aiClient.translate({
       protocol: settings.aiProtocol,
       baseUrl: settings.aiBaseUrl,
-      model: settings.aiModel,
+      model: model?.model ?? settings.aiModel,
       apiKey,
       text,
       sourceLang: settings.sourceLang,
@@ -476,12 +679,36 @@ export class TranslationRuntime {
   }
 
   /**
+   * 执行 Bilibili Index-Translate 翻译请求。
+   * @param text 待翻译文本。
+   * @param settings 当前公开设置。
+   * @param model 已校验的 Index-Translate 模型。
+   * @returns Index-Translate 翻译结果。
+   * @author zhenghq
+   */
+  private async bilibiliIndexChannel(
+    text: string,
+    settings: Settings,
+    model: Settings['biliIndexTranslateModel']
+  ): Promise<TranslateOutput> {
+    const translation = await this.bilibiliIndexClient.translate({
+      text,
+      sourceLang: settings.sourceLang,
+      targetLang: settings.targetLang,
+      model
+    })
+    return { translation, provider: 'bili-index' }
+  }
+
+  /**
    * 执行 AI 流式翻译请求并返回最终清洗译文。
    * @param text 待翻译文本。
    * @param settings 当前公开设置。
    * @param apiKey 主进程解密后的 AI API Key。
    * @param onDelta 安全增量回调。
    * @param signal 可选外部取消信号。
+   * @param context 可选文档术语和相邻上下文。
+   * @param model 当前通道的独立模型配置。
    * @returns AI 翻译结果。
    * @author zhenghq
    */
@@ -491,12 +718,13 @@ export class TranslationRuntime {
     apiKey: string | null,
     onDelta: (delta: string) => void,
     signal?: AbortSignal,
-    context?: DocumentTranslationRequestContext
+    context?: DocumentTranslationRequestContext,
+    model?: AiTranslationModel
   ): Promise<TranslateOutput> {
     const translation = await this.aiClient.stream({
       protocol: settings.aiProtocol,
       baseUrl: settings.aiBaseUrl,
-      model: settings.aiModel,
+      model: model?.model ?? settings.aiModel,
       apiKey,
       text,
       sourceLang: settings.sourceLang,
@@ -513,7 +741,18 @@ export class TranslationRuntime {
    */
   resetAiRuntime(): void {
     this.cache.clear()
-    this.resetBreaker(AI_CHANNEL)
+    for (const key of this.breaker.keys()) {
+      if (key === AI_CHANNEL || key.startsWith('ai:')) this.breaker.delete(key)
+    }
+  }
+
+  /**
+   * 在可选翻译通道配置变化后清理结果缓存。
+   * @returns 无返回值。
+   * @author zhenghq
+   */
+  resetTranslationCache(): void {
+    this.cache.clear()
   }
 
   /**
@@ -626,7 +865,11 @@ export class TranslationRuntime {
    * @param aiProtocol AI 协议。
    * @param aiBaseUrl AI Base URL。
    * @param aiModel AI 模型名称。
+   * @param biliIndexEnabled 是否启用 Bilibili Index-Translate。
+   * @param biliIndexModel Bilibili Index-Translate 模型。
    * @param context 可选的文档上下文。
+   * @param aiTranslationModels 包含稳定标识、展示名和请求模型的独立模型配置。
+   * @param translationChannelOrder 用户通道顺序，调整后隔离旧缓存。
    * @returns 缓存键。
    * @author zhenghq
    */
@@ -639,12 +882,17 @@ export class TranslationRuntime {
     aiProtocol: Settings['aiProtocol'],
     aiBaseUrl: string,
     aiModel: string,
-    context?: DocumentTranslationRequestContext
+    biliIndexEnabled: boolean,
+    biliIndexModel: Settings['biliIndexTranslateModel'],
+    context?: DocumentTranslationRequestContext,
+    aiTranslationModels: AiTranslationModel[] = [],
+    translationChannelOrder: string[] = []
   ): string {
     const documentContextKey = context
       ? `doc:${context.glossaryVersion}:${context.glossaryContext}:${context.contextSummary ?? ''}`
       : ''
-    return `${preferredProvider}|${source}|${target}|${aiEnabled ? `ai:${aiProtocol}:${aiBaseUrl}:${aiModel}` : 'ai:off'}|${documentContextKey}|${text}`
+    const biliIndexKey = biliIndexEnabled ? `bili-index:${biliIndexModel}` : 'bili-index:off'
+    return `${preferredProvider}|${source}|${target}|${aiEnabled ? `ai:${aiProtocol}:${aiBaseUrl}:${aiModel}` : 'ai:off'}|${JSON.stringify(aiTranslationModels)}|${JSON.stringify(translationChannelOrder)}|${biliIndexKey}|${documentContextKey}|${text}`
   }
 
   /**
@@ -750,7 +998,7 @@ export function translateStream(
   settings: Settings,
   dingTalkCredentials: DingTalkCredentials | null,
   aiApiKey: string | null,
-  options: TranslateStreamOptions
+  options: TranslateStreamOptions,
 ): Promise<TranslateOutput> {
   return defaultRuntime.translateStream(text, settings, dingTalkCredentials, aiApiKey, options)
 }
@@ -799,6 +1047,24 @@ export function checkMicrosoft(): Promise<MicrosoftCheckStatus> {
  */
 export function resetMicrosoftTranslationRuntime(): void {
   defaultRuntime.resetMicrosoftRuntime()
+}
+
+/**
+ * 使用默认运行时执行不污染普通翻译结果缓存的 Bilibili Index-Translate 可用性检测。
+ * @returns 结构化脱敏检测状态。
+ * @author zhenghq
+ */
+export function checkBilibiliIndex(): Promise<BilibiliIndexCheckStatus> {
+  return defaultRuntime.checkBilibiliIndex()
+}
+
+/**
+ * 清理默认翻译运行时中的 Bilibili Index-Translate 缓存和熔断状态。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+export function resetBilibiliIndexTranslationRuntime(): void {
+  defaultRuntime.resetBilibiliIndexRuntime()
 }
 
 /**

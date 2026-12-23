@@ -2,7 +2,7 @@ import { defineCatalog } from './catalog.ts'
 
 /** 英文界面词条目录：Renderer 语音播放。 */
 export const rendererSpeechEnUS = defineCatalog({
-  'rendererSpeech.error.noText': 'No translation to read aloud',
+  'rendererSpeech.error.noText': 'No text to read aloud',
   'rendererSpeech.error.unsupported': 'Speech playback is not supported in this environment',
   'rendererSpeech.error.voiceListFailed': 'Failed to read system voices. Check your system speech settings.',
   'rendererSpeech.error.noVoice': 'No voice is available for the target language. Check your system speech settings.',

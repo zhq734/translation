@@ -114,6 +114,10 @@ export interface TesseractWorkerOptions {
   langPath?: string
   /** 打包后 worker 脚本的真实文件路径。 */
   workerPath?: string
+  /** 自动模式只读缓存，不因缓存失效尝试 CDN。 */
+  cacheMethod?: 'readOnly'
+  /** 本地未压缩缓存不使用 gzip 后缀。 */
+  gzip?: boolean
   /** Tesseract 运行进度回调。 */
   logger(message: { status?: string; progress?: number }): void
 }
@@ -315,10 +319,15 @@ export function buildTesseractWorkerOptions(options: {
   langPath?: string
   bundledLangPath?: string
   workerPath?: string
+  allowDownload?: boolean
   fileExists?(path: string): boolean
   onProgress?(status: string, progress?: number): void
 }): TesseractWorkerOptions {
-  const resolvedLangPath = resolveTesseractLangPathForLanguage({
+  const bundledLangPath = resolveTesseractLangPathForLanguage({
+    lang: options.lang, bundledPath: options.bundledLangPath,
+    ...(options.fileExists ? { fileExists: options.fileExists } : {})
+  })
+  const resolvedLangPath = options.allowDownload === false ? bundledLangPath ?? options.tessDataPath : resolveTesseractLangPathForLanguage({
     lang: options.lang,
     configuredPath: options.langPath,
     bundledPath: options.bundledLangPath,
@@ -327,6 +336,7 @@ export function buildTesseractWorkerOptions(options: {
   return {
     cachePath: options.tessDataPath,
     ...(resolvedLangPath ? { langPath: resolvedLangPath } : {}),
+    ...(options.allowDownload === false ? { cacheMethod: 'readOnly' as const, gzip: Boolean(bundledLangPath) } : {}),
     ...(options.workerPath ? { workerPath: options.workerPath } : {}),
     logger: (message: { status?: string; progress?: number }) => {
       if (!message?.status) return
@@ -346,6 +356,7 @@ export function buildTesseractWorkerOptions(options: {
  * @param bundledLangPath 安装包内置语言模型目录。
  * @param fileExists 模型文件存在性检查。
  * @param workerPath 打包后 worker 脚本的真实文件路径。
+ * @param allowDownload 是否允许远程语言模型来源。
  * @returns worker 实例。
  * @author zhenghq
  */
@@ -356,12 +367,14 @@ async function defaultCreateWorker(
   langPath?: string,
   bundledLangPath?: string,
   fileExists?: (path: string) => boolean,
-  workerPath?: string
+  workerPath?: string,
+  allowDownload = true
 ): Promise<TesseractWorker> {
   ensureTessDataDirectory(tessDataPath)
   const workerOptions = buildTesseractWorkerOptions({
     lang,
     tessDataPath,
+    allowDownload,
     ...(langPath ? { langPath } : {}),
     ...(bundledLangPath ? { bundledLangPath } : {}),
     ...(fileExists ? { fileExists } : {}),
@@ -388,6 +401,9 @@ export class TesseractOcrEngine implements OcrEngine {
   /** 引擎标识。 */
   readonly id = 'tesseract' as const
 
+  /** 当前调度是否授权获取新的语言文件。 */
+  private allowDownload = true
+
   /** 按语言缓存的 worker 实例（key: Tesseract 语言字符串）。 */
   private readonly workerCache = new Map<string, Promise<TesseractWorker>>()
 
@@ -410,7 +426,8 @@ export class TesseractOcrEngine implements OcrEngine {
           this.deps.langPath,
           this.deps.bundledLangPath,
           this.deps.fileExists,
-          this.deps.workerPath
+          this.deps.workerPath,
+          this.allowDownload
         ),
       onProgress: undefined,
       ...deps
@@ -423,7 +440,8 @@ export class TesseractOcrEngine implements OcrEngine {
    * @returns 是否可用。
    * @author zhenghq
    */
-  async isAvailable(): Promise<boolean> {
+  async isAvailable(allowDownload = true): Promise<boolean> {
+    this.allowDownload = allowDownload
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await import('tesseract.js' as string) as any
@@ -441,6 +459,12 @@ export class TesseractOcrEngine implements OcrEngine {
    */
   private getOrCreateWorker(lang: string): Promise<TesseractWorker> {
     if (!this.workerCache.has(lang)) {
+      if (!this.allowDownload) {
+        const fileExists = this.deps.fileExists ?? existsSync
+        const cached = lang.split('+').every(language => Boolean(this.deps.tessDataPath) && fileExists(join(this.deps.tessDataPath, `${language}.traineddata`)))
+        const bundled = lang.split('+').every(language => Boolean(this.deps.bundledLangPath) && fileExists(join(this.deps.bundledLangPath!, `${language}.traineddata.gz`)))
+        if (!cached && !bundled) return Promise.reject(new OcrEngineError('engine-unavailable', translateMain('components.tesseractOfflineMissing'), 'tesseract'))
+      }
       // 创建失败时必须移除缓存，否则后续截图会永久复用同一个 rejected Promise。
       const created = this.deps.createWorker(lang).catch((error: unknown) => {
         this.workerCache.delete(lang)

@@ -1,0 +1,39 @@
+name: 发布不可变可选组件
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: optional-components-v1
+  cancel-in-progress: false
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 校验并准备纯资源与许可
+        run: npm run components:check && node scripts/prepare-optional-components.mjs --check --output .tmp-components
+      - name: 发布缺失资源，禁止覆盖同名文件
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! gh release view components-v1 > /dev/null 2>&1; then
+            gh release create components-v1 --title 'Optional data components v1' --notes 'Immutable OCR models and PDF font data, including licenses.' --latest=false
+          fi
+          gh release view components-v1 --json assets --jq '.assets[].name' > .tmp-component-assets
+          for file in .tmp-components/*; do
+            if ! grep -Fxq "$(basename "$file")" .tmp-component-assets; then
+              gh release upload components-v1 "$file"
+            fi
+          done
+      - name: 下载回验全部资源
+        run: npm run components:verify-published

@@ -15,6 +15,24 @@ body {
   color: var(--text-primary);
 }
 
+/* 控制器负责显隐，任何布局样式都不能覆盖 hidden。@author zhenghq */
+[hidden] {
+  display: none !important;
+}
+
+/* :focus 为旧版 Chromium 保留回退，独立规则避免不识别 :focus-visible 时整组失效。@author zhenghq */
+.document-shell :focus,
+.document-dialog :focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.document-shell :focus-visible,
+.document-dialog :focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .document-shell {
   display: flex;
   flex-direction: column;
@@ -28,11 +46,11 @@ body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   flex: 0 0 auto;
-  gap: var(--space-2);
+  gap: var(--space-1);
   min-width: 0;
   padding: var(--space-2) var(--space-4);
   border-bottom: var(--border-width) solid var(--border-default);
-  background: var(--bg-secondary);
+  background: var(--panel-bg);
 }
 
 .document-toolbar-main {
@@ -45,18 +63,159 @@ body {
 .document-toolbar-meta {
   display: flex;
   align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-top: var(--space-1);
+  border-top: var(--border-width) solid var(--border-subtle);
+}
+
+.document-toolbar-menu-bar {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
+  gap: 2px;
   min-width: 0;
 }
 
-.document-toolbar-display-controls {
-  display: flex;
-  flex: 0 1 auto;
+.document-toolbar-menu {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.document-edit-history-button {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.document-edit-history-button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.document-edit-history-button:hover:not(:disabled),
+.document-edit-history-button:focus-visible {
+  background: var(--button-secondary-hover);
+  color: var(--text-primary);
+}
+
+.document-edit-history-button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.document-edit-history-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.document-toolbar-menu-trigger {
+  display: inline-flex;
   align-items: center;
+  gap: var(--space-1);
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--font-size-label);
+  font-weight: 600;
+  list-style: none;
+  white-space: nowrap;
+}
+
+.document-toolbar-menu-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.document-toolbar-menu-trigger::after {
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  content: '';
+  transform: translateY(-1px) rotate(45deg);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.document-toolbar-menu-trigger:hover,
+.document-toolbar-menu-trigger:focus-visible,
+.document-toolbar-menu[open] > .document-toolbar-menu-trigger {
+  background: var(--button-secondary-hover);
+  color: var(--text-primary);
+}
+
+.document-toolbar-menu-trigger:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.document-toolbar-menu[open] > .document-toolbar-menu-trigger::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.document-toolbar-menu-panel {
+  position: absolute;
+  z-index: 15;
+  top: calc(100% + var(--space-1));
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: max-content;
+  max-width: min(440px, calc(100vw - 2 * var(--space-4)));
+  min-width: 0;
+  padding: var(--space-3);
+  overflow: visible;
+  border: var(--border-width) solid var(--border-default);
+  border-radius: var(--radius-window);
+  background: var(--popup-bg);
+  box-shadow: var(--shadow-overlay);
+}
+
+.document-toolbar-menu[data-menu-align='end'] .document-toolbar-menu-panel {
+  right: 0;
+  left: auto;
+}
+
+.document-toolbar-menu-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.document-toolbar-menu-section-title {
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.document-task-actions {
+  display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   min-width: 0;
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--border-subtle);
 }
 
 .document-file-tabs,
@@ -68,13 +227,49 @@ body {
   min-width: 0;
 }
 
+.document-file-tabs-shell {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
 .document-file-tabs {
   display: flex;
   flex: 1 1 0;
   min-width: 0;
   overflow-x: auto;
-  padding-bottom: 1px;
-  scrollbar-width: thin;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+/* 文件较多时仍可横向滚动，但不显示原生滚动条，避免挤压顶部 Tab 高度。 */
+.document-file-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.document-file-tab-scroll {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.document-file-tab-scroll:hover:not(:disabled),
+.document-file-tab-scroll:focus-visible {
+  border-color: var(--button-bg);
+  background: var(--button-secondary-hover);
+}
+
+.document-file-tab-scroll:disabled {
+  color: var(--text-muted);
 }
 
 .document-file-tab {
@@ -85,17 +280,22 @@ body {
   min-width: 0;
   min-height: var(--control-height);
   padding: 0 var(--space-1) 0 var(--space-3);
-  border: var(--border-width) solid var(--border-control);
+  border: var(--border-width) solid transparent;
   border-radius: var(--radius-control);
-  background: var(--button-secondary-bg);
-  color: var(--text-primary);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
   font: inherit;
 }
 
+.document-file-tab:hover {
+  background: var(--surface-hover);
+}
+
 .document-file-tab[aria-selected='true'] {
-  border-color: var(--button-bg);
-  background: var(--accent-gradient);
-  color: var(--button-text);
+  border-color: var(--border-default);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  box-shadow: inset 0 -2px var(--button-bg);
 }
 
 .document-file-tab-label {
@@ -153,7 +353,7 @@ body {
 
 .document-file-tab[aria-selected='true'] .document-file-tab-close:hover,
 .document-file-tab[aria-selected='true'] .document-file-tab-close:focus-visible {
-  background: color-mix(in srgb, var(--button-text) 16%, transparent);
+  background: var(--surface-hover);
 }
 
 .document-language-controls {
@@ -210,6 +410,8 @@ body {
   background: var(--button-secondary-bg);
   color: var(--text-primary);
   font: inherit;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .document-coming-soon {
@@ -244,10 +446,11 @@ body {
   width: min(360px, calc(100vw - 2 * var(--space-4)));
   max-height: min(440px, calc(100vh - 120px));
   min-width: 0;
-  padding: var(--space-2);
+  min-height: 0;
+  padding: var(--space-3);
   border: var(--border-width) solid var(--border-default);
-  border-radius: var(--radius-panel);
-  background: var(--panel-bg);
+  border-radius: var(--radius-window);
+  background: var(--popup-bg);
   box-shadow: var(--shadow-overlay);
 }
 
@@ -305,6 +508,42 @@ body {
 
 .document-history-list:empty {
   display: none;
+}
+
+.document-history-footer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: var(--border-width) solid var(--border-subtle);
+}
+
+.document-history-clear {
+  color: var(--text-secondary);
+}
+
+.document-history-clear:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--status-error);
+}
+
+.document-history-danger-button {
+  min-height: var(--control-height-primary);
+  padding: 0 var(--space-4);
+  border: var(--border-width) solid var(--status-error);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+  color: var(--status-error);
+  font: inherit;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.document-history-danger-button:hover:not(:disabled) {
+  background: var(--surface-hover);
 }
 
 .document-history-item {
@@ -404,43 +643,55 @@ body {
   outline-offset: 2px;
 }
 
-.document-history-confirm-dialog {
-  width: min(480px, calc(100vw - 32px));
+.document-dialog {
   max-width: none;
-  max-height: min(80vh, 560px);
+  max-height: calc(100vh - var(--space-6));
   margin: auto;
   padding: 0;
   overflow: hidden;
   border: var(--border-width) solid var(--popup-border);
-  border-radius: var(--radius-overlay);
-  background: var(--overlay-bg);
+  border-radius: var(--radius-window);
+  background: var(--popup-bg);
   box-shadow: var(--shadow-overlay);
   color: var(--text-primary);
 }
 
-.document-history-confirm-dialog::backdrop {
+.document-dialog::backdrop {
   background: var(--ocr-overlay-bg);
 }
 
-.document-history-confirm-content {
+.document-dialog:not([open]) {
+  display: none;
+}
+
+.document-dialog-content {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   max-height: inherit;
-  gap: var(--space-3);
+  gap: var(--space-4);
   padding: var(--space-6);
   overflow: auto;
 }
 
-.document-history-confirm-header {
+.document-dialog-header {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  min-width: 0;
 }
 
-.document-history-confirm-header h2 {
+.document-dialog-header h2 {
   margin: 0;
   font-size: var(--font-size-title);
-  line-height: 1.25;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.document-history-confirm-dialog {
+  width: min(480px, calc(100vw - var(--space-6)));
 }
 
 .document-history-confirm-icon {
@@ -461,24 +712,27 @@ body {
   line-height: 1.65;
 }
 
-.document-history-confirm-actions {
+.document-dialog-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--border-subtle);
 }
 
-.document-history-confirm-actions button {
+.document-dialog-actions button {
+  max-width: 100%;
   min-height: var(--control-height-primary);
 }
 
 .document-primary-button {
   min-height: var(--control-height-primary);
   border-color: var(--button-bg);
-  background: var(--accent-gradient);
-  color: var(--button-text);
+  background: var(--button-bg);
+  color: var(--text-on-accent);
   font-weight: 650;
-  padding: 0 var(--space-6);
+  padding: 0 var(--space-4);
 }
 
 .document-primary-button:hover:not(:disabled) {
@@ -488,7 +742,7 @@ body {
 .document-upload-panel {
   display: flex;
   flex: 1 1 auto;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   min-width: 0;
   min-height: 0;
@@ -505,15 +759,17 @@ body {
 
 .document-upload-card {
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
   align-items: center;
-  width: min(100%, 760px);
+  width: min(100%, 680px);
   min-width: 0;
-  padding: clamp(24px, 5vw, 56px);
+  margin: auto 0;
+  padding: clamp(20px, 4vw, 40px);
   border: var(--border-width) solid var(--border-default);
   border-radius: var(--radius-panel);
   background: var(--panel-bg);
-  box-shadow: 0 18px 50px var(--panel-shadow);
+  box-shadow: var(--shadow-panel);
 }
 
 .document-upload-heading {
@@ -526,8 +782,8 @@ body {
 
 .document-upload-heading h1 {
   margin: 0;
-  font-size: clamp(20px, 3vw, 28px);
-  line-height: 1.25;
+  font-size: var(--font-size-title);
+  line-height: 1.35;
 }
 
 .document-upload-heading p {
@@ -537,19 +793,6 @@ body {
   line-height: 1.6;
 }
 
-.document-upload-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  inline-size: 52px;
-  block-size: 52px;
-  margin-bottom: var(--space-2);
-  border-radius: var(--radius-panel);
-  background: var(--accent-gradient);
-  color: var(--button-text);
-  font-size: 28px;
-}
-
 .document-drop-zone {
   display: flex;
   flex-direction: column;
@@ -557,12 +800,12 @@ body {
   justify-content: center;
   gap: var(--space-2);
   width: 100%;
-  min-height: 250px;
+  min-height: 200px;
   margin-top: var(--space-6);
   padding: var(--space-6);
-  border: 2px dashed var(--border-control);
+  border: var(--border-width) dashed var(--border-control);
   border-radius: var(--radius-panel);
-  background: var(--bg-secondary);
+  background: var(--surface-subtle);
   color: var(--text-secondary);
   text-align: center;
   cursor: pointer;
@@ -574,7 +817,7 @@ body {
 .document-drop-zone:focus-visible,
 .document-drop-zone[data-dragging='true'] {
   border-color: var(--button-bg);
-  background: var(--control-bg);
+  background: var(--accent-soft);
 }
 
 .document-drop-zone:focus-visible {
@@ -588,31 +831,55 @@ body {
 }
 
 .document-drop-zone-icon {
-  color: var(--button-bg);
-  font-size: 34px;
-  line-height: 1;
+  width: 40px;
+  height: 40px;
+  margin-bottom: var(--space-2);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--text-secondary);
 }
 
 .document-drop-zone strong {
   color: var(--text-primary);
-  font-size: var(--font-size-title);
+  font-size: var(--font-size-body);
 }
 
 .document-drop-zone-action {
-  color: var(--button-bg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-height-primary);
+  margin-top: var(--space-1);
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--button-bg);
+  color: var(--text-on-accent);
   font-weight: 650;
+}
+
+.document-upload-support {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  margin-top: var(--space-3);
+  text-align: center;
 }
 
 .document-format-hint,
 .document-privacy-hint {
-  max-width: 560px;
-  color: var(--text-muted);
+  margin: 0;
+  color: var(--text-secondary);
   font-size: var(--font-size-caption);
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .document-privacy-hint {
-  margin-top: var(--space-2);
+  color: var(--text-muted);
 }
 
 .document-file-input {
@@ -645,7 +912,7 @@ body {
   block-size: 36px;
   border-radius: var(--radius-control);
   background: var(--bg-secondary);
-  color: var(--button-bg);
+  color: var(--text-secondary);
 }
 
 .document-file-summary-copy {
@@ -702,8 +969,8 @@ body {
   flex: 0 0 auto;
   flex-direction: column;
   align-items: stretch;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
   border-bottom: var(--border-width) solid var(--border-default);
   background: var(--panel-bg);
 }
@@ -722,8 +989,14 @@ body {
   flex: 0 0 auto;
   align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: var(--space-2);
   min-width: 0;
+}
+
+.document-workbench-actions > button {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .document-view-mode {
@@ -739,6 +1012,7 @@ body {
 
 .document-view-mode button {
   appearance: none;
+  min-height: var(--control-height-compact);
   border: 0;
   border-radius: calc(var(--radius-control) - 2px);
   padding: 3px 10px;
@@ -810,12 +1084,153 @@ body {
   color: var(--button-bg);
 }
 
-.document-page-navigation,
-.document-zoom-controls {
+.document-page-navigation {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
   gap: 2px;
+}
+
+.document-zoom-controls {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.document-search-controls {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.document-search-input {
+  width: clamp(8rem, 22vw, 16rem);
+  min-height: var(--control-height);
+  min-width: 0;
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--control-bg);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-caption);
+}
+
+.document-search-input:focus-visible {
+  border-color: var(--button-bg);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.document-search-status {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.document-search-status[hidden] {
+  display: none;
+}
+
+.document-search-step {
+  width: var(--control-height);
+  padding: 0;
+  font-size: var(--font-size-title);
+  line-height: 1;
+}
+
+::highlight(document-search-match) {
+  background-color: var(--search-match-bg);
+  color: var(--text-primary);
+}
+
+::highlight(document-search-current) {
+  background-color: var(--search-current-bg);
+  color: var(--text-primary);
+}
+
+.document-text-run.document-search-match,
+.document-toc-title.document-search-match,
+.document-ocr-region-text.document-search-match,
+.document-ocr-text-region.document-search-match {
+  background-color: var(--search-match-bg);
+  border-radius: var(--radius-control);
+}
+
+.document-text-run.document-search-current,
+.document-toc-title.document-search-current,
+.document-ocr-region-text.document-search-current,
+.document-ocr-text-region.document-search-current {
+  background-color: var(--search-current-bg);
+  border-radius: var(--radius-control);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* 译文手改：译文展示模式下才给出文本光标与悬停提示，OCR 原文模式只读不得误导；
+   颜色全部走主题变量，纸张在明暗主题下均为浅底，故共用同一组 token。 */
+.document-column:last-child [data-ocr-display-mode='translation'] [data-manually-editable='true'] {
+  cursor: text;
+}
+
+/* 用户清空译文后元素没有内容撑开盒模型；保留可点击、可双击的最小编辑区域。 */
+.document-column:last-child [data-ocr-display-mode='translation'] [data-manually-editable='true']:empty {
+  display: inline-block;
+  min-width: 1ch;
+  min-height: 1.45em;
+  vertical-align: baseline;
+}
+
+/* 普通文本块按整块编辑；清空后仍必须保持块级流式占位，不能塌成零宽内联盒。 */
+.document-column:last-child
+[data-ocr-display-mode='translation']
+.document-text-block[data-manually-editable='true']:empty {
+  display: block;
+  min-width: 0;
+  min-height: 1.45em;
+  vertical-align: initial;
+}
+
+/* 清空后仍会保留空的 run 子节点，因此不能只依赖 :empty；块本身必须始终保留最小命中高度。 */
+.document-text-block[data-manually-editable='true'] {
+  min-height: 1.45em;
+}
+
+.document-column:last-child [data-ocr-display-mode='translation'] [data-manually-editable='true']:hover {
+  /* 悬停只做轻强调，底色必须不透明，避免 OCR 区域透出扫描原文。@author zhenghq */
+  background-color: var(--document-manual-edit-hover-bg);
+  border-radius: var(--radius-control);
+}
+
+.document-text-run.document-manual-edit-active,
+.document-toc-title.document-manual-edit-active,
+.document-ocr-region-text.document-manual-edit-active {
+  display: inline-block;
+  min-width: 1ch;
+  min-height: 1.45em;
+  background-color: var(--document-manual-edit-active-bg);
+  border-radius: var(--radius-control);
+  outline: 2px solid var(--button-bg);
+  outline-offset: 1px;
+  cursor: text;
+}
+
+/* Chromium 清空 contenteditable 后可能残留 <br>，编辑态本身也必须撑出可再次双击的区域。 */
+.document-text-block.document-manual-edit-active {
+  display: block;
+  min-width: 0;
+  min-height: 1.45em;
+  background-color: var(--document-manual-edit-active-bg);
+  border-radius: var(--radius-control);
+  outline: 2px solid var(--button-bg);
+  outline-offset: 1px;
+  cursor: text;
 }
 
 .document-page-step {
@@ -903,60 +1318,21 @@ body {
   flex: 1 1 320px;
   min-width: 0;
   margin-left: auto;
-  overflow: hidden;
   color: var(--text-secondary);
   font-size: var(--font-size-caption);
   line-height: 1.4;
-  text-overflow: ellipsis;
   text-align: right;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .document-export-dialog {
   display: flex;
-  width: min(620px, calc(100vw - 32px));
-  max-width: none;
-  max-height: min(86vh, 720px);
-  margin: auto;
-  padding: 0;
-  overflow: hidden;
-  border: var(--border-width) solid var(--border-default);
-  border-radius: var(--radius-panel);
-  background: var(--bg-primary);
-  box-shadow: var(--shadow-overlay);
-  color: var(--text-primary);
-}
-
-.document-export-dialog:not([open]) {
-  display: none;
-}
-
-.document-export-dialog::backdrop {
-  background: var(--ocr-overlay-bg);
-}
-
-.document-export-content {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-width: 0;
-  max-height: inherit;
-  gap: var(--space-4);
-  padding: var(--space-6);
-  overflow: auto;
+  width: min(620px, calc(100vw - var(--space-6)));
 }
 
 .document-export-header {
-  display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.document-export-header h2 {
-  margin: 0;
-  font-size: var(--font-size-title);
-  line-height: 1.25;
 }
 
 .document-export-description {
@@ -986,51 +1362,6 @@ body {
   color: var(--text-primary);
 }
 
-.document-export-layouts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.document-export-layouts legend {
-  margin-bottom: var(--space-2);
-  color: var(--text-secondary);
-  font-size: var(--font-size-caption);
-}
-
-.document-export-layout-option {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: var(--space-3);
-  border: var(--border-width) solid var(--border-control);
-  border-radius: var(--radius-control);
-  background: var(--button-secondary-bg);
-  cursor: pointer;
-}
-
-.document-export-layout-option:has(input:checked) {
-  border-color: var(--button-bg);
-  background: color-mix(in srgb, var(--button-bg) 12%, var(--button-secondary-bg));
-}
-
-.document-export-layout-option span {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.document-export-layout-option small {
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-
 .document-export-summary-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1042,13 +1373,13 @@ body {
   margin: 0;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-control);
-  background: var(--bg-secondary);
+  background: var(--surface-subtle);
   color: var(--text-secondary);
   line-height: 1.5;
 }
 
 .document-export-notice {
-  border: var(--border-width) solid var(--status-warning);
+  border-left: 3px solid var(--status-warning);
   color: var(--text-primary);
 }
 
@@ -1059,7 +1390,7 @@ body {
   padding: var(--space-3);
   border: var(--border-width) solid var(--border-default);
   border-radius: var(--radius-control);
-  background: var(--bg-secondary);
+  background: var(--surface-subtle);
 }
 
 .document-export-progress-copy {
@@ -1084,56 +1415,17 @@ body {
   width: 0;
   height: 100%;
   border-radius: inherit;
-  background: var(--accent-gradient);
+  background: var(--button-bg);
   transition: width var(--duration-normal) var(--ease-standard);
 }
 
-.document-export-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
-.document-export-dialog button:focus-visible,
-.document-export-layout-option:has(input:focus-visible) {
+.document-export-dialog button:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
 .document-partial-export-dialog {
-  width: min(560px, calc(100vw - 32px));
-  max-width: none;
-  max-height: min(80vh, 640px);
-  margin: auto;
-  padding: 0;
-  overflow: hidden;
-  color: var(--text-primary);
-}
-
-.document-partial-export-dialog::backdrop {
-  background: var(--ocr-overlay-bg);
-}
-
-.document-partial-export-content {
-  display: flex;
-  flex-direction: column;
-  max-height: inherit;
-  gap: var(--space-3);
-  padding: var(--space-6);
-  overflow: auto;
-}
-
-.document-partial-export-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.document-partial-export-header h2 {
-  margin: 0;
-  font-size: var(--font-size-title);
-  line-height: 1.25;
+  width: min(560px, calc(100vw - var(--space-6)));
 }
 
 .document-partial-export-icon {
@@ -1152,17 +1444,6 @@ body {
   margin: 0;
   color: var(--text-secondary);
   line-height: 1.65;
-}
-
-.document-partial-export-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
-.document-partial-export-actions button {
-  min-height: var(--control-height-primary);
 }
 
 .document-partial-export-notice {
@@ -1365,8 +1646,9 @@ body {
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-4);
-  border-bottom: var(--border-width) solid var(--border-default);
-  background: var(--bg-secondary);
+  border-bottom: var(--border-width) solid var(--border-subtle);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
   font-size: var(--font-size-label);
   font-weight: 650;
 }
@@ -1394,6 +1676,7 @@ body {
 
 .document-ocr-display-mode button {
   appearance: none;
+  min-height: var(--control-height-compact);
   border: 0;
   border-radius: calc(var(--radius-control) - 2px);
   padding: 3px 10px;
@@ -1443,6 +1726,43 @@ body {
   outline: var(--border-width) dotted var(--status-warning);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
+}
+
+/* 译文块级操作菜单固定在视口坐标系中，避免页面缩放与绝对定位改变菜单尺寸。
+   仅使用主题语义变量，明暗及自定义主题均由全局 token 自动适配。 */
+.document-block-action-menu {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: max-content;
+  max-width: min(240px, calc(100vw - 2 * var(--space-2)));
+  padding: var(--space-1);
+  border: var(--border-width) solid var(--border-default);
+  border-radius: var(--radius-control);
+  background: var(--popup-bg);
+  box-shadow: var(--shadow-overlay);
+  color: var(--text-primary);
+}
+
+.document-block-action {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.document-block-action:hover,
+.document-block-action:focus-visible {
+  background: var(--button-secondary-hover);
+  outline: none;
 }
 
 /* 流式译文通过 --document-page-scale 应用用户缩放，不能在这里叠加 zoom。 */
@@ -1609,6 +1929,212 @@ body {
   overflow: visible;
 }
 
+.document-page[data-layout='translation-flow'] .document-image-stack {
+  /* 叠放组只作为一次普通流占位；成员仍按原 PDF 坐标覆盖，不能被逐张下推。 */
+  position: relative;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: calc(
+    var(--document-image-width, 100%) * var(--document-page-scale, 1)
+  ) !important;
+  height: calc(
+    var(--document-image-stack-height, var(--document-image-height, 0px)) *
+    var(--document-page-scale, 1)
+  );
+  min-height: calc(
+    var(--document-image-stack-height, var(--document-image-height, 0px)) *
+    var(--document-page-scale, 1)
+  );
+  margin-left: calc(
+    var(--document-image-left, 0px) * var(--document-page-scale, 1)
+  );
+  margin-top: calc(
+    var(--document-image-flow-gap-before, var(--document-flow-gap-before, 0px)) *
+    var(--document-page-scale, 1)
+  );
+  overflow: visible;
+}
+
+.document-page[data-layout='translation-flow'] .document-image-overlay {
+  /* 图片与图内原生文字共享一次普通流占位；只有底图和 OCR 译文实际底边可以扩展组高度。 */
+  position: relative;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: calc(
+    var(--document-image-width, 100%) * var(--document-page-scale, 1)
+  ) !important;
+  height: calc(
+    var(--document-image-overlay-height, var(--document-image-height, 0px)) *
+    var(--document-page-scale, 1)
+  ) !important;
+  min-height: calc(
+    var(--document-image-overlay-height, var(--document-image-height, 0px)) *
+    var(--document-page-scale, 1)
+  ) !important;
+  margin-left: calc(
+    var(--document-image-left, 0px) * var(--document-page-scale, 1)
+  );
+  margin-top: calc(
+    var(--document-image-flow-gap-before, var(--document-flow-gap-before, 0px)) *
+    var(--document-page-scale, 1)
+  );
+  overflow: visible;
+}
+
+.document-image-overlay > .document-image-block[data-image-overlay-member='true'] {
+  /* 图片按原页面坐标相对覆盖组定位，并保持原始 stackOrder 覆盖顺序。 */
+  position: absolute;
+  left: calc(
+    var(--document-image-overlay-member-left, 0px) * var(--document-page-scale, 1)
+  ) !important;
+  top: calc(
+    var(--document-image-overlay-member-top, 0px) * var(--document-page-scale, 1)
+  ) !important;
+  width: calc(
+    var(--document-image-width, 100%) * var(--document-page-scale, 1)
+  ) !important;
+  height: calc(
+    var(--document-image-height, auto) * var(--document-page-scale, 1)
+  ) !important;
+  margin: 0 !important;
+  overflow: visible;
+}
+
+.document-image-overlay > .document-image-block[data-image-overlay-member='true']
+  > .document-page-image {
+  position: relative;
+  z-index: var(--document-image-overlay-layer, 1);
+}
+
+.document-image-overlay
+  > .document-image-block[data-image-overlay-member='true'][data-ocr-translation='true'] {
+  /* OCR 译文可以增高成员；覆盖组按成员实际底边扩展，后续正文不能压到译文上。 */
+  height: auto !important;
+  min-height: calc(
+    var(--document-image-height, 0px) * var(--document-page-scale, 1)
+  ) !important;
+}
+
+.document-image-overlay
+  > .document-image-block[data-image-overlay-member='true']
+  > .document-ocr-translation-layer {
+  /* 底层图片的 OCR 译文必须盖过全部叠放底图，不能被上层图片再次遮挡。 */
+  z-index: 10000;
+}
+
+.document-image-overlay > .document-text-block[data-image-overlay-text='true'] {
+  /* 图内原生译文必须覆盖全部底图，并保留相对图片并集的原始坐标。
+     原始 bbox 只作为最小占位；译文行盒更高时必须完整显示，不能被容器裁切。 */
+  position: absolute !important;
+  left: calc(
+    var(--document-image-overlay-text-left, 0px) * var(--document-page-scale, 1)
+  ) !important;
+  top: calc(
+    var(--document-image-overlay-text-top, 0px) * var(--document-page-scale, 1)
+  ) !important;
+  width: calc(
+    var(--document-image-overlay-text-width, 100%) * var(--document-page-scale, 1)
+  ) !important;
+  max-width: none !important;
+  height: auto !important;
+  min-height: calc(
+    var(--document-image-overlay-text-height, auto) * var(--document-page-scale, 1)
+  ) !important;
+  /* 覆盖文字使用原 PDF 文字 bbox 作为行高；继承正文行高会把字形向下推半个行距，
+     与图片中已经烘焙的原文字错开，形成明显的双重文字。 */
+  line-height: calc(
+    var(--document-image-overlay-text-height, auto) * var(--document-page-scale, 1)
+  ) !important;
+  margin: 0 !important;
+  overflow-wrap: anywhere;
+  overflow: visible;
+  z-index: 10001;
+}
+
+.document-image-overlay
+  > .document-text-block[data-image-overlay-text='true']
+  .document-text-run {
+  /* run 的默认 1.45 倍行高会覆盖外层行盒，使字形比原始 bbox 向下偏移约半个行距。
+     图内文字必须让每个 run 也使用 bbox 高度，才能与图片中烘焙的文字基线重合。 */
+  display: inline-block;
+  vertical-align: top;
+  line-height: calc(
+    var(--document-image-overlay-text-height, auto) * var(--document-page-scale, 1)
+  ) !important;
+}
+
+.document-image-overlay > .document-text-block[data-image-overlay-text='true']::before {
+  /* 底图通常已经烘焙原文字；用同一局部背景遮住旧字形后再绘制 HTML 译文。
+     伪元素留在文字堆叠上下文内部并置于内容后方；安全边只扩展约 15% 行高，
+     用于覆盖底图字形的上下抗锯齿，同时避免侵入相邻图元。 */
+  --document-image-overlay-text-mask-padding: max(
+    1px,
+    calc(
+      var(--document-image-overlay-text-height, 0px) *
+      var(--document-page-scale, 1) *
+      0.15
+    )
+  );
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--document-image-overlay-text-mask-padding));
+  left: calc(-1 * var(--document-image-overlay-text-mask-padding));
+  width: calc(
+    100% +
+    var(--document-image-overlay-text-mask-padding) +
+    var(--document-image-overlay-text-mask-padding)
+  );
+  height: calc(
+    var(--document-image-overlay-text-height, auto) * var(--document-page-scale, 1) +
+    var(--document-image-overlay-text-mask-padding) +
+    var(--document-image-overlay-text-mask-padding)
+  );
+  background: var(--document-image-overlay-text-mask-color);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.document-image-stack > .document-image-block[data-image-stack-member='true'] {
+  /* 成员使用相对叠放组并集的绝对坐标，保留原始覆盖顺序与错位关系。 */
+  position: absolute;
+  /* 图片渲染器会写入原页面 left/top 内联坐标，必须以 !important 改回组内相对坐标；
+     否则成员会在已经平移过的组容器内再次叠加原页面 y 坐标，视觉上被逐张拆开。 */
+  left: calc(
+    var(--document-image-stack-member-left, 0px) * var(--document-page-scale, 1)
+  ) !important;
+  top: calc(
+    var(--document-image-stack-member-top, 0px) * var(--document-page-scale, 1)
+  ) !important;
+  width: calc(
+    var(--document-image-width, 100%) * var(--document-page-scale, 1)
+  ) !important;
+  height: calc(
+    var(--document-image-height, auto) * var(--document-page-scale, 1)
+  ) !important;
+  margin: 0 !important;
+  overflow: visible;
+}
+
+.document-image-stack > .document-image-block[data-image-stack-member='true']
+  > .document-page-image {
+  position: relative;
+  z-index: var(--document-image-stack-layer, 1);
+}
+
+.document-image-stack > .document-image-block[data-image-stack-member='true'][data-ocr-translation='true'] {
+  /* OCR 译文可以增高成员；组容器会按成员最大底边重新计算并集高度。 */
+  height: auto !important;
+  min-height: calc(
+    var(--document-image-height, 0px) * var(--document-page-scale, 1)
+  ) !important;
+}
+
+.document-image-stack > .document-image-block[data-image-stack-member='true']
+  > .document-ocr-translation-layer {
+  /* 所有 OCR 译文都必须位于全部底图之上，避免上层图片遮住底层图片的译文。 */
+  z-index: 10000;
+}
+
 .document-page[data-layout='translation-flow'] .document-image-block[data-ocr-translation='true'] > .document-page-image {
   /* OCR 覆盖层参与流式布局，底图绝对定位并固定为原图高度，不能被容器增长拉伸。 */
   pointer-events: none;
@@ -1713,6 +2239,8 @@ body {
   /* 横向滚动仍由该容器承担；纵向明确裁切，避免纵向滚动条挤占布局并截断末行底边。 */
   overflow-x: auto;
   overflow-y: clip;
+  /* 末行外边界绘制在盒模型边缘，裁切容器需要留出 2px 安全区，否则底边会被裁掉。 */
+  padding-bottom: 2px;
 }
 
 .document-page[data-layout='translation-flow'] .document-text-run {
@@ -1751,14 +2279,7 @@ body {
   overflow: hidden;
   border: var(--border-width) solid var(--border-default);
   border-radius: var(--radius-control);
-  /* 译文允许向右扩展排版，但白色遮罩必须止于原 OCR 框，避免覆盖同一行右侧的原文。 */
-  background: linear-gradient(
-    to right,
-    var(--document-paper-bg) 0,
-    var(--document-paper-bg) var(--document-ocr-source-width, 100%),
-    transparent var(--document-ocr-source-width, 100%),
-    transparent 100%
-  );
+  background: var(--document-paper-bg);
   color: var(--document-paper-text);
   box-shadow: 0 8px 28px var(--panel-shadow);
   content-visibility: auto;
@@ -1777,10 +2298,10 @@ body {
   object-fit: contain;
 }
 
-/* 独立图片铺满预览栏宽度，并由原始宽高比撑开高度；不能沿用 PDF 页面的固定像素高度。 */
+/* 独立图片以原始像素宽度作为缩放基准；不能用百分比宽度叠加 zoom，否则浏览器会反向补偿尺寸。 */
 .document-preview-host[data-document-format='image'] .document-page[data-layout='absolute'] {
-  width: 100% !important;
-  max-width: 100%;
+  width: var(--document-page-width) !important;
+  max-width: none;
   aspect-ratio: var(--document-page-aspect-ratio);
   height: auto !important;
   min-height: 0 !important;
@@ -2135,14 +2656,8 @@ body {
   padding: calc(var(--document-ocr-padding-y, 2px) * var(--document-page-scale, 1))
     calc(var(--document-ocr-padding-x, 3px) * var(--document-page-scale, 1));
   border-radius: 2px;
-  /* 译文允许向右扩展排版，但白色遮罩必须止于原 OCR 框，避免覆盖同一行右侧的原文。 */
-  background: linear-gradient(
-    to right,
-    var(--document-paper-bg) 0,
-    var(--document-paper-bg) var(--document-ocr-source-width, 100%),
-    transparent var(--document-ocr-source-width, 100%),
-    transparent 100%
-  );
+  /* 定位容器只负责排版，白底由实际译文文字逐行绘制，避免遮罩继续沿用原文识别框。 */
+  background: transparent;
   color: var(--document-paper-text);
   font-size: calc(
     var(--document-ocr-font-size-pt, 12) * var(--document-page-scale, 1) * 1px
@@ -2151,6 +2666,34 @@ body {
   font-family: 'Noto Sans SC', "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", Arial, sans-serif;
   overflow-wrap: anywhere;
   text-align: left;
+}
+
+.document-ocr-region-text {
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  /* 每行白底随译文宽度变化，长译文换行后仍能完整遮住扫描原文。 */
+  background: var(--document-paper-bg);
+}
+
+/* 已识别但尚无译文的区域保留透明命中槽位，便于右键手改或单目标重译。 */
+.document-ocr-region[data-translation-state='untranslated'] {
+  min-height: calc(
+    var(--document-ocr-source-height, 0px) * var(--document-page-scale, 1)
+  );
+  border: var(--border-width) dashed var(--status-warning);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--status-warning) 8%, transparent);
+}
+
+.document-ocr-region[data-translation-state='untranslated']:hover,
+.document-ocr-region[data-translation-state='untranslated']:focus-within {
+  background: color-mix(in srgb, var(--status-warning) 14%, transparent);
+}
+
+.document-ocr-region[data-translation-state='untranslated'] .document-ocr-region-text {
+  display: block;
+  min-height: 1em;
+  background: transparent;
 }
 
 .document-ocr-region[data-status='pending'] {
@@ -2184,6 +2727,8 @@ body {
 .document-page[data-layout='translation-flow'] .document-table-block table {
   /* 译文列宽必须沿用原文列宽，固定布局可防止长译文改变列边界。 */
   table-layout: fixed;
+  /* 顶部边界由源 PDF 的独立分割线表示，表格自身不再重复补顶边。 */
+  border-top: 0;
   /* 最终外边界使用专用高对比语义色，避免与内部行线混在一起而视觉消失。 */
   border-bottom: 2px solid var(--document-table-boundary);
 }
@@ -2205,6 +2750,11 @@ body {
   border: var(--border-width) solid var(--border-default);
   overflow-wrap: break-word;
   word-break: normal;
+}
+
+.document-page[data-layout='translation-flow'] .document-table-block thead th {
+  /* 表头单元格的折叠顶边也会形成外框，必须与表格顶边一起归零。 */
+  border-top: 0;
 }
 
 .document-page[data-layout='translation-flow'] .document-table-block tbody tr:last-child td {
@@ -2256,6 +2806,104 @@ body {
   width: 100%;
   height: auto;
   object-fit: contain;
+}
+
+.document-table-block .document-table-cell-image-stack {
+  /* 叠放组只占一次单元格流式空间，宽高比取全部成员原始 bbox 的并集。 */
+  position: relative !important;
+  display: block;
+  box-sizing: border-box;
+  width: 100% !important;
+  height: auto !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  overflow: visible;
+  aspect-ratio: var(--document-table-cell-image-ratio, 1 / 1);
+  background: transparent;
+}
+
+.document-page[data-layout='translation-flow']
+.document-table-block
+.document-table-cell-image-stack
+> .document-image-block[data-table-cell-image='true'][data-image-stack-member='true'] {
+  /* 成员按并集边界换算为百分比坐标，随列宽缩放时仍保留原始覆盖位置。 */
+  position: absolute !important;
+  left: var(--document-table-cell-image-member-left, 0%) !important;
+  top: var(--document-table-cell-image-member-top, 0%) !important;
+  width: var(--document-table-cell-image-member-width, 100%) !important;
+  height: var(--document-table-cell-image-member-height, 100%) !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  margin: 0 !important;
+  overflow: hidden;
+  background: transparent;
+}
+
+.document-table-block
+.document-table-cell-image-stack
+.document-image-block[data-image-stack-member='true']
+.document-page-image {
+  /* 每层图片填满自身 bbox，并保持图片比例，不能被通用的 width:auto 规则拆开。 */
+  position: relative;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain;
+}
+
+.document-page[data-layout='translation-flow']
+.document-table-block
+.document-table-cell-image-stack
+> .document-text-block[data-table-cell-image-text='true'] {
+  /* 图片像素中已经烘焙了原文时，对应文本必须覆盖在原位；继续参与普通流会重复出现。 */
+  position: absolute !important;
+  left: var(--document-table-cell-image-text-left, 0%) !important;
+  top: var(--document-table-cell-image-text-top, 0%) !important;
+  width: var(--document-table-cell-image-text-width, 100%) !important;
+  max-width: none !important;
+  height: auto !important;
+  min-height: var(--document-table-cell-image-text-height, auto) !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow-wrap: anywhere;
+  overflow: visible !important;
+  z-index: 10001 !important;
+}
+
+.document-table-cell-image-stack
+> .document-text-block[data-table-cell-image-text='true']
+.document-text-run {
+  /* 原文字 bbox 的高度通常小于完整行盒；至少保留 1em 行高，避免译文被上下裁切。 */
+  display: inline-block;
+  vertical-align: top;
+  line-height: max(1em, var(--document-table-cell-image-text-height, 1em)) !important;
+  white-space: pre-wrap;
+}
+
+.document-table-cell-image-stack
+> .document-text-block[data-table-cell-image-text='true']::before {
+  /* 表格图片通常已烘焙原文；先以同区域背景色遮住旧字形，再在其上绘制译文。
+     遮罩尺寸取原文字 bbox，而不是译文实际行盒，避免误盖图片中的相邻行内容。 */
+  --document-table-cell-image-text-mask-padding: max(
+    1px,
+    calc(var(--document-table-cell-image-text-height, 0%) * 0.15)
+  );
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--document-table-cell-image-text-mask-padding, 1px));
+  left: calc(-1 * var(--document-table-cell-image-text-mask-padding, 1px));
+  width: calc(
+    var(--document-table-cell-image-text-mask-width, 100%) +
+    var(--document-table-cell-image-text-mask-padding, 1px) +
+    var(--document-table-cell-image-text-mask-padding, 1px)
+  );
+  height: calc(
+    var(--document-table-cell-image-text-mask-height, 0px) +
+    var(--document-table-cell-image-text-mask-padding, 1px) +
+    var(--document-table-cell-image-text-mask-padding, 1px)
+  );
+  background: var(--document-table-cell-image-text-mask-color);
+  pointer-events: none;
+  z-index: -1;
 }
 
 .document-page[data-layout='translation-flow']
@@ -2323,13 +2971,22 @@ body {
   border-left: var(--document-line-thickness, 1px) solid var(--document-line-color, var(--border-default));
 }
 
+.document-shape-block[data-structural-line='true'][data-line-orientation='horizontal'] {
+  /* 结构框线与表格外边界保持同一语义色和线宽，细正文下划线不受影响。 */
+  border-top: 2px solid var(--document-table-boundary);
+}
+
+.document-shape-block[data-structural-line='true'][data-line-orientation='vertical'] {
+  border-left: 2px solid var(--document-table-boundary);
+}
+
 .document-page[data-layout='translation-flow'] .document-shape-block[data-line-orientation='horizontal'] {
   /* 普通分隔线脱离普通流，沿用 PDF 原始起止位置，不能被 flex 容器拉伸成整页宽。 */
   position: absolute !important;
   top: calc(
     var(--document-shape-top, 0px) * var(--document-page-scale, 1) +
     var(--document-shape-flow-offset, 0px)
-  );
+  ) !important;
   pointer-events: none;
   width: calc(
     var(--document-shape-width, 100%) * var(--document-page-scale, 1)
@@ -2346,7 +3003,7 @@ body {
   top: calc(
     var(--document-shape-top, 0px) * var(--document-page-scale, 1) +
     var(--document-shape-flow-offset, 0px)
-  );
+  ) !important;
   pointer-events: none;
   width: var(--document-line-thickness, 1px) !important;
   height: calc(var(--document-shape-height, 0px) * var(--document-page-scale, 1)) !important;
@@ -2388,6 +3045,8 @@ body {
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   gap: var(--space-1);
   padding: var(--space-2) var(--space-4);
   border-top: var(--border-width) solid var(--border-default);
@@ -2398,9 +3057,15 @@ body {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
+  min-width: 0;
+  min-height: 0;
+  max-height: 4.5em;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   gap: var(--space-3);
   color: var(--text-secondary);
   font-size: var(--font-size-caption);
+  line-height: 1.5;
 }
 
 .document-progress-copy > #document-progress-stage,
@@ -2420,7 +3085,7 @@ body {
   width: 0;
   height: 100%;
   border-radius: inherit;
-  background: var(--accent-gradient);
+  background: var(--button-bg);
   transition: width var(--duration-normal) var(--ease-standard);
 }
 
@@ -2471,32 +3136,41 @@ body {
 }
 
 @media (max-width: 620px) {
-  .document-export-dialog {
-    width: calc(100vw - var(--space-4));
-    max-height: calc(100vh - var(--space-4));
+  .document-dialog {
+    max-height: calc(100vh - var(--space-6));
   }
 
-  .document-export-content {
+  .document-dialog-content {
     gap: var(--space-3);
     padding: var(--space-4);
   }
 
-  .document-export-layouts,
   .document-export-summary-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .document-export-actions {
+  .document-dialog-actions {
     flex-direction: column-reverse;
   }
 
-  .document-export-actions button {
+  .document-dialog-actions button {
     width: 100%;
   }
 
   .document-toolbar-main {
     align-items: stretch;
-    flex-direction: column;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .document-file-tabs-shell {
+    flex: 0 1 auto;
+    width: 100%;
+  }
+
+  /* 纵向主轴不能沿用桌面的 260px 文件名基准，否则会吞掉纸张区。@author zhenghq */
+  .document-file-identity {
+    flex: 0 1 auto;
   }
 
   .document-toolbar-actions {
@@ -2504,15 +3178,42 @@ body {
   }
 
   .document-toolbar-meta {
-    align-items: flex-start;
+    align-items: stretch;
     flex-direction: column;
   }
 
-  .document-toolbar-display-controls {
+  .document-toolbar-menu-bar {
     width: 100%;
+    flex-wrap: wrap;
   }
 
-  .document-reading-controls {
+  .document-toolbar-menu {
+    flex: 1 1 auto;
+  }
+
+  .document-toolbar-menu-trigger {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .document-toolbar-menu-panel {
+    position: fixed;
+    top: calc(var(--titlebar-height) + var(--space-2));
+    right: var(--space-3);
+    left: var(--space-3);
+    width: auto;
+    max-width: none;
+    max-height: min(70vh, 520px);
+    overflow-y: auto;
+    transform: none;
+  }
+
+  .document-toolbar-menu[data-menu-align='end'] .document-toolbar-menu-panel {
+    right: var(--space-3);
+    left: var(--space-3);
+  }
+
+  .document-toolbar-menu-section .document-reading-controls {
     width: 100%;
   }
 
@@ -2548,19 +3249,6 @@ body {
 
   .document-history-confirm-dialog {
     width: calc(100vw - var(--space-6));
-    max-height: min(80vh, 560px);
-  }
-
-  .document-history-confirm-content {
-    padding: var(--space-4);
-  }
-
-  .document-history-confirm-actions {
-    flex-direction: column-reverse;
-  }
-
-  .document-history-confirm-actions button {
-    width: 100%;
   }
 
   .document-upload-panel {
@@ -2581,7 +3269,8 @@ body {
   }
 
   .document-drop-zone {
-    min-height: 210px;
+    min-height: 170px;
+    margin-top: var(--space-4);
     padding: var(--space-4);
   }
 
@@ -2610,6 +3299,61 @@ body {
   .document-workbench-primary {
     align-items: stretch;
     flex-direction: column;
+    gap: var(--space-2);
+  }
+}
+
+/* 短窗口优先留出纸张高度；工具可滚动，展开层固定定位避免被工具区裁切。@author zhenghq */
+@media (max-height: 600px) {
+  .document-toolbar {
+    min-height: 0;
+    max-height: 25vh;
+    overflow-y: auto;
+  }
+
+  .document-workbench-header {
+    min-height: 0;
+    max-height: 25vh;
+    overflow-y: auto;
+  }
+
+  .document-columns[data-view-mode='spread'] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .document-column {
+    border-right: var(--border-width) solid var(--border-default);
+    border-bottom: 0;
+  }
+
+  .document-column:last-child {
+    border-right: 0;
+  }
+
+  .document-toolbar-menu-panel,
+  .document-toc-list,
+  .document-history-popover {
+    position: fixed;
+    top: 50%;
+    right: var(--space-3);
+    left: var(--space-3);
+    width: auto;
+    max-width: 440px;
+    max-height: 70vh;
+    overflow-y: auto;
+    transform: translateY(-50%);
+  }
+
+  /* 不建立 transform 包含块，使目录的 fixed 定位仍相对视口。@author zhenghq */
+  .document-toolbar-menu-panel {
+    top: calc(var(--titlebar-height) + var(--space-2));
+    transform: none;
+  }
+
+  .document-toolbar-menu[data-menu-align='end'] .document-toolbar-menu-panel {
+    right: var(--space-3);
+    left: var(--space-3);
   }
 }
 
@@ -2618,13 +3362,16 @@ body {
     transition: none;
   }
 
-  .document-export-progressbar {
-    transition: none;
-  }
-
+  .document-export-progressbar,
+  .document-drop-zone,
+  .document-toolbar-menu-trigger::after,
   .document-file-tab,
   .document-history-delete,
   .document-history-confirm-dialog {
     transition: none;
+  }
+
+  .document-page-scroll {
+    scroll-behavior: auto;
   }
 }

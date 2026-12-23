@@ -1,7 +1,8 @@
-import { LANGUAGES, langLabel } from '../../shared/langs'
+import { LANGUAGES, langLabel, localizedLanguages } from '../../shared/langs'
 import {
-  isTranslationProviderAvailable,
-  TRANSLATION_PROVIDERS,
+  getTranslationChannels,
+  isTranslationChannelAvailable,
+  translationChannelLabel,
   translationProviderLabel
 } from '../../shared/translationProviders'
 import {
@@ -22,10 +23,18 @@ import type {
   PronunciationVariant,
   Settings,
   TranslateDeltaPayload,
-  TranslatePayload
+  TranslatePayload,
+  TranslationHistoryEntry
 } from '../../shared/types'
 import { MANUAL_TRANSLATION_MAX_CHARS } from '../../shared/types'
-import { POPUP_AUTO_SIZE_LIMITS } from '../../shared/popupAutoSize'
+import {
+  POPUP_AUTO_SIZE_LIMITS,
+  isCompactPopupHeight,
+  resolveNaturalHeightWithWorkspaceOverflow
+} from '../../shared/popupAutoSize'
+import { bindPopupMenu } from './popupMenu'
+import { createPopupHistoryRows, searchPopupHistory } from './popupHistoryList'
+import { bindPopupTooltips } from './popupTooltip'
 import { createThrottledScheduler } from '../../shared/throttledScheduler'
 import {
   parsePronunciationWord,
@@ -43,6 +52,7 @@ import {
 } from '../../shared/progressiveReveal'
 import {
   createSpeechController,
+  hasEdgeSpeechText,
   resolveSpeechLanguage,
   type SpeechController,
   type SpeechSynthesisLike,
@@ -60,12 +70,15 @@ import {
   beginPronunciationLookup,
   closePronunciationCard,
   createPronunciationCardState,
+  selectPronunciationVariant,
   settlePronunciationLookup,
   type PronunciationCardContext,
   type PronunciationCardState
 } from './pronunciationCard'
+import { computePronunciationCardPlacement } from './pronunciationCardPosition'
 import {
   createPronunciationClickGate,
+  createPronunciationInteractionDeduper,
   shouldLookupPronunciationWord
 } from './pronunciationInteraction'
 import {
@@ -90,31 +103,75 @@ function t(key: string, params?: Record<string, string | number>): string {
   return localeRuntime.translator.t(key, params)
 }
 
+const languagePickerEl = document.getElementById('language-picker') as HTMLElement
+const popupMenuAnchor = document.getElementById('popup-menu-anchor') as HTMLElement
 const sourceLangEl = document.getElementById('source-lang') as HTMLSelectElement
 const targetLangEl = document.getElementById('target-lang') as HTMLSelectElement
 const selectionViewEl = document.getElementById('selection-view') as HTMLElement
 const manualViewEl = document.getElementById('manual-view') as HTMLElement
+const historyViewEl = document.getElementById('history-view') as HTMLElement
+const historyTitleEl = document.getElementById('history-title') as HTMLElement
+const historyListEl = document.getElementById('history-list') as HTMLElement
+const historySearchEl = document.getElementById('history-search') as HTMLInputElement
+const historyEmptyEl = document.getElementById('history-empty') as HTMLElement
+const historyStatusEl = document.getElementById('history-status') as HTMLElement
+const historyMenuAnchor = document.getElementById('history-menu-anchor') as HTMLElement
+const historyMenuToggle = document.getElementById('history-menu-toggle') as HTMLButtonElement
+const historyMenuEl = document.getElementById('history-menu') as HTMLElement
+const historyConfirmEl = document.getElementById('history-confirm') as HTMLElement
+const historyConfirmMessage = document.getElementById('history-confirm-message') as HTMLElement
+const historyConfirmCancel = document.getElementById('history-confirm-cancel') as HTMLButtonElement
+const historyConfirmRemove = document.getElementById('history-confirm-remove') as HTMLButtonElement
+const historyCategories = {
+  unstarred: document.getElementById('history-unstarred') as HTMLButtonElement,
+  starred: document.getElementById('history-starred') as HTMLButtonElement
+}
+const historyCounts = {
+  unstarred: document.getElementById('history-unstarred-count') as HTMLElement,
+  starred: document.getElementById('history-starred-count') as HTMLElement
+}
+const historyClearUnfavoritedBtn = document.getElementById('history-clear-unfavorited') as HTMLButtonElement
+const historyBtn = document.getElementById('open-history') as HTMLButtonElement
+const historyMenu = bindPopupMenu(historyMenuToggle, historyMenuEl)
 const sourceSectionHeadEl = document.getElementById('source-section-head') as HTMLElement
 const resultEl = document.getElementById('result') as HTMLElement
 const originalEl = document.getElementById('original') as HTMLElement
 const readOriginalBtn = document.getElementById('read-original') as HTMLButtonElement
+const sourcePlayIcons = readOriginalBtn.querySelectorAll('.source-speech-play-icon')
+const sourceStopIcon = readOriginalBtn.querySelector('.source-speech-stop-icon') as SVGElement
+const selectionSourceActionsEl = document.getElementById('selection-source-actions') as HTMLElement
+const selectionSourceGroupEl = document.getElementById('selection-source-group') as HTMLElement
+const copyOriginalBtn = document.getElementById('copy-original') as HTMLButtonElement
+const clearSelectionBtn = document.getElementById('clear-selection') as HTMLButtonElement
+const favoriteSelectionBtn = document.getElementById('favorite-selection') as HTMLButtonElement
+const resultSectionLabelEl = document.getElementById('result-section-label') as HTMLElement
+const selectionProviderSlotEl = document.getElementById('selection-provider-slot') as HTMLElement
+const selectionResultActionsEl = document.getElementById('selection-result-actions') as HTMLElement
+const retranslateSelectionBtn = document.getElementById('retranslate-selection') as HTMLButtonElement
+const toggleTranslationBtn = document.getElementById('toggle-translation') as HTMLButtonElement
+const providerBarEl = document.getElementById('popup-provider-bar') as HTMLElement
+const footerProviderSlotEl = document.getElementById('footer-provider-slot') as HTMLElement
+const footerActionsEl = document.getElementById('footer-actions') as HTMLElement
 const pronunciationCardEl = document.getElementById('pronunciation-card') as HTMLElement
-const translationPronunciationCardEl = document.getElementById('translation-pronunciation-card') as HTMLElement
-/** 音标卡在原文插槽中的原始父元素，切换到译文后关闭时需要归还。 */
-const sourcePronunciationCardSlot = pronunciationCardEl.parentElement
+/** 音标卡浮层的定位基准：弹窗根节点。 */
+const popupRootEl = document.getElementById('popup') as HTMLElement
+const popupResizeHandleEl = document.getElementById('popup-resize-handle') as HTMLElement
 const pronunciationWordEl = document.getElementById('pronunciation-word') as HTMLElement
 const pronunciationVariantsEl = document.getElementById('pronunciation-variants') as HTMLElement
 const pronunciationCloseBtn = document.getElementById('pronunciation-close') as HTMLButtonElement
 const statusEl = document.getElementById('status') as HTMLElement
 const translationProviderEl = document.getElementById('translation-provider') as HTMLSelectElement
 const copyBtn = document.getElementById('copy') as HTMLButtonElement
-const manualCopyBtn = document.getElementById('manual-copy') as HTMLButtonElement
 const manualModeBtn = document.getElementById('manual-mode') as HTMLButtonElement
 const speakBtn = document.getElementById('speak') as HTMLButtonElement
-const speakPlayIcon = speakBtn.querySelector('.speak-play-icon') as SVGElement
+const speakPlayIcons = speakBtn.querySelectorAll('.speak-play-icon')
 const speakStopIcon = speakBtn.querySelector('.speak-stop-icon') as SVGElement
 const speakLabelEl = document.getElementById('speak-label') as HTMLElement
 const manualSourceEl = document.getElementById('manual-source') as HTMLTextAreaElement
+const manualSourceActionsEl = document.getElementById('manual-source-actions') as HTMLElement
+const manualSourceEndEl = document.getElementById('manual-source-end') as HTMLElement
+const manualProviderSlotEl = document.getElementById('manual-provider-slot') as HTMLElement
+const manualResultActionsEl = document.getElementById('manual-result-actions') as HTMLElement
 const manualClearBtn = document.getElementById('manual-clear') as HTMLButtonElement
 const manualCountEl = document.getElementById('manual-count') as HTMLElement
 const manualSubmitBtn = document.getElementById('manual-submit') as HTMLButtonElement
@@ -124,13 +181,19 @@ const ocrSourceEl = document.getElementById('ocr-source') as HTMLElement
 const ocrSourceLabelEl = document.getElementById('ocr-source-label') as HTMLElement
 const ocrSourceTextEl = document.getElementById('ocr-source-text') as HTMLElement
 const ocrEngineBadgeEl = document.getElementById('ocr-engine-badge') as HTMLElement
-const ocrCopyBtn = document.getElementById('ocr-copy') as HTMLButtonElement
 const pinBtn = document.getElementById('pin') as HTMLButtonElement
-const pinLabelEl = document.getElementById('pin-label') as HTMLElement
 const webReaderBtn = document.getElementById('open-web-reader') as HTMLButtonElement
 const documentTranslationBtn = document.getElementById('open-document-translation') as HTMLButtonElement
 const settingsBtn = document.getElementById('open-settings') as HTMLButtonElement
 const closeBtn = document.getElementById('close') as HTMLButtonElement
+const popupMenu = bindPopupMenu(
+  document.getElementById('popup-menu-toggle') as HTMLButtonElement,
+  document.getElementById('popup-menu') as HTMLElement
+)
+const popupTooltips = bindPopupTooltips(
+  document.getElementById('popup') as HTMLElement,
+  document.getElementById('popup-tooltip') as HTMLElement
+)
 
 let lastTranslation = ''
 let lastOriginal = ''
@@ -142,6 +205,15 @@ let selectionOriginalSpeechLanguage = 'auto'
 let selectionTargetLangCode = ''
 let selectionProvider: TranslatePayload['provider'] | undefined
 let currentSelectionOrigin: TranslatePayload['origin'] = 'selection'
+let selectionLoading = false
+let translationCollapsed = false
+let selectionToolbarRetranslation: object | null = null
+/** 收藏关联属于单次成功结果；即使后续翻译返回同一个 ID，也不会复用旧关联对象。 */
+interface TranslationHistoryLink {
+  id: string
+  entry: TranslationHistoryEntry | null
+  busy: 'loading' | 'writing' | null
+}
 let manualStatus = ''
 let manualSourceLangCode: string | null = null
 let manualTargetLangCode = ''
@@ -149,13 +221,41 @@ let manualProvider: TranslatePayload['provider'] | undefined
 let statusTimer: ReturnType<typeof setTimeout> | null = null
 let pinned = false
 let currentSettings: Settings | null = null
+/** 保留已知通道的原始模型名，避免模型删除后仍展示的译文丢失来源；不缓存本地化前缀。 @author zhenghq */
+const popupAiModelNames = new Map<string, string>()
 let documentTranslationCapability: DocumentPlatformCapability | null = null
 let mode: 'selection' | 'manual' = 'selection'
+/** 历史面板是否打开；独立于翻译模式，关闭后恢复此前视图。 */
+let historyOpen = false
+/** 当前从主进程加载的统一翻译历史。 */
+let translationHistory: TranslationHistoryEntry[] = []
+/** 历史列表请求序号，用于丢弃迟到的旧响应。 */
+let historyLoadSequence = 0
+type HistoryCategory = keyof typeof historyCategories
+type HistoryRemoval = { action: 'clear' } | { action: 'delete'; id: string }
+type HistoryWrite = HistoryRemoval | { action: 'favorite'; id: string }
+const historyCategoryState: Record<HistoryCategory, { query: string; expandedId: string | null; scrollTop: number }> = {
+  unstarred: { query: '', expandedId: null, scrollTop: 0 },
+  starred: { query: '', expandedId: null, scrollTop: 0 }
+}
+let historyCategory: HistoryCategory = 'unstarred'
+let historyConfirmation: { request: HistoryRemoval; trigger: HTMLButtonElement } | null = null
+let historyWriting = false
 let manualState: ManualTranslationState = createManualTranslationState()
 let selectionSpeechLanguage = ''
 let manualSpeechLanguage = ''
 let speechOperationId = 0
 let lastRequestedAutoSize = { width: 0, height: 0 }
+/** 人工缩放之后禁用任何内容触发的自动尺寸测量。 */
+let manuallySized = false
+/** 用户拖动角标时的起始指针及窗口尺寸；置空表示不在拖拽。 */
+let popupResizeDrag: {
+  pointerId: number
+  screenX: number
+  screenY: number
+  width: number
+  height: number
+} | null = null
 /** 划词结果的渐进展示状态。 */
 let selectionReveal: ProgressiveRevealState = createProgressiveRevealState()
 /** 手动翻译结果的渐进展示状态。 */
@@ -167,6 +267,8 @@ let revealSequence = 0
 let selectionRevealRequestId = 0
 /** 音标卡当前状态。 */
 let pronunciationCard: PronunciationCardState = createPronunciationCardState()
+/** 音标卡浮层当前贴靠的触发词元素。 */
+let pronunciationAnchorEl: HTMLElement | null = null
 /** 当前音标查询序号；关闭或切换单词后旧结果会被丢弃。 */
 let pronunciationLookupSequence = 0
 /** 当前音标查询对应的主进程请求 ID。 */
@@ -196,6 +298,10 @@ const translationClickGate = createPronunciationClickGate({
   schedule: (callback) => window.setTimeout(callback, 250),
   cancel: (timer) => window.clearTimeout(timer as number)
 })
+/** 原文与译文共用的同词短时去重器，避免一次交互被重复激活。 */
+const pronunciationInteractionDeduper = createPronunciationInteractionDeduper({
+  windowMs: 350
+})
 /** 译文区指针按下位置，用于区分单击与拖拽。 */
 let translationPointerStart: { x: number; y: number } | null = null
 /** 最近一次译文指针移动距离。 */
@@ -216,7 +322,17 @@ const systemSpeechController: SpeechController = createSpeechController({
 })
 const edgeSpeechController: EdgePlaybackController = createEdgePlaybackController({
   getMessage: (key: string) => t(key),
-  synthesize: (text, language, signal, ipa) => {
+  /**
+   * 发起可取消的 Edge 片段合成请求。
+   * @param text 待合成的文本片段。
+   * @param language 朗读语言。
+   * @param signal 当前片段的取消信号。
+   * @param ipa 可选 IPA 音标。
+   * @param chunk 播放目标和片段序号，用于诊断。
+   * @returns 合成结果，或已取消状态。
+   * @author zhenghq
+   */
+  synthesize: (text, language, signal, ipa, chunk) => {
     const requestId = `${Date.now()}-${Math.random().toString(16).slice(2)}`
     let aborted = signal?.aborted === true
 
@@ -233,7 +349,7 @@ const edgeSpeechController: EdgePlaybackController = createEdgePlaybackControlle
     signal?.addEventListener('abort', abort, { once: true })
     if (aborted) return Promise.resolve({ ok: false, error: t('popup.edgeSpeechCancelled') })
     return window.api
-      .synthesizeEdgeSpeech(text, language, requestId, ipa)
+      .synthesizeEdgeSpeech(text, language, requestId, ipa, chunk)
       .then((result) => aborted
         ? { ok: false, error: t('popup.edgeSpeechCancelled') }
         : result)
@@ -361,8 +477,9 @@ function isSpeechPlaying(): boolean {
  * @author zhenghq
  */
 async function initializeSelectors(): Promise<void> {
-  const sourceOptions = [{ code: 'auto', label: t('popup.autoDetect') }, ...LANGUAGES]
-  const targetOptions = [{ code: 'auto', label: t('popup.autoBilingual') }, ...LANGUAGES]
+  const languages = localizedLanguages(localeRuntime.locale)
+  const sourceOptions = [{ code: 'auto', label: t('popup.autoDetect') }, ...languages]
+  const targetOptions = [{ code: 'auto', label: t('popup.autoBilingual') }, ...languages]
   for (const language of sourceOptions) sourceLangEl.add(new Option(language.label, language.code))
   for (const language of targetOptions) targetLangEl.add(new Option(language.label, language.code))
   const settings = await window.api.getSettings()
@@ -374,7 +491,26 @@ async function initializeSelectors(): Promise<void> {
 }
 
 /**
- * 根据设置渲染翻译 API 选项并回显首选项。
+ * 复用共享名称与现有 AI 词条，保留已删除模型的名称以展示尚存的译文来源。
+ * @param id 通道或旧 API 标识。
+ * @param settings 当前完整设置。
+ * @returns 当前界面语言下的通道名称。
+ * @author zhenghq
+ */
+function popupTranslationChannelLabel(id: string, settings: Settings): string {
+  const label = translationChannelLabel(id, settings, localeRuntime.locale)
+  if (!id.startsWith('ai:')) return label
+  const model = settings.aiTranslationModels.find((item) => `ai:${item.id}` === id)
+  if (model) popupAiModelNames.set(id, model.name)
+  const modelName = popupAiModelNames.get(id)
+  const aiLabel = translationProviderLabel('ai', localeRuntime.locale)
+  return modelName
+    ? `${aiLabel}（${modelName}）`
+    : aiLabel
+}
+
+/**
+ * 根据设置按用户顺序渲染独立模型和 API，自动选项固定置顶。
  * @param settings 当前完整设置。
  * @returns 无返回值。
  * @author zhenghq
@@ -382,50 +518,65 @@ async function initializeSelectors(): Promise<void> {
 function renderTranslationProviderOptions(settings: Settings): void {
   translationProviderEl.replaceChildren()
   translationProviderEl.add(new Option(t('popup.autoSelect'), 'auto'))
-  for (const provider of TRANSLATION_PROVIDERS) {
-    const available = isTranslationProviderAvailable(provider.id, settings)
-    const providerLabel = translationProviderLabel(provider.id, localeRuntime.locale)
+  for (const channel of getTranslationChannels(settings)) {
+    const available = isTranslationChannelAvailable(channel.id, settings)
+    const providerLabel = popupTranslationChannelLabel(channel.id, settings)
     const option = new Option(
       available ? providerLabel : t('popup.providerDisabledLabel', { provider: providerLabel }),
-      provider.id
+      channel.id
     )
     option.disabled = !available
     translationProviderEl.add(option)
   }
-  translationProviderEl.value = settings.preferredTranslationProvider
+  translationProviderEl.value = normalizePopupTranslationPreference(settings.preferredTranslationProvider, settings)
   if (!translationProviderEl.value) translationProviderEl.value = 'auto'
-  renderTranslationProviderResult()
+  renderTranslationProviderResult(
+    mode === 'manual' ? manualProvider : selectionProvider,
+    mode === 'manual' ? manualChannelId : selectionChannelId
+  )
 }
 
 /**
  * 显示首选翻译 API 与实际命中的翻译通道。
  * @param actualProvider 本次实际完成翻译的 API。
+ * @param channelId 本次实际完成翻译的具体模型通道，优先于旧 API 字段。
  * @returns 无返回值。
  * @author zhenghq
  */
-function renderTranslationProviderResult(actualProvider?: TranslatePayload['provider']): void {
-  const preferredProvider = currentSettings?.preferredTranslationProvider ?? 'auto'
+function renderTranslationProviderResult(
+  actualProvider?: TranslatePayload['provider'],
+  channelId?: TranslatePayload['channelId']
+): void {
+  if (!currentSettings) return
+  const preferredProvider = translationProviderEl.value || 'auto'
   const selectedOption = translationProviderEl.selectedOptions[0]
   if (!selectedOption) return
-  const preferredLabel = translationProviderLabel(preferredProvider, localeRuntime.locale)
-  if (!actualProvider) {
-    selectedOption.textContent = preferredLabel
+  const preferredLabel = popupTranslationChannelLabel(preferredProvider, currentSettings)
+  const actualChannel = channelId || actualProvider
+  if (!actualChannel) {
+    selectedOption.textContent = selectedOption.disabled
+      ? t('popup.providerDisabledLabel', { provider: preferredLabel })
+      : preferredLabel
     translationProviderEl.title = t('popup.providerPreferred', { provider: preferredLabel })
     return
   }
-  const actualLabel = translationProviderLabel(actualProvider, localeRuntime.locale)
+  const actualLabel = popupTranslationChannelLabel(actualChannel, currentSettings)
+  // 旧结果只携带 ai 时无法断言命中具体模型，不凭当前首选臆测同类降级。
+  const legacyAiResult = !channelId && actualProvider === 'ai' && preferredProvider.startsWith('ai:')
   if (preferredProvider === 'auto') {
     selectedOption.textContent = t('popup.providerAutoActualShort', { provider: actualLabel })
     translationProviderEl.title = t('popup.providerAutoActual', { provider: actualLabel })
-  } else if (preferredProvider !== actualProvider) {
+  } else if (preferredProvider !== actualChannel && !legacyAiResult) {
     selectedOption.textContent = `${preferredLabel} → ${actualLabel}`
     translationProviderEl.title = t('popup.providerFallbackActual', {
       preferred: preferredLabel,
       actual: actualLabel
     })
   } else {
-    selectedOption.textContent = preferredLabel
-    translationProviderEl.title = t('popup.providerPreferredActual', { provider: preferredLabel })
+    selectedOption.textContent = legacyAiResult ? actualLabel : preferredLabel
+    translationProviderEl.title = t('popup.providerPreferredActual', {
+      provider: legacyAiResult ? actualLabel : preferredLabel
+    })
   }
 }
 
@@ -436,20 +587,22 @@ function renderTranslationProviderResult(actualProvider?: TranslatePayload['prov
  * @author zhenghq
  */
 function flashStatus(message: string, durationMs = 1400): void {
-  statusEl.textContent = message
+  const target = historyOpen ? historyStatusEl : statusEl
+  target.textContent = message
   if (statusTimer) clearTimeout(statusTimer)
   statusTimer = setTimeout(() => {
-    statusEl.textContent = mode === 'manual' ? manualStatus : selectionStatus
+    target.textContent = target === historyStatusEl ? '' : mode === 'manual' ? manualStatus : selectionStatus
     statusTimer = null
   }, durationMs)
 }
 
 /**
- * 获取当前模式下可以朗读的有效译文。
- * @returns 有效译文；当前没有可朗读内容时返回空字符串。
+ * 获取当前模式下可复制或朗读的有效译文。
+ * @returns 有效译文；当前没有可操作内容时返回空字符串。
  * @author zhenghq
  */
 function getCurrentTranslation(): string {
+  if (historyOpen) return ''
   if (mode === 'manual') {
     if (
       !manualState.translation
@@ -460,6 +613,12 @@ function getCurrentTranslation(): string {
     return manualState.translation
   }
   return lastTranslation
+}
+
+/** 返回当前视图的完整可操作原文，OCR 保留原始识别内容；无参数，历史视图返回空字符串。@author zhenghq */
+function getCurrentOriginal(): string {
+  if (historyOpen) return ''
+  return mode === 'manual' ? manualState.draft : currentSelectionOrigin === 'ocr' ? lastOcrText : lastOriginal
 }
 
 /**
@@ -486,7 +645,7 @@ function syncSpeechButton(): void {
   const disabled = !translation && !speaking
   speakBtn.disabled = disabled
   speakBtn.setAttribute('aria-pressed', String(pronunciationPlayback.activeTarget() === 'translation'))
-  // 按钮文字保持简短稳定，禁用或需要系统语音等细节通过 title 与 aria-label 表达。
+  // 图标工具栏的提示从 aria-label 读取。@author zhenghq
   speakLabelEl.textContent = speaking ? t('popup.speechStop') : t('popup.speechRead')
   const label = speaking
     ? t('popup.speechStop')
@@ -497,10 +656,10 @@ function syncSpeechButton(): void {
         : systemSpeechController.canSpeak(getCurrentSpeechLanguage())
         ? t('popup.speechRead')
         : t('popup.speechSystemUnavailable')
-  speakBtn.title = label
   speakBtn.setAttribute('aria-label', label)
-  speakPlayIcon.toggleAttribute('hidden', speaking)
+  for (const icon of speakPlayIcons) icon.toggleAttribute('hidden', speaking)
   speakStopIcon.toggleAttribute('hidden', !speaking)
+  syncSelectionToolbar()
 }
 
 /**
@@ -509,14 +668,87 @@ function syncSpeechButton(): void {
  * @author zhenghq
  */
 function syncSourceSpeechButton(): void {
-  const available = canUseSourcePronunciation() && Boolean(lastOriginal.trim())
+  const available = Boolean(getCurrentOriginal().trim())
   const active = pronunciationPlayback.activeTarget() === 'source'
-  readOriginalBtn.hidden = !available
   readOriginalBtn.disabled = !available
   readOriginalBtn.setAttribute('aria-pressed', String(active))
   const label = active ? t('popup.speechStop') : t('popup.readOriginal')
-  readOriginalBtn.title = label
   readOriginalBtn.setAttribute('aria-label', label)
+  for (const icon of sourcePlayIcons) icon.toggleAttribute('hidden', active)
+  sourceStopIcon.toggleAttribute('hidden', !active)
+}
+
+/** 判断是否展示划词与截图共用的翻译工具栏；无参数，返回可见状态。@author zhenghq */
+function isSelectionToolbarVisible(): boolean {
+  return mode === 'selection' && !historyOpen
+}
+
+/** 将既有控件移动到当前模式的约定插槽，并刷新折叠布局；无参数、无返回值。@author zhenghq */
+function placeTranslationToolbars(): void {
+  const selection = isSelectionToolbarVisible()
+  const manual = mode === 'manual' && !historyOpen
+  const providerSlot = manual ? manualProviderSlotEl : selection ? selectionProviderSlotEl : footerProviderSlotEl
+  if (providerBarEl.parentElement !== providerSlot) providerSlot.append(providerBarEl)
+  const actions = manual ? manualResultActionsEl : selection ? selectionResultActionsEl : footerActionsEl
+  if (speakBtn.parentElement !== actions) {
+    const anchor = selection ? retranslateSelectionBtn : null
+    actions.insertBefore(speakBtn, anchor)
+    actions.insertBefore(copyBtn, anchor)
+  }
+  const sourceGroup = manual ? manualSourceActionsEl : selectionSourceGroupEl
+  if (readOriginalBtn.parentElement !== sourceGroup) {
+    const anchor = manual ? manualClearBtn : clearSelectionBtn
+    sourceGroup.insertBefore(readOriginalBtn, anchor)
+    sourceGroup.insertBefore(copyOriginalBtn, anchor)
+  }
+  const favoriteSlot = manual ? manualSourceEndEl : selectionSourceActionsEl
+  if (favoriteSelectionBtn.parentElement !== favoriteSlot) {
+    favoriteSlot.insertBefore(favoriteSelectionBtn, manual ? manualCountEl : null)
+  }
+  selectionSourceActionsEl.hidden = !selection
+  selectionProviderSlotEl.hidden = !selection
+  selectionResultActionsEl.hidden = !selection
+  resultSectionLabelEl.hidden = true
+  resultEl.hidden = selection && translationCollapsed
+}
+
+/** 同步划词和手动工具栏的可用性和动态名称；无参数、无返回值。@author zhenghq */
+function syncSelectionToolbar(): void {
+  const selection = isSelectionToolbarVisible()
+  const manual = mode === 'manual' && !historyOpen
+  const visible = mode === 'selection' && !historyOpen
+  const hasOriginal = Boolean(getCurrentOriginal().trim())
+  const link = manual ? manualHistoryLink : selectionHistoryLink
+  const canFavorite = (selection || (manual && Boolean(getCurrentTranslation()))) && Boolean(link?.entry)
+  const starred = canFavorite && Boolean(link?.entry?.favorite)
+  syncSourceSpeechButton()
+  copyOriginalBtn.disabled = !getCurrentOriginal().trim()
+  clearSelectionBtn.disabled = !selection || Boolean(selectionClearPending)
+    || (!hasOriginal && !resultEl.textContent)
+  favoriteSelectionBtn.disabled = !canFavorite || Boolean(link?.busy) || historyWriting
+    || selectionHistoryLink?.busy === 'writing' || manualHistoryLink?.busy === 'writing'
+  favoriteSelectionBtn.setAttribute('aria-pressed', String(starred))
+  favoriteSelectionBtn.setAttribute('aria-label', t(starred ? 'popup.unfavoriteSelection' : 'popup.favoriteSelection'))
+  retranslateSelectionBtn.disabled = !selection || !hasOriginal || selectionLoading
+    || selectionResultsInvalidated || Boolean(selectionToolbarRetranslation || selectionClearPending)
+  toggleTranslationBtn.disabled = !selection || !resultEl.textContent
+  toggleTranslationBtn.setAttribute('aria-expanded', String(!translationCollapsed))
+  toggleTranslationBtn.setAttribute('aria-label', t(translationCollapsed ? 'popup.expandTranslation' : 'popup.collapseTranslation'))
+  // 各翻译来源在空态也保留相同的操作位置。@author zhenghq
+  if (manual || selection) copyBtn.hidden = false
+  else copyBtn.hidden = !visible || !lastTranslation
+  copyBtn.disabled = !getCurrentTranslation()
+  copyBtn.setAttribute('aria-label', t(manual ? 'popup.copyTranslation' : 'popup.copy'))
+}
+
+/** 折叠或展开译文正文并重新测量弹窗；无参数、无返回值。@author zhenghq */
+function toggleSelectionTranslation(): void {
+  if (toggleTranslationBtn.disabled) return
+  translationCollapsed = !translationCollapsed
+  if (translationCollapsed && pronunciationCard.context === 'translation') closePronunciation()
+  placeTranslationToolbars()
+  syncSelectionToolbar()
+  requestAutoResize()
 }
 
 /**
@@ -570,12 +802,12 @@ function setPronunciationInteraction(active: boolean): void {
 }
 
 /**
- * 判断当前模式是否允许展示原文音标和原文朗读。
+ * 判断当前模式是否支持划词正文的音标交互；无参数。
  * @returns 划词模式且不是 OCR 原文时返回 true。
  * @author zhenghq
  */
 function canUseSourcePronunciation(): boolean {
-  return mode === 'selection' && currentSelectionOrigin !== 'ocr'
+  return mode === 'selection' && !historyOpen && currentSelectionOrigin !== 'ocr'
 }
 
 /**
@@ -584,13 +816,6 @@ function canUseSourcePronunciation(): boolean {
  * @author zhenghq
  */
 function renderPronunciationCard(): void {
-  const sourceSlot = sourcePronunciationCardSlot
-  const targetSlot = pronunciationCard.context === 'translation'
-    ? translationPronunciationCardEl
-    : sourceSlot
-  if (targetSlot && pronunciationCardEl.parentElement !== targetSlot) {
-    targetSlot.append(pronunciationCardEl)
-  }
   const visible = mode === 'selection'
     && currentSelectionOrigin !== 'ocr'
     && pronunciationCard.status !== 'hidden'
@@ -610,6 +835,7 @@ function renderPronunciationCard(): void {
     loading.textContent = t('popup.pronunciationLoading')
     pronunciationVariantsEl.append(loading)
     renderPronunciationDefinitions(definitions)
+    positionPronunciationCard()
     requestAutoResize()
     return
   }
@@ -623,6 +849,7 @@ function renderPronunciationCard(): void {
     emptyRow.append(empty, fallback)
     pronunciationVariantsEl.append(emptyRow)
     renderPronunciationDefinitions(definitions)
+    positionPronunciationCard()
     requestAutoResize()
     return
   }
@@ -662,6 +889,7 @@ function renderPronunciationCard(): void {
     pronunciationVariantsEl.append(item)
   }
   renderPronunciationDefinitions(definitions)
+  positionPronunciationCard()
   requestAutoResize()
 }
 
@@ -681,6 +909,37 @@ function createPronunciationWordPlayButton(): HTMLButtonElement {
     : t('popup.pronunciationPlayWord', { word: pronunciationCard.word }))
   button.textContent = playing ? '■' : '▶'
   return button
+}
+
+/**
+ * 将音标卡浮层定位到触发词附近：优先下方、空间不足时翻到上方并夹进弹窗可视区。
+ * 触发词元素已随重新渲染离开文档时，立即关闭卡片避免浮层残影。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function positionPronunciationCard(): void {
+  if (pronunciationCardEl.hidden) return
+  const anchorEl = pronunciationAnchorEl
+  if (!anchorEl || !anchorEl.isConnected) {
+    closePronunciation()
+    return
+  }
+  const popupRect = popupRootEl.getBoundingClientRect()
+  const anchorRect = anchorEl.getBoundingClientRect()
+  const cardRect = pronunciationCardEl.getBoundingClientRect()
+  // 绝对定位相对弹窗内边距盒，坐标换算需扣除边框厚度。
+  const placement = computePronunciationCardPlacement({
+    anchorRect: {
+      left: anchorRect.left - popupRect.left - popupRootEl.clientLeft,
+      top: anchorRect.top - popupRect.top - popupRootEl.clientTop,
+      right: anchorRect.right - popupRect.left - popupRootEl.clientLeft,
+      bottom: anchorRect.bottom - popupRect.top - popupRootEl.clientTop
+    },
+    cardSize: { width: cardRect.width, height: cardRect.height },
+    popupSize: { width: popupRootEl.clientWidth, height: popupRootEl.clientHeight }
+  })
+  pronunciationCardEl.style.left = `${placement.left}px`
+  pronunciationCardEl.style.top = `${placement.top}px`
 }
 
 /**
@@ -790,6 +1049,47 @@ async function lookupPronunciation(
     pronunciationCard = settlePronunciationLookup(pronunciationCard, requestId, unavailable)
     renderPronunciationCard()
   }
+}
+
+/**
+ * 立即使用当前语音偏好播放单词，不等待音标或释义查询结果。
+ * @param word 待朗读的英文单词。
+ * @returns 播放启动完成后的 Promise。
+ * @author zhenghq
+ */
+async function playPronunciationWordImmediately(word: string): Promise<void> {
+  const parsed = parsePronunciationWord(word)
+  if (!parsed) return
+  const toggle = pronunciationPlayback.toggle('word')
+  if (toggle.action === 'stop') {
+    activeVariantId = null
+    renderPronunciationCard()
+    return
+  }
+  const lease = toggle.lease
+  if (!lease) return
+  wordPlaybackLease = lease
+  activeVariantId = null
+  renderPronunciationCard()
+  await fallbackWordSpeech(parsed.word, lease)
+}
+
+/**
+ * 并行启动单词释义查询与发音，任一流程失败都不阻塞另一流程。
+ * @param word 被点击的英文单词。
+ * @param context 音标卡所在的原文或译文区域。
+ * @param anchor 触发点击的单词节点。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function activatePronunciationWord(word: string, context: PronunciationCardContext, anchor: HTMLElement | null): void {
+  // 单击延迟执行；清空、折叠或切换模式后，旧词不再触发查词或播放。
+  const section = context === 'source' ? originalEl : resultEl
+  if (!canUseSourcePronunciation() || section.hidden || !anchor || !section.contains(anchor)) return
+  if (!pronunciationInteractionDeduper.claim(word, context)) return
+  pronunciationAnchorEl = anchor
+  void lookupPronunciation(word, context)
+  void playPronunciationWordImmediately(word)
 }
 
 /**
@@ -909,7 +1209,7 @@ function handleOriginalClick(event: MouseEvent): void {
     pointerTravel,
     clickCount: event.detail
   })) return
-  originalClickGate.click(() => void lookupPronunciation(word, 'source'))
+  originalClickGate.click(() => activatePronunciationWord(word, 'source', wordTarget))
 }
 
 /**
@@ -960,7 +1260,7 @@ function handleTranslationClick(event: MouseEvent): void {
     pointerTravel,
     clickCount: event.detail
   })) return
-  translationClickGate.click(() => void lookupPronunciation(word, 'translation'))
+  translationClickGate.click(() => activatePronunciationWord(word, 'translation', translationPronunciationWordTarget))
 }
 
 /**
@@ -1014,7 +1314,12 @@ async function startTextPlayback(
   const operationId = ++speechOperationId
   const resolvedLanguage = resolveSpeechLanguage(text, language)
   if (currentSettings?.speechProvider === 'edge') {
-    const result = await edgeSpeechController.start(text, resolvedLanguage)
+    if (!hasEdgeSpeechText(text)) {
+      finishPronunciationPlayback(target, lease)
+      flashStatus(t('rendererSpeech.error.noText'))
+      return
+    }
+    const result = await edgeSpeechController.start(text, resolvedLanguage, undefined, target)
     if (!lease.isCurrent()) return
     if (result.ok) {
       finishPronunciationPlayback(target, lease)
@@ -1055,13 +1360,15 @@ async function startTextPlayback(
  * @author zhenghq
  */
 function toggleSourcePlayback(): void {
-  const text = lastOriginal.trim()
+  const text = getCurrentOriginal().trim()
   if (!text) return
   const toggle = pronunciationPlayback.toggle('source')
   if (toggle.action === 'stop') return
   const lease = toggle.lease
   if (!lease) return
-  const language = selectionOriginalSpeechLanguage
+  const language = mode === 'manual'
+    ? (getCurrentTranslation() && manualSourceLangCode) || sourceLangEl.value
+    : selectionOriginalSpeechLanguage
   syncSourceSpeechButton()
   void startTextPlayback(text, language, 'source', lease)
 }
@@ -1085,8 +1392,8 @@ async function toggleWordPlayback(variantId?: string): Promise<void> {
   if (!lease) return
   wordPlaybackLease = lease
   const variant = variantId
-    ? pronunciationCard.variants.find((candidate) => candidate.id === variantId)
-    : pronunciationCard.variants.find((candidate) => candidate.hasAudio)
+    ? selectPronunciationVariant(pronunciationCard.variants, variantId)
+    : selectPronunciationVariant(pronunciationCard.variants)
   activeVariantId = variant?.id ?? null
   renderPronunciationCard()
   if (variant) {
@@ -1112,6 +1419,7 @@ async function toggleWordPlayback(variantId?: string): Promise<void> {
   const started = await startPronunciationSpeechFallback(word, {
     speechProvider: currentSettings?.speechProvider,
     variant,
+    isCurrent: () => lease.isCurrent(),
     edge: edgeSpeechController,
     system: systemSpeechController
   })
@@ -1163,28 +1471,31 @@ function playWordAudio(
     wordAudio = audio
     audio.src = url
     audio.preload = 'auto'
-    const finish = (): void => {
-      if (wordAudio === audio) releaseWordAudio()
-      finishPronunciationPlayback('word', lease)
-      resolve()
-    }
-    audio.onended = finish
-    audio.onerror = () => {
+    let fallbackStarted = false
+    /**
+     * 确保词典音频的 error 与 play 拒绝只触发一次 TTS 兜底。
+     * @returns 无返回值。
+     * @author zhenghq
+     */
+    const fallbackOnce = (): void => {
+      if (fallbackStarted) return
+      fallbackStarted = true
       if (!lease.isCurrent()) {
-        finish()
+        resolve()
         return
       }
       releaseWordAudio()
       void fallbackWordSpeech(pronunciationCard.word, lease, variant)
       resolve()
     }
-    audio.play().catch(() => {
-      if (lease.isCurrent()) {
-        releaseWordAudio()
-        void fallbackWordSpeech(pronunciationCard.word, lease, variant)
-      }
+    const finish = (): void => {
+      if (wordAudio === audio) releaseWordAudio()
+      finishPronunciationPlayback('word', lease)
       resolve()
-    })
+    }
+    audio.onended = finish
+    audio.onerror = fallbackOnce
+    audio.play().catch(fallbackOnce)
   })
 }
 
@@ -1204,6 +1515,7 @@ async function fallbackWordSpeech(
   const started = await startPronunciationSpeechFallback(word, {
     speechProvider: currentSettings?.speechProvider,
     variant,
+    isCurrent: () => lease.isCurrent(),
     edge: edgeSpeechController,
     system: systemSpeechController
   })
@@ -1250,6 +1562,7 @@ function togglePronunciationPlayback(
  * @author zhenghq
  */
 function syncLanguageSelectors(payload: TranslatePayload): void {
+  if (popupRetranslationRunning) return
   if (payload.sourcePreference) sourceLangEl.value = payload.sourcePreference
   if (payload.targetPreference) targetLangEl.value = payload.targetPreference
 }
@@ -1309,39 +1622,31 @@ function renderOcrSource(payload: TranslatePayload): void {
     ocrSourceTextEl.textContent = ''
     ocrEngineBadgeEl.hidden = true
     ocrEngineBadgeEl.textContent = ''
-    ocrCopyBtn.hidden = true
     return
   }
   ocrSourceEl.hidden = false
   if (payload.ocrCode === 'empty') {
     ocrSourceTextEl.textContent = t('popup.ocrEmpty')
-    ocrSourceTextEl.className = 'ocr-source-text ocr-empty'
-    ocrCopyBtn.hidden = true
+    ocrSourceTextEl.className = 'original ocr-source-text ocr-empty'
   } else if (payload.ocrCode === 'noise') {
     ocrSourceTextEl.textContent = t('popup.ocrNoise')
-    ocrSourceTextEl.className = 'ocr-source-text ocr-noise'
-    ocrCopyBtn.hidden = true
+    ocrSourceTextEl.className = 'original ocr-source-text ocr-noise'
   } else if (payload.ocrCode === 'permission') {
     ocrSourceTextEl.textContent = t('popup.ocrPermission')
-    ocrSourceTextEl.className = 'ocr-source-text ocr-error'
-    ocrCopyBtn.hidden = true
+    ocrSourceTextEl.className = 'original ocr-source-text ocr-error'
   } else if (payload.ocrCode === 'no-clipboard-image') {
     ocrSourceTextEl.textContent = t('popup.ocrNoClipboardImage')
-    ocrSourceTextEl.className = 'ocr-source-text ocr-error'
-    ocrCopyBtn.hidden = true
+    ocrSourceTextEl.className = 'original ocr-source-text ocr-error'
   } else if (payload.ocrCode === 'timeout') {
     ocrSourceTextEl.textContent = t('popup.ocrTimeout')
-    ocrSourceTextEl.className = 'ocr-source-text ocr-error'
-    ocrCopyBtn.hidden = true
+    ocrSourceTextEl.className = 'original ocr-source-text ocr-error'
   } else if (payload.ocrCode === 'engine-unavailable') {
     ocrSourceTextEl.textContent = t('popup.ocrEngineUnavailable')
-    ocrSourceTextEl.className = 'ocr-source-text ocr-error'
-    ocrCopyBtn.hidden = true
+    ocrSourceTextEl.className = 'original ocr-source-text ocr-error'
   } else if (payload.ocrText || payload.ocrRawText) {
     const ocrText = getOcrRawText(payload)
     ocrSourceTextEl.textContent = ocrText
-    ocrSourceTextEl.className = 'ocr-source-text'
-    ocrCopyBtn.hidden = !ocrText
+    ocrSourceTextEl.className = 'original ocr-source-text'
   } else {
     ocrSourceEl.hidden = true
     return
@@ -1361,13 +1666,17 @@ function renderOcrSource(payload: TranslatePayload): void {
  * @author zhenghq
  */
 function renderOcrLoading(payload: TranslatePayload): void {
+  // 识别完成后原文已经可用：保留正常原文样式，只让译文区域继续显示翻译中。
+  if (payload.ocrText || payload.ocrRawText) {
+    renderOcrSource(payload)
+    return
+  }
   resetOcrSourceState()
   ocrSourceEl.hidden = false
   ocrSourceTextEl.textContent = payload.original ?? t('popup.ocrRecognizing')
-  ocrSourceTextEl.className = 'ocr-source-text ocr-loading'
+  ocrSourceTextEl.className = 'original ocr-source-text ocr-loading'
   ocrEngineBadgeEl.textContent = 'OCR'
   ocrEngineBadgeEl.hidden = false
-  ocrCopyBtn.hidden = true
 }
 
 /**
@@ -1377,21 +1686,27 @@ function renderOcrLoading(payload: TranslatePayload): void {
  * @author zhenghq
  */
 function renderSelection(payload: TranslatePayload): void {
-  const visible = mode === 'selection'
+  const visible = mode === 'selection' && !historyOpen
+  const hasRecognizedOcr = payload.origin === 'ocr' && Boolean(payload.ocrText || payload.ocrRawText)
   if (visible) syncLanguageSelectors(payload)
+  if ((payload.origin ?? 'selection') !== currentSelectionOrigin
+    || (payload.loading && payload.requestId !== latestSelectionRequestId)) translationCollapsed = false
   if (payload.requestId !== undefined) latestSelectionRequestId = payload.requestId
   currentSelectionOrigin = payload.origin ?? 'selection'
+  selectionLoading = Boolean(payload.loading)
+  selectionHistoryLink = null
   sourceSectionHeadEl.hidden = payload.origin === 'ocr'
-  if (payload.origin !== 'ocr' && payload.original !== undefined) {
+  if (payload.origin !== 'ocr') {
     if (lastOriginal !== payload.original) {
       stopPronunciationPlayback()
       closePronunciation()
+      translationCollapsed = false
     }
-    lastOriginal = payload.original
+    lastOriginal = payload.original ?? ''
   }
+  placeTranslationToolbars()
   if (payload.origin === 'ocr') {
-    const ocrText = payload.ocrText ?? payload.ocrRawText
-    if (ocrText) lastOcrText = ocrText
+    lastOcrText = payload.ocrCode ? '' : getOcrRawText(payload)
   }
   if (payload.loading) {
     closePronunciation()
@@ -1400,6 +1715,7 @@ function renderSelection(payload: TranslatePayload): void {
     lastTranslation = ''
     selectionSpeechLanguage = ''
     selectionProvider = undefined
+    selectionChannelId = undefined
     selectionSourceLangCode = null
     selectionOriginalSpeechLanguage = 'auto'
     selectionTargetLangCode = payload.targetLang ?? ''
@@ -1408,14 +1724,13 @@ function renderSelection(payload: TranslatePayload): void {
       : t('popup.translating'))
     if (visible) renderTranslationProviderResult()
     resultEl.textContent = payload.origin === 'ocr'
-      ? (payload.original ?? t('popup.ocrRecognizing'))
+      ? (hasRecognizedOcr ? selectionStatus : (payload.original ?? t('popup.ocrRecognizing')))
       : (payload.loadingMessage ?? t('popup.translating'))
     resultEl.classList.add('loading')
     originalEl.textContent = payload.origin === 'ocr' ? '' : payload.original ?? ''
     if (payload.origin !== 'ocr' && payload.original !== undefined) {
       renderOriginalPronunciation(payload.original)
     }
-    copyBtn.hidden = true
     if (payload.origin === 'ocr') {
       renderOcrLoading(payload)
     } else {
@@ -1438,7 +1753,6 @@ function renderSelection(payload: TranslatePayload): void {
       stopProgressiveReveal()
       selectionReveal = settleProgressiveText(selectionReveal)
       renderRevealText('selection')
-      copyBtn.hidden = true
       selectionStatus = `${t('popup.translationFailed')}：${payload.error ?? t('common.unknownError')}`
       originalEl.textContent = payload.origin === 'ocr' ? '' : payload.original ?? ''
       if (payload.origin !== 'ocr' && payload.original !== undefined) {
@@ -1459,6 +1773,7 @@ function renderSelection(payload: TranslatePayload): void {
     lastTranslation = ''
     selectionSpeechLanguage = ''
     selectionProvider = undefined
+    selectionChannelId = undefined
     selectionSourceLangCode = null
     selectionOriginalSpeechLanguage = 'auto'
     selectionTargetLangCode = payload.targetLang ?? ''
@@ -1469,7 +1784,6 @@ function renderSelection(payload: TranslatePayload): void {
     if (payload.origin !== 'ocr' && payload.original !== undefined) {
       renderOriginalPronunciation(payload.original)
     }
-    copyBtn.hidden = true
     if (payload.origin === 'ocr') {
       renderOcrSource(payload)
     } else {
@@ -1491,17 +1805,28 @@ function renderSelection(payload: TranslatePayload): void {
   selectionOriginalSpeechLanguage = payload.detectedLang ?? payload.sourceLang ?? 'auto'
   selectionTargetLangCode = payload.targetLang ?? ''
   selectionProvider = payload.provider
+  selectionChannelId = payload.channelId
   selectionStatus = `${sourceName} → ${targetName}`
-  if (visible) renderTranslationProviderResult(selectionProvider)
+  if (visible) renderTranslationProviderResult(selectionProvider, selectionChannelId)
   const finalTranslation = payload.translation ?? ''
   lastTranslation = finalTranslation
+  if (finalTranslation && payload.historyId) {
+    selectionHistoryLink = { id: payload.historyId, entry: null, busy: 'loading' }
+    void loadTranslationHistory()
+  }
   selectionSpeechLanguage = payload.targetLang ?? targetLangEl.value
-  startProgressiveReveal('selection', finalTranslation, payload.channel === t('translate.channel.cached'))
+  if (payload.progressive === false) {
+    // 关闭流式开关时结果一次性返回：跳过逐字揭示，直接完整展示译文。
+    stopProgressiveReveal()
+    selectionReveal = settleProgressiveText({ ...selectionReveal, fullText: finalTranslation })
+    renderRevealText('selection')
+  } else {
+    startProgressiveReveal('selection', finalTranslation, payload.channel === t('translate.channel.cached'))
+  }
   originalEl.textContent = payload.origin === 'ocr' ? '' : payload.original ?? ''
   if (payload.origin !== 'ocr' && payload.original !== undefined) {
     renderOriginalPronunciation(payload.original)
   }
-  copyBtn.hidden = !visible || !lastTranslation
   if (visible) statusEl.textContent = selectionStatus
   if (payload.origin === 'ocr') {
     renderOcrSource(payload)
@@ -1598,14 +1923,7 @@ function renderRevealText(target: 'selection' | 'manual'): void {
     element.textContent = text
   }
   element.classList.toggle('streaming-cursor', state.visibleLength < state.fullText.length)
-  if (target === 'selection') {
-    copyBtn.hidden = !text || mode !== 'selection'
-    syncSpeechButton()
-  } else {
-    manualCopyBtn.hidden = !state.fullText || manualState.loading || Boolean(manualState.error) || manualState.stale
-    manualCopyBtn.disabled = manualCopyBtn.hidden
-    syncSpeechButton()
-  }
+  syncSpeechButton()
   requestAutoResize()
 }
 
@@ -1615,16 +1933,11 @@ function renderRevealText(target: 'selection' | 'manual'): void {
  * @author zhenghq
  */
 function renderManualState(): void {
-  const manualTranslationValid = Boolean(
-    manualState.translation
-    && !manualState.loading
-    && !manualState.error
-    && !manualState.stale
-  )
   if (manualSourceEl.value !== manualState.draft) manualSourceEl.value = manualState.draft
   manualCountEl.textContent = `${manualState.draft.length} / ${MANUAL_TRANSLATION_MAX_CHARS}`
   manualClearBtn.disabled = !manualState.draft && !manualState.translation && !manualState.error
-  manualSubmitBtn.disabled = !canSubmitManualTranslation(manualState, localeRuntime.translator)
+  manualSubmitBtn.disabled = Boolean(activeManualSubmission)
+    || !canSubmitManualTranslation(manualState, localeRuntime.translator)
   manualSubmitBtn.textContent = manualState.loading ? t('popup.translating') : t('popup.translate')
   manualResultEl.className = 'manual-result'
   if (manualState.loading) {
@@ -1656,36 +1969,301 @@ function renderManualState(): void {
     manualResultEl.textContent = t('popup.translationPlaceholder')
   }
   manualStaleEl.hidden = !manualState.stale
-  manualCopyBtn.hidden = mode !== 'manual'
-    || !manualState.translation
-    || manualState.loading
-    || Boolean(manualState.error)
-    || manualState.stale
-  manualCopyBtn.disabled = manualCopyBtn.hidden
   syncSpeechButton()
   requestAutoResize()
 }
 
 /**
- * 根据当前模式切换两套视图，并保持两种模式的会话状态。
+ * 根据当前模式切换顶栏及内容视图，保留原翻译会话状态；无参数。
  * @returns 无返回值。
  * @author zhenghq
  */
 function renderMode(): void {
+  popupMenu.close()
+  placeTranslationToolbars()
   const manual = mode === 'manual'
-  manualViewEl.hidden = !manual
-  selectionViewEl.hidden = manual
-  manualModeBtn.setAttribute('aria-pressed', String(manual))
-  manualModeBtn.title = manual ? t('popup.switchToSelection') : t('popup.manualMode')
-  manualModeBtn.setAttribute('aria-label', manualModeBtn.title)
-  copyBtn.hidden = manual || !lastTranslation
-  manualCopyBtn.hidden = !manual || !manualState.translation || manualState.loading || Boolean(manualState.error) || manualState.stale
+  manualViewEl.hidden = historyOpen || !manual
+  selectionViewEl.hidden = historyOpen || manual
+  historyViewEl.hidden = !historyOpen
+  languagePickerEl.hidden = historyOpen
+  popupMenuAnchor.hidden = historyOpen
+  historyTitleEl.hidden = !historyOpen
+  historyMenuAnchor.hidden = !historyOpen || historyCategory === 'starred'
+  popupRootEl.classList.toggle('history-open', historyOpen)
+  historyBtn.setAttribute('aria-pressed', String(historyOpen))
+  manualModeBtn.setAttribute('aria-pressed', String(manual && !historyOpen))
+  manualModeBtn.setAttribute('aria-label', t(historyOpen ? 'popup.manualTranslation' : manual ? 'popup.switchToSelection' : 'popup.manualMode'))
   translationProviderEl.disabled = false
   statusEl.textContent = manual ? manualStatus : selectionStatus
-  renderTranslationProviderResult(manual ? manualProvider : selectionProvider)
+  renderTranslationProviderResult(
+    manual ? manualProvider : selectionProvider,
+    manual ? manualChannelId : selectionChannelId
+  )
   renderManualState()
   syncSpeechButton()
   requestAutoResize()
+}
+
+/** 获取当前历史滚动容器；无参数，返回常规列表或矮窗工作区。@author zhenghq */
+function historyScroller(): HTMLElement {
+  return popupRootEl.classList.contains('compact-height') ? historyViewEl : historyListEl
+}
+
+/** 保存当前分类的滚动位置；无参数、无返回值。@author zhenghq */
+function saveHistoryScroll(): void {
+  historyCategoryState[historyCategory].scrollTop = historyScroller().scrollTop
+}
+
+/** 还原列表中原有的键盘焦点；参数为动作、记录 ID 和原位置，无返回值。@author zhenghq */
+function restoreHistoryRowFocus(action: string | undefined, id: string | undefined, index: number): void {
+  const buttons = Array.from(historyListEl.querySelectorAll<HTMLButtonElement>('button'))
+  const summaries = buttons.filter((button) => button.dataset.action === 'expand')
+  const fallback = summaries[Math.min(index, summaries.length - 1)] ?? historyCategories[historyCategory]
+  const matched = buttons.find((button) => button.dataset.historyId === id && button.dataset.action === action)
+  const target = matched ?? fallback
+  target.focus({ preventScroll: true })
+}
+
+/** 按分类和搜索条件重绘历史；参数控制是否保留当前滚动，无返回值。@author zhenghq */
+function renderHistoryList(preserveScroll = true): void {
+  if (preserveScroll) saveHistoryScroll()
+  const state = historyCategoryState[historyCategory]
+  const starredCount = translationHistory.filter((entry) => entry.favorite).length
+  const unstarredCount = translationHistory.length - starredCount
+  const starred = historyCategory === 'starred'
+  historyCounts.unstarred.textContent = String(unstarredCount)
+  historyCounts.starred.textContent = String(starredCount)
+  historyCategories.unstarred.setAttribute('aria-pressed', String(!starred))
+  historyCategories.starred.setAttribute('aria-pressed', String(starred))
+  historyMenuAnchor.hidden = starred
+  historyClearUnfavoritedBtn.disabled = unstarredCount === 0
+  historySearchEl.placeholder = t(starred ? 'popup.historySearchStarred' : 'popup.historySearchUnstarred')
+  historySearchEl.setAttribute('aria-label', historySearchEl.placeholder)
+  if (historySearchEl.value !== state.query) historySearchEl.value = state.query
+
+  const active = document.activeElement as HTMLButtonElement | null
+  const focusInList = active && historyListEl.contains(active)
+  const index = focusInList ? Array.from(historyListEl.querySelectorAll<HTMLElement>('.history-item'))
+    .findIndex((row) => row.dataset.historyId === active.dataset.historyId) : -1
+  const categoryEntries = translationHistory.filter((entry) => entry.favorite === starred)
+  if (state.expandedId && !categoryEntries.some((entry) => entry.id === state.expandedId)) state.expandedId = null
+  const visible = searchPopupHistory(categoryEntries, state.query, localeRuntime.translator)
+  historyListEl.replaceChildren(createPopupHistoryRows(visible, state.expandedId, localeRuntime.translator))
+  historyListEl.hidden = visible.length === 0
+  historyEmptyEl.hidden = visible.length > 0
+  historyEmptyEl.textContent = t(state.query.trim() ? 'popup.historyNoMatches'
+    : starred ? 'popup.historyEmptyStarred' : 'popup.historyEmptyUnstarred')
+  renderHistoryConfirmation()
+  historyScroller().scrollTop = state.scrollTop
+  if (index >= 0) restoreHistoryRowFocus(active?.dataset.action, active?.dataset.historyId, index)
+}
+
+/** 显示当前删除确认文案；无参数、无返回值。@author zhenghq */
+function renderHistoryConfirmation(): void {
+  const request = historyConfirmation?.request
+  historyConfirmEl.hidden = !request
+  if (!request) return
+  historyConfirmMessage.textContent = request.action === 'clear'
+    ? t('popup.historyConfirmClear', { count: translationHistory.filter((entry) => !entry.favorite).length })
+    : t('popup.historyConfirmDelete')
+}
+
+/** 打开删除确认并聚焦取消按钮；参数为删除请求和触发按钮，无返回值。@author zhenghq */
+function askHistoryRemoval(request: HistoryRemoval, trigger: HTMLButtonElement): void {
+  if (historyWriting) return
+  historyConfirmation = { request, trigger }
+  renderHistoryConfirmation()
+  historyConfirmCancel.focus()
+}
+
+/** 清除删除确认；参数控制是否归还焦点，无返回值。@author zhenghq */
+function cancelHistoryRemoval(restoreFocus = false): void {
+  const trigger = historyConfirmation?.trigger
+  historyConfirmation = null
+  renderHistoryConfirmation()
+  if (!restoreFocus || !trigger) return
+  if (trigger === historyMenuToggle || historyViewEl.contains(trigger)) trigger.focus()
+  else restoreHistoryRowFocus(trigger.dataset.action, trigger.dataset.historyId, 0)
+}
+
+/** 切换历史分类；参数为目标分类，无返回值。@author zhenghq */
+function selectHistoryCategory(category: HistoryCategory): void {
+  if (historyCategory === category) return
+  saveHistoryScroll()
+  historyMenu.close()
+  cancelHistoryRemoval()
+  historyCategory = category
+  renderHistoryList(false)
+}
+
+/** 更新当前分类的搜索词并从顶部显示结果；无参数、无返回值。@author zhenghq */
+function updateHistorySearch(): void {
+  const state = historyCategoryState[historyCategory]
+  state.query = historySearchEl.value
+  state.scrollTop = 0
+  cancelHistoryRemoval()
+  renderHistoryList(false)
+}
+
+/**
+ * 从主进程加载统一翻译历史并刷新面板及精确收藏关联。
+ * @returns 加载完成后的 Promise。
+ * @author zhenghq
+ */
+async function loadTranslationHistory(): Promise<void> {
+  const sequence = ++historyLoadSequence
+  const links = [selectionHistoryLink, manualHistoryLink]
+  try {
+    const entries = await window.api.listTranslationHistory()
+    if (sequence !== historyLoadSequence) return
+    applyHistorySnapshot(entries)
+  } catch {
+    if (sequence !== historyLoadSequence) return
+    if (historyOpen) flashStatus(t('popup.historyActionFailed'))
+  } finally {
+    if (sequence === historyLoadSequence) {
+      for (const link of links) if (link?.busy === 'loading') link.busy = null
+      syncSelectionToolbar()
+    }
+  }
+}
+
+/** 应用通过会话检查的历史快照；参数为最新记录列表，无返回值。@author zhenghq */
+function applyHistorySnapshot(entries: TranslationHistoryEntry[]): void {
+  translationHistory = entries
+  for (const link of [selectionHistoryLink, manualHistoryLink]) {
+    if (!link) continue
+    link.entry = entries.find((entry) => entry.id === link.id) ?? null
+    if (link.busy === 'loading') link.busy = null
+  }
+  syncSelectionToolbar()
+  if (historyOpen) renderHistoryList()
+}
+
+/** 收藏当前成功译文的精确历史记录；无参数，返回写入完成的 Promise。@author zhenghq */
+async function toggleTranslationFavorite(): Promise<void> {
+  const selectionLink = selectionHistoryLink
+  const manualLink = manualHistoryLink
+  const link = mode === 'manual' ? manualLink : selectionLink
+  if (historyOpen || favoriteSelectionBtn.disabled || !link?.entry) return
+  link.busy = 'writing'
+  syncSelectionToolbar()
+  try {
+    const entries = await window.api.setTranslationHistoryFavorite(link.id, !link.entry.favorite)
+    if (selectionLink !== selectionHistoryLink || manualLink !== manualHistoryLink) return
+    historyLoadSequence += 1
+    applyHistorySnapshot(entries)
+  } catch {
+    if (!historyOpen && link === (mode === 'manual' ? manualHistoryLink : selectionHistoryLink)) {
+      flashStatus(t('popup.favoriteFailed'))
+    }
+  } finally {
+    link.busy = null
+    syncSelectionToolbar()
+  }
+}
+
+/**
+ * 打开统一翻译历史面板并加载最新记录。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function openHistory(): void {
+  stopPronunciationPlayback()
+  closePronunciation()
+  stopSpeech()
+  settleActiveReveal()
+  stopProgressiveReveal()
+  historyOpen = true
+  setPronunciationInteraction(true)
+  // zhenghq：历史不请求新尺寸，按实际高度选择滚动容器，而不是沿用上一轮测量的目标高度。
+  syncCompactHeightClass(window.innerHeight)
+  renderMode()
+  renderHistoryList(false)
+  historySearchEl.focus({ preventScroll: true })
+  void loadTranslationHistory()
+}
+
+/** 离开历史前保存分类位置并清理临时交互；无参数、无返回值。@author zhenghq */
+function exitHistoryView(): void {
+  if (historyOpen) saveHistoryScroll()
+  historyMenu.close()
+  cancelHistoryRemoval()
+  historyStatusEl.textContent = ''
+  historyOpen = false
+}
+
+/**
+ * 关闭历史面板并恢复此前的翻译视图。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function closeHistory(): void {
+  if (!historyOpen) return
+  exitHistoryView()
+  setPronunciationInteraction(false)
+  renderMode()
+  historyBtn.focus({ preventScroll: true })
+}
+
+/** 执行一次历史写入；参数为收藏或已确认的删除请求，返回操作完成的 Promise。@author zhenghq */
+async function writeHistory(request: HistoryWrite): Promise<void> {
+  const selectionLink = selectionHistoryLink
+  const manualLink = manualHistoryLink
+  if (historyWriting || selectionLink?.busy === 'writing' || manualLink?.busy === 'writing') return
+  const entry = request.action === 'clear' ? null : translationHistory.find((item) => item.id === request.id)
+  if (request.action !== 'clear' && !entry) return
+  historyWriting = true
+  syncSelectionToolbar()
+  try {
+    const entries = await (request.action === 'clear' ? window.api.clearUnfavoritedTranslationHistory()
+      : request.action === 'delete' ? window.api.deleteTranslationHistory(request.id)
+      : window.api.setTranslationHistoryFavorite(request.id, !entry?.favorite))
+    if (selectionLink !== selectionHistoryLink || manualLink !== manualHistoryLink) return
+    historyLoadSequence += 1
+    applyHistorySnapshot(entries)
+    if (historyOpen && request.action === 'favorite') flashStatus(t(entry?.favorite
+      ? 'popup.historyMovedToUnstarred' : 'popup.historyMovedToStarred'))
+  } catch {
+    if (historyOpen) flashStatus(t('popup.historyActionFailed'))
+  } finally {
+    historyWriting = false
+    syncSelectionToolbar()
+  }
+}
+
+/** 执行历史摘要或详情按钮；参数为被触发的按钮，返回操作完成的 Promise。@author zhenghq */
+async function handleHistoryAction(button: HTMLButtonElement): Promise<void> {
+  const { action, historyId: id } = button.dataset
+  const entry = translationHistory.find((item) => item.id === id)
+  if (!entry) return
+  if (action === 'delete') {
+    askHistoryRemoval({ action, id: entry.id }, button)
+    return
+  }
+  cancelHistoryRemoval()
+  if (action === 'expand') {
+    const state = historyCategoryState[historyCategory]
+    state.expandedId = state.expandedId === id ? null : entry.id
+    renderHistoryList()
+    return
+  }
+  if (action === 'favorite') {
+    await writeHistory({ action, id: entry.id })
+    return
+  }
+  try {
+    if (action === 'copy') {
+      await window.api.copy(entry.translatedText)
+      flashStatus(t('popup.copied'))
+    } else if (action === 'retranslate') {
+      mode = 'selection'
+      closeHistory()
+      await window.api.retranslateHistoryEntry(entry.id)
+    }
+  } catch {
+    flashStatus(t('popup.historyActionFailed'))
+  }
 }
 
 /**
@@ -1735,7 +2313,9 @@ function measureAutoSize(): { width: number; height: number } {
   const manualRevealText = manualReveal.fullText.slice(0, manualReveal.visibleLength)
   const sourceTexts = mode === 'manual'
     ? [manualState.draft, manualState.translation ?? '', manualRevealText]
-    : [lastOriginal, lastTranslation, lastOcrText, selectionRevealText]
+    : resultEl.hidden
+      ? [lastOriginal]
+      : [lastOriginal, lastTranslation, currentSelectionOrigin === 'ocr' ? lastOcrText : '', selectionRevealText]
   const sourceFont = buildCanvasFont(getComputedStyle(originalEl))
   const resultFont = buildCanvasFont(getComputedStyle(resultEl))
   const widestText = sourceTexts.reduce((widest, text) => Math.max(
@@ -1758,20 +2338,79 @@ function measureAutoSize(): { width: number; height: number } {
   const hostHorizontalPadding =
     Number.parseFloat(bodyStyle.paddingLeft || '0') +
     Number.parseFloat(bodyStyle.paddingRight || '0')
-  popupEl.style.width = `${Math.max(0, desiredWidth - hostHorizontalPadding)}px`
-  popupEl.classList.add('auto-size-measuring')
-  // scrollHeight 不含弹窗边框与透明宿主的上下内边距，需一并计入窗口高度。
-  const verticalChrome =
-    popupEl.offsetHeight - popupEl.clientHeight +
+  const hostVerticalPadding =
     Number.parseFloat(bodyStyle.paddingTop || '0') +
     Number.parseFloat(bodyStyle.paddingBottom || '0')
+  popupEl.style.width = `${Math.max(0, desiredWidth - hostHorizontalPadding)}px`
+  // 测量必须按普通布局进行：矮窗紧凑态的高度需求更小，若按它上报尺寸，
+  // 窗口实际越过阈值后紧凑样式失效，会再次出现溢出与滚动条。
+  popupEl.classList.remove('compact-height')
+  popupEl.classList.add('auto-size-measuring')
+  // scrollHeight 不含弹窗边框与透明宿主的上下内边距，需一并计入窗口高度。
+  const verticalChrome = popupEl.offsetHeight - popupEl.clientHeight + hostVerticalPadding
   const naturalHeight = popupEl.scrollHeight + verticalChrome
   popupEl.classList.remove('auto-size-measuring')
+  // 测量态的 auto 行高可能低于最终布局网格行的 min-content 下限（例如底部操作
+  // 行换行后的最小高度），按自然高度模拟落地并补上工作区滚动溢出量，
+  // 避免长文粘贴后工作区滚动条与文本滚动条同时出现。
+  const workspaceOverflow = measureWorkspaceOverflowAt(popupEl, naturalHeight, hostVerticalPadding)
   popupEl.style.width = previousWidth
-  return {
-    width: desiredWidth,
-    height: Math.max(naturalHeight, POPUP_AUTO_SIZE_LIMITS.minHeight)
-  }
+  const height = Math.max(
+    resolveNaturalHeightWithWorkspaceOverflow(naturalHeight, workspaceOverflow),
+    POPUP_AUTO_SIZE_LIMITS.minHeight
+  )
+  syncCompactHeightClass(height)
+  return { width: desiredWidth, height }
+}
+
+/**
+ * 按窗口高度同步紧凑布局类。
+ * 紧凑样式由渲染进程类名驱动（原为视口媒体查询）：自适应测量期间必须先移除
+ * 该类按普通布局测量，得到最终窗口高度后再挂回，保证测量与落地布局一致。
+ * @param height 当前或目标窗口高度，单位逻辑像素。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function syncCompactHeightClass(height: number): void {
+  popupRootEl.classList.toggle('compact-height', isCompactPopupHeight(height))
+}
+
+/**
+ * 在指定窗口高度下测量当前可见工作区的滚动溢出量。
+ * 手动翻译与翻译历史视图是带独立滚动条的工作区，其网格 / 弹性行存在
+ * min-content 下限；测量态按内容测得的行高可能低于该下限，需要在落地
+ * 高度下读取溢出量并补回窗口高度。
+ * @param popupEl 弹窗根节点。
+ * @param windowHeight 模拟落地的窗口高度。
+ * @param hostVerticalPadding 透明宿主上下内边距之和。
+ * @returns 工作区内容超出可视高度的像素数，未溢出时为 0。
+ * @author zhenghq
+ */
+function measureWorkspaceOverflowAt(
+  popupEl: HTMLElement,
+  windowHeight: number,
+  hostVerticalPadding: number
+): number {
+  if (!Number.isFinite(windowHeight)) return 0
+  const previousHeight = popupEl.style.height
+  popupEl.style.height = `${Math.max(0, windowHeight - hostVerticalPadding)}px`
+  const overflow = readVisibleWorkspaceOverflow()
+  popupEl.style.height = previousHeight
+  return overflow
+}
+
+/**
+ * 读取当前可见工作区的滚动溢出量。
+ * 供测量落地补偿与窗口 resize 后的自愈检查共用同一选择器口径。
+ * @returns 工作区内容超出可视高度的像素数，未溢出时为 0。
+ * @author zhenghq
+ */
+function readVisibleWorkspaceOverflow(): number {
+  const workspace = document.querySelector<HTMLElement>(
+    '.manual-view:not([hidden]), .history-view:not([hidden])'
+  )
+  if (!workspace) return 0
+  return Math.max(0, workspace.scrollHeight - workspace.clientHeight)
 }
 
 /**
@@ -1784,11 +2423,93 @@ function measureAutoSize(): { width: number; height: number } {
  * @author zhenghq
  */
 const requestAutoResize = createThrottledScheduler((): void => {
+  if (manuallySized) {
+    positionPronunciationCard()
+    return
+  }
+  // 历史始终在当前窗口内滚动，不因搜索或展开长文改变窗口尺寸。
+  if (historyOpen) return
   const size = measureAutoSize()
-  if (size.width === lastRequestedAutoSize.width && size.height === lastRequestedAutoSize.height) return
-  lastRequestedAutoSize = size
-  window.api.resizePopup(size)
+  if (size.width !== lastRequestedAutoSize.width || size.height !== lastRequestedAutoSize.height) {
+    lastRequestedAutoSize = size
+    window.api.resizePopup(size)
+  }
+  // 窗口尺寸或内容换行变化后，浮层音标卡需要重新贴靠触发词。
+  positionPronunciationCard()
 }, 60)
+
+/**
+ * 从角标开始人工缩放，以屏幕坐标计算位移，避免窗口放大后局部坐标跳变。
+ * @param event 角标上的指针按下事件。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function startPopupResize(event: PointerEvent): void {
+  if (event.button !== 0) return
+  event.preventDefault()
+  event.stopPropagation()
+  popupResizeDrag = {
+    pointerId: event.pointerId,
+    screenX: event.screenX,
+    screenY: event.screenY,
+    width: window.innerWidth,
+    height: window.innerHeight
+  }
+  popupResizeHandleEl.setPointerCapture(event.pointerId)
+}
+
+/**
+ * 按角标拖拽的屏幕位移发送人工尺寸；无有效位移时不锁住内容自适应。
+ * @param event 当前指针事件。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function movePopupResize(event: PointerEvent): void {
+  const drag = popupResizeDrag
+  if (!drag || drag.pointerId !== event.pointerId) return
+  event.preventDefault()
+  const width = Math.round(drag.width + event.screenX - drag.screenX)
+  const height = Math.round(drag.height + event.screenY - drag.screenY)
+  if (width === drag.width && height === drag.height) return
+  window.api.resizePopupManually({ width, height })
+}
+
+/**
+ * 结束角标拖拽并释放指针捕获。
+ * @param event 指针抬起或取消事件。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function stopPopupResize(event: PointerEvent): void {
+  if (popupResizeDrag?.pointerId !== event.pointerId) return
+  popupResizeDrag = null
+  if (popupResizeHandleEl.hasPointerCapture(event.pointerId)) {
+    popupResizeHandleEl.releasePointerCapture(event.pointerId)
+  }
+}
+
+/**
+ * 支持键盘方向键微调可聚焦的缩放角标，只有实际改变尺寸时发送人工请求。
+ * @param event 角标上的按键事件。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function resizePopupWithKeyboard(event: KeyboardEvent): void {
+  const changes: Record<string, [number, number]> = {
+    ArrowRight: [20, 0], ArrowLeft: [-20, 0], ArrowDown: [0, 20], ArrowUp: [0, -20]
+  }
+  const change = changes[event.key]
+  if (!change) return
+  event.preventDefault()
+  window.api.resizePopupManually({ width: window.innerWidth + change[0], height: window.innerHeight + change[1] })
+}
+
+popupResizeHandleEl.addEventListener('pointerdown', startPopupResize)
+popupResizeHandleEl.addEventListener('pointermove', movePopupResize)
+popupResizeHandleEl.addEventListener('pointerup', stopPopupResize)
+popupResizeHandleEl.addEventListener('pointercancel', stopPopupResize)
+popupResizeHandleEl.addEventListener('keydown', resizePopupWithKeyboard)
+window.api.onPopupSizeLocked(() => { manuallySized = true })
 
 /**
  * 进入手动模式并请求主进程固定弹窗。
@@ -1801,6 +2522,7 @@ function enterManualMode(): void {
   stopSpeech()
   settleActiveReveal()
   stopProgressiveReveal()
+  if (historyOpen) closeHistory()
   mode = 'manual'
   renderMode()
   window.api.openManualTranslate()
@@ -1817,6 +2539,7 @@ function leaveManualMode(): void {
   stopSpeech()
   settleActiveReveal()
   stopProgressiveReveal()
+  if (historyOpen) closeHistory()
   mode = 'selection'
   renderMode()
 }
@@ -1830,6 +2553,8 @@ function handleManualOpen(): void {
   stopPronunciationPlayback()
   closePronunciation()
   stopSpeech()
+  exitHistoryView()
+  setPronunciationInteraction(false)
   mode = 'manual'
   renderMode()
   manualSourceEl.focus()
@@ -1846,12 +2571,14 @@ function handleManualOpen(): void {
  * @author zhenghq
  */
 function handleSelectionOpen(): void {
-  if (mode === 'selection') return
+  if (mode === 'selection' && !historyOpen) return
   stopPronunciationPlayback()
   closePronunciation()
   stopSpeech()
   settleActiveReveal()
   stopProgressiveReveal()
+  exitHistoryView()
+  setPronunciationInteraction(false)
   mode = 'selection'
   renderMode()
 }
@@ -1865,13 +2592,293 @@ function handleSelectionOpen(): void {
  * @author zhenghq
  */
 function handlePopupHidden(): void {
+  popupMenu.close()
+  closeHistory()
+  popupTooltips.hide()
   stopPronunciationPlayback()
   closePronunciation()
   stopSpeech()
 }
 
+/** 设置切换快照：来源在事件发生时固定，避免异步保存后串用另一模式。 */
+interface PopupRetranslation {
+  origin: 'manual' | 'selection' | 'ocr'
+  text: string
+  selectionGeneration: number
+  sourceLang: string
+  targetLang: string
+  preferredTranslationProvider: Settings['preferredTranslationProvider']
+}
+
+let pendingPopupRetranslation: PopupRetranslation | null = null
+let popupRetranslationTask: Promise<void> | null = null
+let popupRetranslationRunning = false
+let activeManualSubmission: Promise<void> | null = null
+let selectionChannelId: TranslatePayload['channelId']
+let manualChannelId: TranslatePayload['channelId']
+let manualResultsInvalidated = false
+let selectionResultsInvalidated = false
+let latestManualResultRequestId = 0
+let manualAwaitingResponse = false
+let languageRetranslationDepth = 0
+let ignoredManualRequestThrough = 0
+let ignoredSelectionRequestThrough = 0
+let selectionHistoryLink: TranslationHistoryLink | null = null
+let manualHistoryLink: TranslationHistoryLink | null = null
+let manualClearGeneration = 0
+let selectionClearGeneration = 0
+let clearedSelectionRequestThrough = 0
+let selectionAwaitingLoading = false
+type SelectionEvent = { type: 'result'; payload: TranslatePayload } | { type: 'delta'; payload: TranslateDeltaPayload }
+let selectionClearPending: SelectionEvent[] | null = null
+/** 保存操作的广播回声；用于屏蔽早于或晚于保存响应的重复通知。 */
+const popupSettingsEchoes = new Map<string, number>()
+
+/** 清空后仅由超过分界的带序号 loading 恢复会话；参数为划词事件，返回是否立即消费。@author zhenghq */
+function acceptSelectionEvent(event: SelectionEvent): boolean {
+  const { requestId } = event.payload
+  if (requestId !== undefined && requestId <= Math.max(ignoredSelectionRequestThrough, clearedSelectionRequestThrough)) return false
+  if (selectionClearPending) {
+    if (requestId !== undefined) selectionClearPending.push(event)
+    return false
+  }
+  if (selectionAwaitingLoading) {
+    if (requestId === undefined || event.type !== 'result' || !event.payload.loading) return false
+    selectionAwaitingLoading = false
+  }
+  return true
+}
+
+/** 处理划词或 OCR 状态；参数为主进程负载，无返回值。@author zhenghq */
+function handleSelectionResult(payload: TranslatePayload): void {
+  if (selectionResultsInvalidated) return
+  if (payload.requestId !== undefined && payload.requestId < latestSelectionRequestId) return
+  if (!acceptSelectionEvent({ type: 'result', payload })) return
+  renderSelection(payload)
+}
+
+/** 清空当前划词会话并与主进程对齐分界；无参数，返回分界同步完成后的 Promise。@author zhenghq */
+async function clearSelectionTranslation(): Promise<void> {
+  if (clearSelectionBtn.disabled) return
+  const stagedEvents: SelectionEvent[] = []
+  selectionClearPending = stagedEvents
+  selectionClearGeneration += 1
+  selectionAwaitingLoading = true
+  clearedSelectionRequestThrough = Math.max(clearedSelectionRequestThrough, latestSelectionRequestId)
+  selectionResultsInvalidated = false
+  if (pendingPopupRetranslation?.origin !== 'manual') pendingPopupRetranslation = null
+  selectionHistoryLink = null
+  selectionToolbarRetranslation = null
+  stopPronunciationPlayback()
+  closePronunciation()
+  stopSpeech()
+  if (revealTarget === 'selection') stopProgressiveReveal()
+  selectionReveal = createProgressiveRevealState()
+  selectionRevealRequestId = 0
+  lastOriginal = ''
+  lastOcrText = ''
+  renderOcrSource({} as TranslatePayload)
+  lastTranslation = ''
+  selectionLoading = false
+  translationCollapsed = false
+  selectionSpeechLanguage = ''
+  selectionOriginalSpeechLanguage = 'auto'
+  selectionSourceLangCode = null
+  selectionTargetLangCode = ''
+  selectionProvider = undefined
+  selectionChannelId = undefined
+  selectionStatus = ''
+  originalEl.textContent = ''
+  resultEl.textContent = ''
+  resultEl.classList.remove('loading', 'streaming-cursor')
+  renderTranslationProviderResult()
+  placeTranslationToolbars()
+  syncSpeechButton()
+  flashStatus(t('popup.selectionCleared'))
+  requestAutoResize()
+  try {
+    const barrier = await window.api.clearSelectionTranslation()
+    clearedSelectionRequestThrough = Math.max(clearedSelectionRequestThrough, barrier)
+    selectionClearPending = null
+    // IPC 回复与下一次加载可能交错，按原到达顺序仅重放分界之后的事件。
+    for (const event of stagedEvents) {
+      if (event.type === 'result') handleSelectionResult(event.payload)
+      else handleTranslateDelta(event.payload)
+    }
+  } catch {
+    // 主进程不可用时不恢复已暂存的旧内容；后续带新序号的划词仍可恢复。
+    for (const { payload } of stagedEvents) {
+      clearedSelectionRequestThrough = Math.max(clearedSelectionRequestThrough, payload.requestId ?? 0)
+    }
+    if (isSelectionToolbarVisible()) flashStatus(t('popup.clearSelectionFailed'))
+  } finally {
+    selectionClearPending = null
+    syncSelectionToolbar()
+  }
+}
+
+/** 复制当前视图的完整原文；无参数，返回系统确认后的完成状态。@author zhenghq */
+async function copyCurrentOriginal(): Promise<void> {
+  const original = getCurrentOriginal()
+  if (!original.trim()) return
+  try {
+    await window.api.copy(original)
+    flashStatus(t('popup.copied'))
+  } catch {
+    flashStatus(t('popup.copyFailed'))
+  }
+}
+
+/** 沿用语言设置重译队列，同一操作未完成时不再提交；无参数，返回队列完成后的 Promise。@author zhenghq */
+async function retranslateSelection(): Promise<void> {
+  if (retranslateSelectionBtn.disabled) return
+  const operation = {}
+  selectionToolbarRetranslation = operation
+  syncSelectionToolbar()
+  try {
+    await retranslateWithCurrentLanguages()
+  } finally {
+    if (selectionToolbarRetranslation === operation) {
+      selectionToolbarRetranslation = null
+      syncSelectionToolbar()
+    }
+  }
+}
+
 /**
- * 提交手动翻译请求，避免空文本和加载期间重复提交。
+ * 登记一次设置保存的广播回声，同一快照的多个 IPC 分别计数。
+ * @param key 翻译偏好标识。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function expectPopupSettingsEcho(key: string): void {
+  popupSettingsEchoes.set(key, (popupSettingsEchoes.get(key) ?? 0) + 1)
+}
+
+/**
+ * 消费一个已登记的本地设置广播，避免迟到回声覆盖更新的选择。
+ * @param key 翻译偏好标识。
+ * @returns 是否匹配本地保存。
+ * @author zhenghq
+ */
+function consumePopupSettingsEcho(key: string): boolean {
+  const count = popupSettingsEchoes.get(key) ?? 0
+  if (!count) return false
+  if (count === 1) popupSettingsEchoes.delete(key)
+  else popupSettingsEchoes.set(key, count - 1)
+  return true
+}
+
+/**
+ * 生成翻译偏好标识，不包含主题、语音等无关设置。
+ * @param settings 含语言与翻译渠道的设置快照。
+ * @returns 可用于广播去重的标识。
+ * @author zhenghq
+ */
+function popupTranslationSettingsKey(settings: Pick<Settings, 'sourceLang' | 'targetLang' | 'preferredTranslationProvider'>): string {
+  return JSON.stringify([settings.sourceLang, settings.targetLang, settings.preferredTranslationProvider])
+}
+
+/**
+ * 合并设置切换，立即废弃旧结果，并串行处理最新一次重译意图。
+ * @returns 保存设置及最新重译完成后的 Promise。
+ * @author zhenghq
+ */
+function queuePopupRetranslation(): Promise<void> {
+  const origin = mode === 'manual' ? 'manual' : currentSelectionOrigin === 'ocr' ? 'ocr' : 'selection'
+  pendingPopupRetranslation = {
+    origin,
+    text: origin === 'manual' ? manualState.draft : origin === 'ocr' ? lastOcrText : lastOriginal,
+    selectionGeneration: selectionClearGeneration,
+    sourceLang: sourceLangEl.value,
+    targetLang: targetLangEl.value,
+    preferredTranslationProvider: translationProviderEl.value as Settings['preferredTranslationProvider']
+  }
+  stopSpeech()
+  stopProgressiveReveal()
+  if (origin === 'manual') {
+    manualResultsInvalidated = true
+    ignoredManualRequestThrough = Math.max(ignoredManualRequestThrough, latestManualResultRequestId)
+    manualState = { ...manualState, stale: true }
+    manualSpeechLanguage = ''
+    renderManualState()
+  } else {
+    if (origin !== 'selection' || (!selectionAwaitingLoading && !selectionClearPending)) {
+      selectionResultsInvalidated = true
+      ignoredSelectionRequestThrough = Math.max(ignoredSelectionRequestThrough, latestSelectionRequestId)
+      lastTranslation = ''
+      selectionSpeechLanguage = ''
+      selectionHistoryLink = null
+      syncSpeechButton()
+    }
+  }
+  if (!popupRetranslationTask) {
+    popupRetranslationRunning = true
+    popupRetranslationTask = drainPopupRetranslations().finally(() => {
+      // 没有发出新请求（空白、失败或模式变化）也必须允许后续显式提交与新来源结果。
+      if (manualResultsInvalidated) {
+        ignoredManualRequestThrough = Math.max(ignoredManualRequestThrough, latestManualResultRequestId)
+        manualResultsInvalidated = false
+      }
+      if (selectionResultsInvalidated) {
+        selectionResultsInvalidated = false
+        syncSpeechButton()
+      }
+      popupRetranslationRunning = false
+      popupRetranslationTask = null
+    })
+  }
+  return popupRetranslationTask
+}
+
+/**
+ * 保存最新设置并等待旧手动请求结束；等待期间的新切换覆盖旧意图但不丢失。
+ * @returns 队列全部处理完成后的 Promise。
+ * @author zhenghq
+ */
+async function drainPopupRetranslations(): Promise<void> {
+  while (pendingPopupRetranslation) {
+    const intent = pendingPopupRetranslation
+    pendingPopupRetranslation = null
+    const { sourceLang, targetLang, preferredTranslationProvider } = intent
+    const patch = { sourceLang, targetLang, preferredTranslationProvider }
+    const key = popupTranslationSettingsKey(patch)
+    expectPopupSettingsEcho(key)
+    try {
+      const settings = await window.api.setSettings({
+        preferredTranslationProvider: preferredTranslationProvider,
+        sourceLang,
+        targetLang
+      })
+      if (intent.origin !== 'manual' && intent.selectionGeneration !== selectionClearGeneration) continue
+      currentSettings = settings
+      if (intent.origin === 'manual' && activeManualSubmission) await activeManualSubmission.catch(() => {})
+      if (pendingPopupRetranslation) continue
+      const visibleOrigin = mode === 'manual' ? 'manual' : currentSelectionOrigin === 'ocr' ? 'ocr' : 'selection'
+      if (visibleOrigin !== intent.origin) continue
+      if (intent.origin === 'manual') {
+        if (validateManualTranslationText(manualState.draft, localeRuntime.translator)) continue
+        manualResultsInvalidated = false
+        await submitManualTranslation()
+      } else {
+        const text = intent.origin === 'ocr' ? lastOcrText : lastOriginal
+        if (!text.trim() || text !== intent.text) continue
+        selectionResultsInvalidated = false
+        // retranslate 自身也会广播语言设置，因此同一快照需再次登记回声。
+        expectPopupSettingsEcho(key)
+        await window.api.retranslate(sourceLang, targetLang, intent.origin)
+      }
+    } catch {
+      popupSettingsEchoes.delete(key)
+      if (intent.origin === 'manual' || intent.selectionGeneration === selectionClearGeneration) {
+        flashStatus(t('popup.retranslationFailed'))
+      }
+    }
+  }
+}
+
+/**
+ * 提交手动翻译请求，避免空文本和加载期间重复提交；设置切换由队列等待后再提交。
  * @returns 翻译请求完成后的 Promise。
  * @author zhenghq
  */
@@ -1882,127 +2889,213 @@ async function submitManualTranslation(): Promise<void> {
     renderManualState()
     return
   }
-  if (!canSubmitManualTranslation(manualState, localeRuntime.translator)) return
+  if (activeManualSubmission || manualResultsInvalidated || !canSubmitManualTranslation(manualState, localeRuntime.translator)) return
+  const generation = manualClearGeneration
+  if (pronunciationPlayback.activeTarget() === 'translation') stopPronunciationPlayback()
+  manualHistoryLink = null
   manualSpeechLanguage = ''
   // 新请求必须丢弃上一次的流式累积与打字机状态，避免旧译文被追加到新结果前。
   stopProgressiveReveal()
   manualReveal = createProgressiveRevealState()
   manualState = beginManualTranslation(manualState)
   renderManualState()
+  manualAwaitingResponse = true
   try {
-    await window.api.translateManual({
+    activeManualSubmission = window.api.translateManual({
       text: manualState.submittedText,
       sourceLang: sourceLangEl.value,
       targetLang: targetLangEl.value
     })
+    await activeManualSubmission
   } catch {
+    if (manualResultsInvalidated || generation !== manualClearGeneration) return
     manualState = failManualTranslation(
       manualState,
       manualState.requestId,
       t('popup.translationRequestFailed')
     )
     renderManualState()
+  } finally {
+    activeManualSubmission = null
+    if (generation === manualClearGeneration) {
+      manualState = { ...manualState, loading: false }
+    }
+    renderManualState()
   }
 }
 
+/** 清空手动会话并废弃在途结果，不触及划词和历史；无参数、无返回值。@author zhenghq */
+function clearManualSession(): void {
+  stopPronunciationPlayback()
+  manualClearGeneration += 1
+  manualAwaitingResponse = false
+  ignoredManualRequestThrough = Math.max(ignoredManualRequestThrough, latestManualResultRequestId)
+  manualHistoryLink = null
+  manualSpeechLanguage = ''
+  manualProvider = undefined
+  manualChannelId = undefined
+  manualSourceLangCode = null
+  manualTargetLangCode = ''
+  manualStatus = ''
+  if (revealTarget === 'manual') stopProgressiveReveal()
+  manualReveal = createProgressiveRevealState()
+  manualState = clearManualTranslation(manualState)
+  renderTranslationProviderResult()
+  statusEl.textContent = ''
+  renderManualState()
+  manualSourceEl.focus()
+}
+
 /**
- * 保存语言变化；手动模式仅标记结果过期，划词模式继续自动重译。
- * @returns 语言设置保存或重译完成后的 Promise。
+ * 开启语言选择器交互保护，避免原生下拉展开时的窗口失焦误关弹窗。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function beginLanguageInteraction(): void {
+  window.api.setPopupLanguageInteraction(true, 'selector')
+}
+
+/**
+ * 结束语言选择器交互保护，恢复正常的外部点击关闭语义。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function endLanguageInteraction(): void {
+  window.api.setPopupLanguageInteraction(false, 'selector')
+}
+
+/**
+ * 在语言重译开始前延长保护，覆盖下拉收起与翻译请求之间的异步间隙。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function beginLanguageRetranslation(): void {
+  if (languageRetranslationDepth++ === 0) window.api.setPopupLanguageInteraction(true, 'retranslation')
+}
+
+/**
+ * 在语言重译结束或失败后解除保护。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function endLanguageRetranslation(): void {
+  languageRetranslationDepth = Math.max(0, languageRetranslationDepth - 1)
+  if (languageRetranslationDepth === 0) window.api.setPopupLanguageInteraction(false, 'retranslation')
+}
+
+/**
+ * 处理语言下拉变化：先结束原生控件保护，再进入独立的重译保护。
+ *
+ * 原生 select 可能在 change 后立即派发 focusout；若不先结束 selector 域，
+ * 该 focusout 会迟到并错误解除重译保护。两个域独立后，任何事件顺序都不会
+ * 提前关闭正在重译的弹窗。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function handleLanguageChange(): void {
+  endLanguageInteraction()
+  void retranslateWithCurrentLanguages()
+}
+
+/**
+ * 处理翻译渠道下拉变化：先结束原生控件保护，再进入独立的渠道变更流程。
+ *
+ * 原生 select 在渠道切换时同样可能让窗口短暂失焦；若不先结束 selector 域，
+ * 迟到的 focusout 会与渠道变更流程的保护互相干扰。两个域独立后，任何事件
+ * 顺序都不会提前关闭正在切换渠道的弹窗。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function handleProviderChange(): void {
+  endLanguageInteraction()
+  void changeTranslationProvider()
+}
+
+/**
+ * 保存语言变化，并对当前来源的有效原文自动重译。
+ * @returns 最新语言设置保存及重译完成后的 Promise。
  * @author zhenghq
  */
 async function retranslateWithCurrentLanguages(): Promise<void> {
-  stopSpeech()
-  if (mode === 'manual') {
-    sourceLangEl.disabled = true
-    targetLangEl.disabled = true
-    try {
-      currentSettings = await window.api.setSettings({
-        sourceLang: sourceLangEl.value,
-        targetLang: targetLangEl.value
-      })
-      if (manualState.translation) manualState = { ...manualState, stale: true }
-      manualSpeechLanguage = ''
-      renderManualState()
-    } catch {
-      flashStatus(t('popup.languageSaveFailed'))
-    } finally {
-      sourceLangEl.disabled = false
-      targetLangEl.disabled = false
-    }
-    return
-  }
-  const currentText = currentSelectionOrigin === 'ocr' ? lastOcrText : lastOriginal
-  if (!currentText) return
-  sourceLangEl.disabled = true
-  targetLangEl.disabled = true
+  beginLanguageRetranslation()
   try {
-    await window.api.retranslate(sourceLangEl.value, targetLangEl.value, currentSelectionOrigin)
-  } catch {
-    flashStatus(t('popup.retranslationFailed'))
+    await queuePopupRetranslation()
   } finally {
-    sourceLangEl.disabled = false
-    targetLangEl.disabled = false
+    endLanguageRetranslation()
   }
 }
 
 /**
- * 保存翻译 API 变化；手动模式等待用户显式提交。
- * @returns 翻译 API 设置保存完成后的 Promise。
+ * 保存翻译 API 变化，复用语言切换队列避免广播及加载态丢失重译。
+ * @returns 最新翻译 API 保存及重译完成后的 Promise。
  * @author zhenghq
  */
 async function changeTranslationProvider(): Promise<void> {
-  stopSpeech()
-  const previousProvider = currentSettings?.preferredTranslationProvider ?? 'auto'
-  translationProviderEl.disabled = true
+  beginLanguageRetranslation()
   try {
-    currentSettings = await window.api.setSettings({
-      preferredTranslationProvider: translationProviderEl.value as Settings['preferredTranslationProvider']
-    })
-    renderTranslationProviderOptions(currentSettings)
-    if (mode === 'manual') {
-      if (manualState.translation) manualState = { ...manualState, stale: true }
-      manualSpeechLanguage = ''
-      renderManualState()
-    } else if (lastOriginal) {
-      await retranslateWithCurrentLanguages()
-    } else {
-      flashStatus(t('popup.providerPreferredApplied', {
-        provider: translationProviderLabel(
-          currentSettings.preferredTranslationProvider,
-          localeRuntime.locale
-        )
-      }))
-    }
-  } catch {
-    translationProviderEl.value = previousProvider
-    flashStatus(t('popup.providerSwitchFailed'))
+    await queuePopupRetranslation()
   } finally {
-    translationProviderEl.disabled = false
+    endLanguageRetranslation()
   }
 }
 
 /**
- * 同步主进程广播的设置变化，并在手动模式标记现有译文过期。
+ * 将旧 AI 首选映射到首模型，已删除的模型通道安全回退到自动。
+ * @param preference 待回显的通道首选。
+ * @param settings 当前完整设置。
+ * @returns 可在下拉框中安全回显的首选。
+ * @author zhenghq
+ */
+function normalizePopupTranslationPreference(
+  preference: Settings['preferredTranslationProvider'],
+  settings: Settings
+): Settings['preferredTranslationProvider'] {
+  if (preference === 'auto') return preference
+  if (preference === 'ai') {
+    const firstModel = settings.aiTranslationModels?.[0]
+    return firstModel ? `ai:${firstModel.id}` : 'auto'
+  }
+  if (preference.startsWith('ai:')) {
+    return settings.aiTranslationModels?.some((model) => `ai:${model.id}` === preference) ? preference : 'auto'
+  }
+  return preference
+}
+
+/**
+ * 同步外部设置；本地保存的广播仅同步非翻译设置，避免重复请求或回滚新选择。
  * @param settings 主进程广播的最新设置。
  * @returns 无返回值。
  * @author zhenghq
  */
 function syncSettings(settings: Settings): void {
   const previousSettings = currentSettings
+  const ownEcho = consumePopupSettingsEcho(popupTranslationSettingsKey(settings))
+  settings = {
+    ...settings,
+    preferredTranslationProvider: normalizePopupTranslationPreference(settings.preferredTranslationProvider, settings)
+  }
   const speechProviderChanged = currentSettings?.speechProvider !== settings.speechProvider
   if (speechProviderChanged) stopSpeech()
+  if (ownEcho) {
+    currentSettings = {
+      ...settings,
+      sourceLang: sourceLangEl.value,
+      targetLang: targetLangEl.value,
+      preferredTranslationProvider: normalizePopupTranslationPreference(
+        translationProviderEl.value as Settings['preferredTranslationProvider'], settings
+      )
+    }
+    renderTranslationProviderOptions(currentSettings)
+    renderMode()
+    return
+  }
   currentSettings = settings
   sourceLangEl.value = settings.sourceLang
   targetLangEl.value = settings.targetLang
   renderTranslationProviderOptions(settings)
-  const translationSettingsChanged = !previousSettings
-    || previousSettings.sourceLang !== settings.sourceLang
-    || previousSettings.targetLang !== settings.targetLang
-    || previousSettings.preferredTranslationProvider !== settings.preferredTranslationProvider
-  if (translationSettingsChanged && mode === 'manual' && manualState.translation) {
-    manualState = { ...manualState, stale: true }
-    manualSpeechLanguage = ''
-  }
+  const translationSettingsChanged = previousSettings
+    && popupTranslationSettingsKey(previousSettings) !== popupTranslationSettingsKey(settings)
+  if (translationSettingsChanged) void retranslateWithCurrentLanguages()
   renderMode()
 }
 
@@ -2012,6 +3105,7 @@ function syncSettings(settings: Settings): void {
  * @author zhenghq
  */
 function handleLocaleChanged(): void {
+  popupTooltips.hide()
   const sourceValue = sourceLangEl.value
   const targetValue = targetLangEl.value
   const providerValue = translationProviderEl.value
@@ -2045,28 +3139,29 @@ function handleLocaleChanged(): void {
       : manualStatus
   }
   renderMode()
+  if (historyOpen) renderHistoryList()
   renderPinnedState(pinned)
   renderDocumentTranslationCapability()
 }
 
 /**
  * 复制当前模式下的成功译文。
- * @returns 无返回值。
+ * @returns 系统确认后的完成状态，失败显示错误。
  * @author zhenghq
  */
-function copyTranslation(): void {
-  if (mode === 'manual') {
-    if (!manualState.translation || manualState.loading || manualState.error || manualState.stale) return
-    window.api.copy(manualState.translation)
-  } else {
-    if (!lastTranslation) return
-    window.api.copy(lastTranslation)
+async function copyTranslation(): Promise<void> {
+  const translation = getCurrentTranslation()
+  if (!translation) return
+  try {
+    await window.api.copy(translation)
+    flashStatus(t('popup.copied'))
+  } catch {
+    flashStatus(t('popup.copyFailed'))
   }
-  flashStatus(t('popup.copied'))
 }
 
 /**
- * 更新固定按钮的视觉和无障碍状态。
+ * 更新左上角图钉角标的视觉、悬停提示和无障碍状态。
  * @param value 当前固定状态。
  * @returns 无返回值。
  * @author zhenghq
@@ -2074,9 +3169,7 @@ function copyTranslation(): void {
 function renderPinnedState(value: boolean): void {
   pinned = value
   pinBtn.setAttribute('aria-pressed', String(value))
-  pinBtn.title = value ? t('popup.unpinWindow') : t('popup.pin')
-  pinBtn.setAttribute('aria-label', pinBtn.title)
-  pinLabelEl.textContent = pinBtn.title
+  pinBtn.setAttribute('aria-label', value ? t('popup.unpinWindow') : t('popup.pin'))
 }
 
 /**
@@ -2104,7 +3197,7 @@ function openSettings(): void { window.api.openSettings() }
 function openWebReader(): void { window.api.openWebReader() }
 
 /**
- * 根据平台能力刷新文档翻译入口的禁用状态和提示。
+ * 根据平台能力刷新文档翻译入口的禁用状态和自定义提示名称。
  * @returns 无返回值。
  * @author zhenghq
  */
@@ -2113,14 +3206,12 @@ function renderDocumentTranslationCapability(): void {
   documentTranslationBtn.disabled = !supported
   if (supported) {
     const label = t('popup.openDocumentTranslation')
-    documentTranslationBtn.title = label
     documentTranslationBtn.setAttribute('aria-label', label)
     return
   }
   const reason = documentTranslationCapability?.reason === 'windows-7-unsupported'
     ? t('document.error.windows7Unsupported')
     : t('settings.document.unsupported')
-  documentTranslationBtn.title = reason
   documentTranslationBtn.setAttribute('aria-label', reason)
 }
 
@@ -2154,6 +3245,7 @@ async function initializeDocumentTranslationEntry(): Promise<void> {
  * @author zhenghq
  */
 function closePopup(): void {
+  popupMenu.close()
   stopPronunciationPlayback()
   closePronunciation()
   stopSpeech()
@@ -2221,6 +3313,7 @@ async function handleManualSourceContextMenu(event: MouseEvent): Promise<void> {
     return
   }
   manualState = updateManualDraft(manualState, insertion.value)
+  stopPronunciationPlayback()
   renderManualState()
   manualSourceEl.focus()
   manualSourceEl.setSelectionRange(insertion.cursor, insertion.cursor)
@@ -2235,6 +3328,12 @@ async function handleManualSourceContextMenu(event: MouseEvent): Promise<void> {
  */
 function handleKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') {
+    if (historyOpen) {
+      if (historyConfirmation) cancelHistoryRemoval(true)
+      else closeHistory()
+      event.preventDefault()
+      return
+    }
     closePopup()
     return
   }
@@ -2242,8 +3341,21 @@ function handleKeydown(event: KeyboardEvent): void {
 
 window.api.onResult((payload) => {
   if (payload.origin === 'manual') {
+    if (manualResultsInvalidated) {
+      ignoredManualRequestThrough = Math.max(ignoredManualRequestThrough, payload.requestId ?? 0)
+      return
+    }
+    if (payload.requestId !== undefined && payload.requestId <= ignoredManualRequestThrough) return
+    if (!manualState.submittedText) return
+    if (payload.original !== undefined && payload.original !== manualState.submittedText) return
+    if (payload.requestId !== undefined) {
+      if (payload.loading || (!payload.ok && manualAwaitingResponse)) {
+        if (payload.requestId <= latestManualResultRequestId) return
+        latestManualResultRequestId = payload.requestId
+        manualAwaitingResponse = false
+      } else if (payload.requestId !== manualState.requestId) return
+    }
     const manualVisible = mode === 'manual'
-    if (payload.original !== undefined && payload.loading && payload.original !== manualState.submittedText) return
     if (payload.loading) {
       manualSpeechLanguage = ''
       manualState = {
@@ -2253,6 +3365,8 @@ window.api.onResult((payload) => {
         requestId: payload.requestId ?? manualState.requestId
       }
       manualProvider = undefined
+      manualChannelId = undefined
+      if (manualVisible) renderTranslationProviderResult()
       manualSourceLangCode = null
       manualTargetLangCode = payload.targetLang ?? ''
       manualStatus = payload.targetLang
@@ -2271,6 +3385,8 @@ window.api.onResult((payload) => {
       )
       manualStatus = t('popup.translationFailed')
       manualProvider = undefined
+      manualChannelId = undefined
+      if (manualVisible) renderTranslationProviderResult()
       manualSourceLangCode = null
       manualTargetLangCode = payload.targetLang ?? ''
       manualStatus = t('popup.translationFailed')
@@ -2284,11 +3400,20 @@ window.api.onResult((payload) => {
         translation: payload.translation ?? '',
         stale: manualState.stale || manualState.draft !== manualState.submittedText
       }
+      if (manualState.translation && payload.historyId) {
+        manualHistoryLink = { id: payload.historyId, entry: null, busy: 'loading' }
+        void loadTranslationHistory()
+      }
       manualSpeechLanguage = payload.targetLang ?? targetLangEl.value
       manualProvider = payload.provider
+      manualChannelId = payload.channelId
       manualSourceLangCode = payload.detectedLang ?? payload.sourceLang ?? 'auto'
       manualTargetLangCode = payload.targetLang ?? ''
-      if (manualVisible) renderTranslationProviderResult(payload.provider)
+      if (payload.channelId) {
+        if (manualVisible) renderTranslationProviderResult(payload.provider, payload.channelId)
+      } else {
+        if (manualVisible) renderTranslationProviderResult(payload.provider)
+      }
       const sourceName = payload.detectedLang
         ? langLabel(payload.detectedLang, localeRuntime.locale)
         : payload.sourceLang === 'auto'
@@ -2296,12 +3421,20 @@ window.api.onResult((payload) => {
           : langLabel(payload.sourceLang ?? '', localeRuntime.locale)
       manualStatus = `${sourceName} → ${langLabel(payload.targetLang ?? '', localeRuntime.locale)}`
       if (manualVisible) statusEl.textContent = manualStatus
+      if (payload.progressive === false) {
+        // 关闭流式开关时结果一次性返回：跳过逐字揭示，直接完整展示译文。
+        stopProgressiveReveal()
+        manualReveal = settleProgressiveText({
+          ...manualReveal,
+          fullText: payload.translation ?? ''
+        })
+      }
     }
     renderManualState()
     return
   }
   if (payload.origin === 'selection' || payload.origin === 'ocr' || payload.origin === undefined) {
-    renderSelection(payload)
+    handleSelectionResult(payload)
   }
 })
 
@@ -2313,6 +3446,8 @@ window.api.onResult((payload) => {
  */
 function handleTranslateDelta(payload: TranslateDeltaPayload): void {
   if (payload.origin === 'manual') {
+    if (manualResultsInvalidated) return
+    if (payload.requestId <= ignoredManualRequestThrough) return
     if (payload.requestId !== manualState.requestId) return
     if (!manualState.loading) return
     if (manualReveal.fullText.length === 0) {
@@ -2327,7 +3462,11 @@ function handleTranslateDelta(payload: TranslateDeltaPayload): void {
     scheduleStreamingReveal('manual')
     return
   }
+  if (selectionResultsInvalidated) return
+  if (!acceptSelectionEvent({ type: 'delta', payload })) return
   if (payload.requestId !== latestSelectionRequestId) return
+  // 最终译文到达后渐进计时器仍可能运行，但不再接收同一请求的增量。
+  if (!selectionLoading) return
   if (selectionReveal.fullText.length === 0) {
     stopProgressiveReveal()
     selectionReveal = createProgressiveRevealState()
@@ -2369,12 +3508,47 @@ function scheduleStreamingReveal(target: 'selection' | 'manual'): void {
 /** 最近一次划词翻译请求序号，用于丢弃迟到增量。 */
 let latestSelectionRequestId = 0
 
-sourceLangEl.addEventListener('change', () => void retranslateWithCurrentLanguages())
-targetLangEl.addEventListener('change', () => void retranslateWithCurrentLanguages())
-translationProviderEl.addEventListener('change', () => void changeTranslationProvider())
-manualModeBtn.addEventListener('click', () => mode === 'manual' ? leaveManualMode() : enterManualMode())
+sourceLangEl.addEventListener('pointerdown', beginLanguageInteraction)
+sourceLangEl.addEventListener('focusin', beginLanguageInteraction)
+sourceLangEl.addEventListener('focusout', endLanguageInteraction)
+sourceLangEl.addEventListener('change', handleLanguageChange)
+targetLangEl.addEventListener('pointerdown', beginLanguageInteraction)
+targetLangEl.addEventListener('focusin', beginLanguageInteraction)
+targetLangEl.addEventListener('focusout', endLanguageInteraction)
+targetLangEl.addEventListener('change', handleLanguageChange)
+translationProviderEl.addEventListener('pointerdown', beginLanguageInteraction)
+translationProviderEl.addEventListener('focusin', beginLanguageInteraction)
+translationProviderEl.addEventListener('focusout', endLanguageInteraction)
+translationProviderEl.addEventListener('change', handleProviderChange)
+manualModeBtn.addEventListener('click', () => mode === 'manual' && !historyOpen ? leaveManualMode() : enterManualMode())
+historyBtn.addEventListener('click', () => historyOpen ? closeHistory() : openHistory())
+historyCategories.unstarred.addEventListener('click', () => selectHistoryCategory('unstarred'))
+historyCategories.starred.addEventListener('click', () => selectHistoryCategory('starred'))
+historySearchEl.addEventListener('input', updateHistorySearch)
+historyMenuEl.addEventListener('click', (event) => {
+  if (historyCategory === 'unstarred' && !historyClearUnfavoritedBtn.disabled
+    && historyClearUnfavoritedBtn.contains(event.target as Node)) {
+    askHistoryRemoval({ action: 'clear' }, historyMenuToggle)
+  }
+})
+historyConfirmCancel.addEventListener('click', () => cancelHistoryRemoval(true))
+historyConfirmRemove.addEventListener('click', () => {
+  const request = historyConfirmation?.request
+  cancelHistoryRemoval(true)
+  if (request) void writeHistory(request)
+})
+historyListEl.addEventListener('click', (event) => {
+  if (!(event.target instanceof Element)) return
+  const button = event.target.closest<HTMLButtonElement>('.history-summary, .history-favorite, .history-action')
+  if (button) void handleHistoryAction(button)
+})
 speakBtn.addEventListener('click', () => togglePronunciationPlayback('translation'))
 readOriginalBtn.addEventListener('click', () => togglePronunciationPlayback('source'))
+copyOriginalBtn.addEventListener('click', copyCurrentOriginal)
+clearSelectionBtn.addEventListener('click', () => void clearSelectionTranslation())
+favoriteSelectionBtn.addEventListener('click', () => void toggleTranslationFavorite())
+retranslateSelectionBtn.addEventListener('click', () => void retranslateSelection())
+toggleTranslationBtn.addEventListener('click', toggleSelectionTranslation)
 pronunciationCloseBtn.addEventListener('click', closePronunciation)
 pronunciationVariantsEl.addEventListener('click', (event) => {
   if (!(event.target instanceof Element)) return
@@ -2397,28 +3571,14 @@ resultEl.addEventListener('click', handleTranslationClick)
 resultEl.addEventListener('dblclick', () => translationClickGate.doubleClick())
 manualSourceEl.addEventListener('input', () => {
   manualState = updateManualDraft(manualState, manualSourceEl.value)
+  stopPronunciationPlayback()
   renderManualState()
 })
-manualClearBtn.addEventListener('click', () => {
-  stopSpeech()
-  manualSpeechLanguage = ''
-  // 清空原文即取消当前会话，停止旧打字机并丢弃其累积状态。
-  stopProgressiveReveal()
-  manualReveal = createProgressiveRevealState()
-  manualState = clearManualTranslation(manualState)
-  renderManualState()
-  manualSourceEl.focus()
-})
+manualClearBtn.addEventListener('click', clearManualSession)
 manualSubmitBtn.addEventListener('click', () => void submitManualTranslation())
 manualSourceEl.addEventListener('keydown', handleManualSourceKeydown)
 manualSourceEl.addEventListener('contextmenu', handleManualSourceContextMenu)
 copyBtn.addEventListener('click', copyTranslation)
-manualCopyBtn.addEventListener('click', copyTranslation)
-ocrCopyBtn.addEventListener('click', () => {
-  const text = ocrSourceTextEl.textContent ?? ''
-  if (text) window.api.copy(text)
-  if (text) flashStatus(t('popup.ocrCopied'))
-})
 pinBtn.addEventListener('click', togglePinned)
 webReaderBtn.addEventListener('click', openWebReader)
 documentTranslationBtn.addEventListener('click', openDocumentTranslation)
@@ -2437,6 +3597,16 @@ if ('speechSynthesis' in window) {
 }
 renderPinnedState(false)
 renderMode()
+syncCompactHeightClass(window.innerHeight)
+window.addEventListener('resize', () => {
+  const previousHistoryScroller = historyOpen ? historyScroller() : null
+  const scrollTop = previousHistoryScroller?.scrollTop ?? 0
+  syncCompactHeightClass(window.innerHeight)
+  if (previousHistoryScroller && previousHistoryScroller !== historyScroller()) historyScroller().scrollTop = scrollTop
+  // 窗口落地后工作区仍溢出（屏幕边缘裁剪、字体度量差异等真实环境因素）时，
+  // 再触发一次自适应测量自愈；测量收敛后尺寸不变即自然停止，不会循环放大。
+  if (readVisibleWorkspaceOverflow() > 0) requestAutoResize()
+})
 syncSpeechButton()
 void initializeSelectors()
 void initializeDocumentTranslationEntry()

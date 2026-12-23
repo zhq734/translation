@@ -1,8 +1,14 @@
-import { BrowserWindow, screen } from 'electron'
+import { BrowserWindow, screen, type WebContents } from 'electron'
 import { join } from 'node:path'
-import type { PopupAutoSizeRequest, TranslateDeltaPayload, TranslatePayload } from '../shared/types'
+import type {
+  PopupAutoSizeRequest,
+  PopupLanguageInteractionScope,
+  TranslateDeltaPayload,
+  TranslatePayload
+} from '../shared/types'
 import {
   resolvePopupAutoSize,
+  resolvePopupManualSize,
   resolvePopupResizeBounds
 } from '../shared/popupAutoSize'
 import { shouldDismissPopupOnBlur } from '../shared/popupBehavior'
@@ -16,6 +22,8 @@ import { createWindowsForegroundTracker } from './windowsForeground'
 import { ALL_WORKSPACES_VISIBILITY_OPTIONS } from './windowWorkspaceVisibility'
 import { logCandidateProbe } from '../shared/activateDiagnostics'
 import { isWindows7CompatibilityRuntime } from './platformCompatibility'
+import { PopupLanguageInteractionGuard } from './popupLanguageInteractionGuard'
+import { getSettings } from './settings'
 
 const WINDOW_EDGE_GAP = 8
 const CURSOR_GAP = 16
@@ -50,8 +58,19 @@ export type PopupHideReason =
   | 'unknown'
 
 let win: BrowserWindow | null = null
+let popupOptions: CreatePopupOptions | null = null
 let hideTimer: ReturnType<typeof setTimeout> | null = null
 let closeVersion = 0
+/**
+ * 弹窗显示/关闭生命周期 token。
+ *
+ * 上一轮关闭可能仍在异步交还，而下一轮结果已经重新显示同一个 BrowserWindow。
+ * 每次显示或关闭调用都递增该 token；所有异步收尾都必须先校验
+ * 自己仍是当前轮次，否则旧回调会把新弹窗隐藏掉或释放新轮次的状态。
+ */
+let popupLifecycleToken = 0
+/** 当前尚未完成全部异步收尾的关闭轮次；新显示会取消并释放该轮次。 */
+let activePopupCloseToken: number | null = null
 /**
  * 弹窗关闭是否正在进行中。
  *
@@ -62,6 +81,8 @@ let closeVersion = 0
  */
 let popupCloseInFlight = false
 let pinned = false
+/** 用户改变过尺寸后，内容自适应不得再覆盖；重新显示窗口也保留此状态。 */
+let manuallySized = false
 let currentAutoHideMs = 0
 /** 音标卡或原文发音交互期间是否暂停自动隐藏；不改变用户固定状态。 */
 let pronunciationInteractionActive = false
@@ -73,8 +94,11 @@ let onPopupHiddenCallback: (() => void) | null = null
  * 外部点击关闭后，异步前台交还期间设置页可能仍保留临时最高层级；关闭入口与
  * win.hide() 完成后都必须同步回收该状态，避免迟到 activate 把设置页带到最前。
  */
-let onPopupCloseStartCallback: (() => void) | null = null
-let onPopupCloseEndCallback: (() => void) | null = null
+let onPopupCloseStartCallback: ((token: number) => void) | null = null
+let onPopupCloseEndCallback: ((token: number) => void) | null = null
+let onPopupCloseEndBeforeHideRestoreCallback: ((token: number) => void) | null = null
+let onFrontRecheckCompleteCallback: ((token: number, restored: boolean) => void) | null = null
+let onPopupCloseCancelledCallback: ((token: number) => void) | null = null
 let shownInactive = false
 /**
  * 设置窗口打开期间是否保护翻译弹窗不被失焦关闭。
@@ -84,6 +108,14 @@ let shownInactive = false
  * 必须抑制，否则用户会看到「打开设置时翻译弹窗一起关闭」。
  */
 let settingsOpenGuardActive = false
+/**
+ * 语言选择器交互期间是否保护弹窗不被失焦关闭。
+ *
+ * 原生 select 在展开与选项确认时可能让 BrowserWindow 短暂失焦；这段失焦属于
+ * 弹窗内部控件交互，不是点击弹窗外部。Renderer 在下拉按下、聚焦与重译期间
+ * 上报保护状态，避免语言切换把整个翻译页面误关闭。
+ */
+const languageInteractionGuard = new PopupLanguageInteractionGuard()
 /**
  * 选区取词是否处于加载态。
  *
@@ -115,7 +147,8 @@ let onInternalWindowShown: (() => void) | null = null
  * Chromium 的 win.blur() 由系统按 Z-order 挑下一个前台窗口，不保证回到源应用。
  */
 const foregroundTracker = createWindowsForegroundTracker({ platform: process.platform })
-const pendingPayloads: TranslatePayload[] = []
+const MAX_PENDING_POPUP_MESSAGES = 16
+const pendingPopupMessages = new WeakMap<BrowserWindow, Array<() => void>>()
 
 /** 创建翻译弹窗时注入的生命周期回调。 */
 export interface CreatePopupOptions {
@@ -126,9 +159,15 @@ export interface CreatePopupOptions {
   /** 弹窗隐藏后清理临时请求的回调。 */
   onPopupHidden?: () => void
   /** 弹窗关闭开始、异步前台交还之前的同步收尾回调。 */
-  onPopupCloseStart?: () => void
+  onPopupCloseStart?: (token: number) => void
   /** 弹窗真实隐藏完成后的同步恢复回调。 */
-  onPopupCloseEnd?: () => void
+  onPopupCloseEnd?: (token: number) => void
+  /** 弹窗真实隐藏后、延迟恢复前台设置窗口前需要同步收尾的回调。 */
+  onPopupCloseEndBeforeHideRestore?: (token: number) => void
+  /** 弹窗隐藏后的前台复核完成（含失败、异常与无需复核路径）时执行的回调。 */
+  onFrontRecheckComplete?: (token: number, restored: boolean) => void
+  /** 上一轮关闭尚未完成时弹窗重新显示；回调只释放该 token 的旧租约。 */
+  onPopupCloseCancelled?: (token: number) => void
 }
 
 /**
@@ -138,18 +177,28 @@ export interface CreatePopupOptions {
  * @author zhenghq
  */
 export function createPopup(options: CreatePopupOptions): BrowserWindow {
+  // 重建实例前先取消旧实例的关闭与租约，不能让旧回调通过模块级 win 隐藏新窗口。
+  const cancelledCloseToken = activePopupCloseToken
+  popupLifecycleToken += 1
+  activePopupCloseToken = null
+  if (cancelledCloseToken !== null) onPopupCloseCancelledCallback?.(cancelledCloseToken)
   const { preloadPath } = options
   const win7Compatibility = isWindows7CompatibilityRuntime()
   popupCloseInFlight = false
   shownInactive = false
   settingsOpenGuardActive = false
+  resetPopupLanguageInteraction()
   selectionCaptureLoading = false
+  manuallySized = false
   suppressExternalPointerDismissUntil = 0
   suppressExternalPointerDismissOrigin = null
   onInternalWindowShown = options.onWindowShown ?? null
   onPopupHiddenCallback = options.onPopupHidden ?? null
   onPopupCloseStartCallback = options.onPopupCloseStart ?? null
   onPopupCloseEndCallback = options.onPopupCloseEnd ?? null
+  onPopupCloseEndBeforeHideRestoreCallback = options.onPopupCloseEndBeforeHideRestore ?? null
+  onFrontRecheckCompleteCallback = options.onFrontRecheckComplete ?? null
+  onPopupCloseCancelledCallback = options.onPopupCloseCancelled ?? null
   win = new BrowserWindow({
     width: 520,
     height: 360,
@@ -184,17 +233,48 @@ export function createPopup(options: CreatePopupOptions): BrowserWindow {
   win.setVisibleOnAllWorkspaces(true, ALL_WORKSPACES_VISIBILITY_OPTIONS)
   win.webContents.setAudioMuted(false)
 
-  if (process.env['ELECTRON_RENDERER_URL']) {
-    win.loadURL(process.env['ELECTRON_RENDERER_URL'])
-  } else {
-    win.loadFile(join(__dirname, '../renderer/index.html'))
-  }
+  const created = win
+  const load = process.env['ELECTRON_RENDERER_URL']
+    ? created.loadURL(process.env['ELECTRON_RENDERER_URL'])
+    : created.loadFile(join(__dirname, '../renderer/index.html'))
+  void load?.catch((error) => {
+    console.warn('[popup] 页面加载失败', error)
+    if (!created.isDestroyed()) created.destroy()
+  })
+  created.once('closed', () => {
+    pendingPopupMessages.delete(created)
+    if (win !== created) return
+    clearHide()
+    win = null
+  })
 
   // 默认点击弹窗外部时关闭；顶部原生拖拽与钉住状态均忽略失焦事件。
   win.on('blur', handlePopupBlur)
   win.on('focus', handlePopupFocus)
+  // will-resize 只由原生人工拖拽触发；程序调用 setBounds 不得锁死内容自适应。
+  win.on('will-resize', handlePopupResize)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   return win
+}
+
+/**
+ * 保存弹窗配置，直到收到第一次显示请求才创建窗口。
+ * @param options 弹窗创建参数及生命周期回调。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+export function configurePopup(options: CreatePopupOptions): void {
+  popupOptions = options
+}
+
+/**
+ * 按需获取翻译弹窗。
+ * @returns 可用窗口；未配置时返回 null。
+ * @author zhenghq
+ */
+function ensurePopupWindow(): BrowserWindow | null {
+  if (win && !win.isDestroyed()) return win
+  return popupOptions ? createPopup(popupOptions) : null
 }
 
 /**
@@ -231,6 +311,9 @@ function handlePopupBlur(): void {
   if (!win?.isVisible()) return
   // 设置窗口抢焦点属于应用内部窗口切换，不能按“点击弹窗外部”关闭翻译弹窗。
   if (settingsOpenGuardActive) return
+  // 原生语言下拉展开时可能让窗口短暂失焦；这是控件交互而非外部点击，
+  // 必须保留弹窗让用户完成语言切换。真实外部点击由全局按下兜底关闭。
+  if (languageInteractionGuard.isActive()) return
   const cursorInsideDragRegion = isPointInPopupDragRegion(
     screen.getCursorScreenPoint(),
     win.getBounds()
@@ -242,6 +325,11 @@ function handlePopupBlur(): void {
   // 选区取词加载期间翻译结果尚未返回，输入法切换等可能派发迟到失焦；
   // 若据此关闭，用户表现为弹窗一闪即关。真实外部点击由全局按下兜底关闭。
   if (selectionCaptureLoading) return
+  // 走到这里说明弹窗此前持有前台且失焦来自真实的外部焦点转移（用户切换到
+  // 其它应用或页面）。必须刷新待交还前台窗口记录，否则钉住弹窗后再关闭时
+  // 会把前台交还给划词阶段记录的旧源应用，把用户从当前应用拽回划词页面。
+  // Windows 专用：macOS 的 foregroundTracker 是空操作，交还语义由应用级链路处理。
+  if (!popupCloseInFlight) foregroundTracker.remember()
   // panel 下窗口切换不再激活应用，blur 只可能是用户真的点了弹窗外或弹窗内
   // 的其它控件；拖拽区域与固定状态仍由 shouldDismissPopupOnBlur 过滤。
   if (shouldDismissPopupOnBlur(pinned, false)) {
@@ -284,6 +372,44 @@ export function endPopupSettingsOpenGuard(): void {
  */
 export function isPopupSettingsOpenGuardActive(): boolean {
   return settingsOpenGuardActive
+}
+
+/**
+ * 设置语言选择器交互保护状态。
+ *
+ * 只由翻译弹窗自己的 Renderer 通过受信任 IPC 调用。保护期间弹窗内的失焦
+ * 与按下不会触发自动关闭；弹窗外的真实点击仍由全局按下路径正常关闭。
+ * @param active 语言选择器是否正在交互。
+ * @param scope 语言交互保护域，默认由下拉控件发起。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+export function setPopupLanguageInteraction(
+  active: boolean,
+  scope: PopupLanguageInteractionScope = 'selector'
+): void {
+  languageInteractionGuard.set(active, scope)
+}
+
+/**
+ * 返回语言选择器交互保护是否处于激活状态。
+ * @returns 处于语言选择器交互保护期时返回 true。
+ * @author zhenghq
+ */
+export function isPopupLanguageInteractionActive(): boolean {
+  return languageInteractionGuard.isActive()
+}
+
+/**
+ * 重置语言选择器交互保护。
+ *
+ * 创建弹窗和真实关闭弹窗时都必须清理，避免上一轮下拉交互的保护状态粘滞到
+ * 下一轮弹窗，导致正常的失焦关闭被持续抑制。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function resetPopupLanguageInteraction(): void {
+  languageInteractionGuard.reset()
 }
 
 /**
@@ -330,46 +456,80 @@ function positionNearAnchor(anchor?: { x: number; y: number }): void {
 }
 
 /**
- * 按 Renderer 上报的内容自然尺寸调整弹窗，并保证新窗口仍完整落在当前显示器工作区内。
- * @param size 渲染进程测量得到的目标尺寸。
+ * 按内容自适应或人工拖拽请求调整弹窗，人工调整后禁止内容再次覆盖尺寸。
+ * @param size 目标窗口尺寸。
+ * @param source 请求来源；auto 为内容自适应，manual 为用户调整。
  * @returns 无返回值。
  * @author zhenghq
  */
-export function resizePopup(size: PopupAutoSizeRequest): void {
+export function resizePopup(size: PopupAutoSizeRequest, source: 'auto' | 'manual' = 'auto'): void {
   if (!win || win.isDestroyed()) return
+  if (source === 'auto' && manuallySized) return
   const bounds = win.getBounds()
   const display = screen.getDisplayMatching(bounds)
-  const resolved = resolvePopupAutoSize(size, display.workArea, { edgeGap: WINDOW_EDGE_GAP })
+  const resolved = source === 'manual'
+    ? resolvePopupManualSize(size, display.workArea, { edgeGap: WINDOW_EDGE_GAP })
+    : resolvePopupAutoSize(size, display.workArea, { edgeGap: WINDOW_EDGE_GAP })
   const next = resolvePopupResizeBounds(bounds, resolved, display.workArea)
   if (next.width === bounds.width && next.height === bounds.height &&
       next.x === bounds.x && next.y === bounds.y) {
     return
   }
+  if (source === 'manual') manuallySized = true
   win.setBounds(next)
+  if (source === 'manual') win.webContents.send('popup:size-locked')
 }
 
 /**
- * 向弹窗 Renderer 投递翻译负载；页面尚未加载完成时排队，避免首次打开丢消息。
+ * 原生人工拖拽缩放窗口时锁定尺寸；程序设置尺寸不会触发此事件。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function handlePopupResize(): void {
+  manuallySized = true
+  win?.webContents.send('popup:size-locked')
+}
+
+/**
+ * 按顺序投递弹窗的状态和模式，首屏加载期间为当前实例保留有限队列。
+ * @param send 页面就绪后执行的发送动作。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function sendPopupWhenReady(send: (target: BrowserWindow) => void): void {
+  if (!win || win.isDestroyed()) return
+  const target = win
+  if (!win.webContents.isLoadingMainFrame()) {
+    send(target)
+    return
+  }
+  let pending = pendingPopupMessages.get(target)
+  if (!pending) {
+    const queue: Array<() => void> = []
+    pendingPopupMessages.set(target, queue)
+    pending = queue
+    win.webContents.once('did-finish-load', () => {
+      pendingPopupMessages.delete(target)
+      if (win !== target || target.isDestroyed()) return
+      for (const deliver of queue) deliver()
+    })
+  }
+  if (pending.length >= MAX_PENDING_POPUP_MESSAGES) pending.shift()
+  pending.push(() => send(target))
+}
+
+/**
+ * 投递翻译结果及对应视图状态，首次打开时也不丢失模式切换。
  * @param payload 翻译状态或结果。
  * @returns 无返回值。
  * @author zhenghq
  */
 function deliverPopupPayload(payload: TranslatePayload): void {
-  if (!win) return
-  if (win.webContents.isLoadingMainFrame()) {
-    pendingPayloads.push(payload)
-    if (pendingPayloads.length === 1) {
-      win.webContents.once('did-finish-load', () => {
-        if (!win) return
-        const queued = pendingPayloads.splice(0)
-        for (const item of queued) win.webContents.send('translate:result', item)
-        win.webContents.send('popup:pinned', pinned)
-      })
-    }
-    return
-  }
-  win.webContents.send('translate:result', payload)
-  win.webContents.send('popup:pinned', pinned)
+  sendPopupWhenReady((target) => {
+    target.webContents.send('translate:result', payload)
+    target.webContents.send('popup:pinned', pinned)
+    if (payload.origin !== 'manual') target.webContents.send('popup:selection-mode')
+  })
 }
 
 /**
@@ -399,20 +559,24 @@ export function showPopup(
   anchor?: { x: number; y: number },
   activate = true
 ): void {
+  win = ensurePopupWindow()
   if (!win) return
-  // 新一轮显示必须清除上一轮关闭状态；异步前台恢复异常时也不能让弹窗永久
-  // 无法关闭。重置发生在投递负载之前，保证本次显示立即恢复完整关闭语义。
+  // 关闭 AI 流式开关时标记一次性展示，Renderer 据此跳过逐字揭示动画。
+  payload.progressive = getSettings().aiStreamEnabled !== false
+  // 新一轮显示必须让上一轮所有异步收尾失效。不能只重置 popupCloseInFlight：
+  // 旧轮次已经启动的 handBackFrontmostThen/延迟复核仍可能晚到，若没有 token
+  // 校验，它们会隐藏刚显示的新弹窗并释放新轮次的焦点租约。
+  const cancelledCloseToken = activePopupCloseToken
+  popupLifecycleToken += 1
   popupCloseInFlight = false
+  activePopupCloseToken = null
+  if (cancelledCloseToken !== null) {
+    onPopupCloseCancelledCallback?.(cancelledCloseToken)
+  }
   currentAutoHideMs = Math.max(0, autoHideMs)
   selectionCaptureLoading = payload.origin === 'selection' && payload.loading === true
   const alreadyVisible = win.isVisible()
   deliverPopupPayload(payload)
-  // 手动模式是显式状态：用户从手动翻译切到划词时，若只投递翻译负载，
-  // Renderer 仍停留在手动视图，表现为「按了划词快捷键打开的却是手动翻译」。
-  // 非手动来源一律广播模式切换，让界面跟随本次交互真正回到划词视图。
-  if (payload.origin !== 'manual') {
-    win.webContents.send('popup:selection-mode')
-  }
   // 异步翻译结果到达时若弹窗已经显示，仅更新内容，避免重复显示操作打断拖拽与焦点。
   if (!alreadyVisible) {
     positionNearAnchor(anchor)
@@ -447,7 +611,15 @@ export function showPopup(
  * @author zhenghq
  */
 export function showManualTranslationPopup(): void {
+  win = ensurePopupWindow()
   if (!win) return
+  // 手动页面同样复用弹窗实例，显式打开必须取消旧划词关闭轮次，避免晚到的
+  // 交还结果隐藏用户刚打开的翻译页面；取消回调仅释放旧轮次的保护租约。
+  const cancelledCloseToken = activePopupCloseToken
+  popupLifecycleToken += 1
+  popupCloseInFlight = false
+  activePopupCloseToken = null
+  if (cancelledCloseToken !== null) onPopupCloseCancelledCallback?.(cancelledCloseToken)
   selectionCaptureLoading = false
   currentAutoHideMs = 0
   clearHide()
@@ -459,15 +631,11 @@ export function showManualTranslationPopup(): void {
     win.focus()
   }
   shownInactive = false
-  win.webContents.send('popup:pinned', pinned)
   notifyInternalWindowShown()
-  if (win.webContents.isLoadingMainFrame()) {
-    win.webContents.once('did-finish-load', () => {
-      win?.webContents.send('manual-translate:open')
-    })
-  } else {
-    win.webContents.send('manual-translate:open')
-  }
+  sendPopupWhenReady((target) => {
+    target.webContents.send('popup:pinned', pinned)
+    target.webContents.send('manual-translate:open')
+  })
 }
 
 /**
@@ -485,6 +653,11 @@ export function dismissPopupOnExternalPointerDown(point?: { x: number; y: number
   // 读取状态弹窗与失败提示以 showInactive 显示，不持有 key window，也不会再产生
   // blur；只看 isPopupActivated() 会漏掉这类弹窗，点击外部后它会一直留在屏上。
   if (!isPopupVisible()) return false
+  // 原生语言下拉的选项弹层可能超出窗口矩形，且 Renderer 会在选择完成后立即
+  // 解除保护；这里不能再用矩形判断，否则选项区域按下仍会被当成外部点击。
+  // 保护状态只由翻译弹窗自己的语言控件在有限交互期间开启，正常的外部点击
+  // 会在控件结束交互后继续走原有关闭路径。
+  if (isPopupLanguageInteractionActive()) return false
   // 按钮点击的迟到按下属于同一次交互，会被误分类为外部点击关闭读取弹窗；
   // 必须同时匹配抑制窗口与按钮原位置附近坐标，只吞掉同一次点击的迟到事件。
   // 仅按时间窗口短路会吞掉用户在这段时间内其它位置的真实点击，重新引入
@@ -531,53 +704,80 @@ export function hidePopup(
   handBackFrontmost = true,
   reason: PopupHideReason = 'unknown'
 ): void {
+  // 显式内部切换具有更高优先级：即使旧弹窗已隐藏、还在等复核，也必须撤销
+  // 那次外部交还意图，否则迟到复核会抢走刚打开的设置页或文档页焦点。
+  if (!handBackFrontmost && activePopupCloseToken !== null) {
+    const cancelledCloseToken = activePopupCloseToken
+    popupLifecycleToken += 1
+    activePopupCloseToken = null
+    popupCloseInFlight = false
+    onPopupCloseCancelledCallback?.(cancelledCloseToken)
+  }
   if (popupCloseInFlight) {
     console.log(`[popup] ignore duplicate hide reason=${reason} while-closing`)
     return
   }
+  // 已隐藏或销毁时只使在途翻译结果失效，不重复关闭或触碰其它页面的租约。
+  if (!win || win.isDestroyed() || !win.isVisible()) {
+    closeVersion += 1
+    return
+  }
   popupCloseInFlight = true
+  const closeToken = ++popupLifecycleToken
+  activePopupCloseToken = closeToken
   console.log(`[popup] hide reason=${reason}`)
   // 关闭一开始就同步收尾并挂起后台设置页的 key window 候选资格：异步前台交还
   // 可能持续数十毫秒，期间设置页若残留最高层级，仍会被系统带到划词应用之前。
   // 不得在这里 await。
-  onPopupCloseStartCallback?.()
+  onPopupCloseStartCallback?.(closeToken)
   clearHide()
   closeVersion += 1
   pinned = false
   pronunciationInteractionActive = false
+  resetPopupLanguageInteraction()
   selectionCaptureLoading = false
   suppressExternalPointerDismissUntil = 0
   suppressExternalPointerDismissOrigin = null
   win?.webContents.send('popup:pinned', false)
-  if (!win || win.isDestroyed()) {
-    try {
-      onPopupCloseEndCallback?.()
-    } finally {
-      popupCloseInFlight = false
-    }
-    return
-  }
+  // macOS 异步交还路径必须把设置页可聚焦性恢复延迟到隐藏后的前台复核；
+  // 同步隐藏路径没有这个系统重新选 key window 的竞态，仍可立即恢复。
+  const restoreFocusAfterFrontRecheck =
+    process.platform === 'darwin' && handBackFrontmost
   // 收尾动作只负责隐藏窗口自身：真正的前台交还是异步的，隐藏必须等交还完成
   // 后再执行，否则系统会先把同应用下一个可见窗口提升为 key window 顶到最前。
+  /**
+   * 隐藏当前关闭轮次的弹窗并通知资源清理，不修改其它页面的显隐状态。
+   * @returns 无返回值。
+   * @author zhenghq
+   */
   const run = (): void => {
+    // 交还期间用户可能已经触发下一轮取词并重新显示弹窗。旧轮次只能静默退出，
+    // 不得隐藏新窗口、清理新轮次状态或发送任何关闭副作用。
+    if (closeToken !== popupLifecycleToken) return
     shownInactive = false
     logCandidateProbe('popup-hide', Boolean(win && !win.isDestroyed() && win.isVisible()))
     // Renderer 的关闭按钮会主动清理播放资源，但失焦、外部点击和自动隐藏
     // 不经过 Renderer；统一广播隐藏事件，确保所有关闭路径都会停止语音。
     // 必须在 win.hide() 之前广播：隐藏后窗口不再渲染，IPC 消息可能无法及时
     // 送达 Renderer，导致系统语音或音频在后台继续播放。
-    win?.webContents.send('popup:hidden')
     try {
-      win?.hide()
+      // 异步交还期间窗口可能已销毁，仍须收尾租约，但不能再发送 IPC 或 hide。
+      if (win && !win.isDestroyed()) {
+        win.webContents.send('popup:hidden')
+        win?.hide()
+      }
     } finally {
-      // 真实隐藏完成后立即恢复关闭开始时挂起的设置页焦点能力。即使 hide()
-      // 抛错也必须恢复，不能让它永久失去键盘输入能力。
       try {
-        onPopupCloseEndCallback?.()
+        onPopupCloseEndBeforeHideRestoreCallback?.(closeToken)
+        if (!restoreFocusAfterFrontRecheck) onPopupCloseEndCallback?.(closeToken)
       } finally {
-        popupCloseInFlight = false
+        if (closeToken === popupLifecycleToken) {
+          popupCloseInFlight = false
+          if (!restoreFocusAfterFrontRecheck) activePopupCloseToken = null
+        }
       }
     }
+    // 同步收尾已在 finally 执行一次；延迟路径由前台复核回调完成。
     onPopupHiddenCallback?.()
     // 隐藏 panel 后系统可能把同应用内下一个可见窗口提升为 key window，
     // 并派发一次应用级 activate；该 activate 同样属于内部流程，必须续期抑制。
@@ -586,7 +786,27 @@ export function hidePopup(
   if (process.platform === 'darwin' && handBackFrontmost) {
     // 结果弹窗可能以 showInactive 显示：它自身不是 key window，但应用仍可能
     // 因点击“译”处于最前，必须让 handBackFrontmostThen 走弹窗专用判定。
-    handBackFrontmostThen(win, run, undefined, true)
+    // 复核完成回调负责在延迟交还路径释放设置页焦点保护；缺省时退回通用
+    // 关闭收尾，确保未注入该回调的调用方也不会留下不可聚焦窗口。
+    handBackFrontmostThen(
+      win,
+      run,
+      undefined,
+      true,
+      (restored: boolean): void => {
+        if (closeToken !== popupLifecycleToken) return
+        try {
+          if (onFrontRecheckCompleteCallback) {
+            onFrontRecheckCompleteCallback(closeToken, restored)
+          } else {
+            onPopupCloseEndCallback?.(closeToken)
+          }
+        } finally {
+          if (closeToken === popupLifecycleToken) activePopupCloseToken = null
+        }
+      },
+      () => closeToken === popupLifecycleToken
+    )
     return
   }
   // Windows 上弹窗处于激活状态时必须先让出前台，否则下一次取词的 WM_COPY
@@ -730,6 +950,19 @@ export function isPointInsidePopup(point: { x: number; y: number }): boolean {
     point.x <= bounds.x + bounds.width &&
     point.y >= bounds.y &&
     point.y <= bounds.y + bounds.height
+}
+
+/**
+ * 判断 WebContents 是否属于翻译弹窗自身。
+ *
+ * 弹窗交互保护类 IPC 只能接受该窗口的消息，防止设置页、网页阅读器等其它
+ * Renderer 通过同一通道改变翻译弹窗的关闭行为。
+ * @param webContents 待判断的 WebContents。
+ * @returns 属于翻译弹窗时返回 true。
+ * @author zhenghq
+ */
+export function isPopupWebContents(webContents: WebContents): boolean {
+  return Boolean(win && !win.isDestroyed() && win.webContents === webContents)
 }
 
 /**

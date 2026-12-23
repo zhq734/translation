@@ -23,13 +23,27 @@ import type {
   DocumentWarning
 } from '../shared/documentTypes.ts'
 import {
+  resolveDocumentOcrRegionFlowTop,
+  resolveDocumentOcrTranslationHorizontalBounds,
   resolveOcrRegionFontSize,
-  resolveOcrRegionGapBefore,
   resolveOcrRegionLineHeight,
-  resolveOcrRegionPadding
+  resolveOcrRegionPadding,
+  type DocumentOcrFlowRect
 } from '../shared/documentOcrLayout.ts'
-import type { DocumentExportLayout } from '../shared/documentWorkspace.ts'
-import { resolveTranslationFlowGroupGeometry } from '../renderer/src/documentPdfLayout.ts'
+import {
+  resolveTranslationFlowDecorationTop,
+  resolveTranslationFlowGroupGeometry,
+  type DocumentTranslationImageFlowRow
+} from '../renderer/src/documentPdfLayout.ts'
+import {
+  resolveDocumentImageOverlayBounds
+} from '../renderer/src/documentImageOverlayLayout.ts'
+import { resolveDocumentImageStackBounds } from '../renderer/src/documentImageStackLayout.ts'
+import {
+  resolveDocumentImageStackContainedTexts,
+  resolveDocumentImageStackGroups
+} from '../shared/documentImageStacks.ts'
+import { decodePng } from './pngCodec.ts'
 
 /** PDF 导出稳定错误分类。 */
 export type DocumentPdfExportErrorCode =
@@ -81,10 +95,6 @@ function isExportAbortError(error: unknown): error is Error {
 export interface DocumentPdfExportOptions {
   /** 为图片区块追加透明的 OCR 原文文字层，生成可检索的双层 PDF。 */
   includeOcrTextLayer?: boolean
-  /** 导出布局；双语模式在同一页面并排输出原文与译文。 */
-  layout?: DocumentExportLayout
-  /** 双语导出的原文模型；未提供时回退到译文模型。 */
-  sourceModel?: DocumentModel
   /** 取消导出时触发的中止信号。 */
   signal?: AbortSignal
   /** 每完成一页后上报的合成进度。 */
@@ -135,8 +145,34 @@ interface DrawContext {
   boldItalic: PDFFont
   /** 已加载图片缓存。 */
   images: Map<string, PDFImage | null>
+  /** 已读取图片字节缓存，避免遮罩采样重复访问资源存储。 */
+  assetBytes: Map<string, Uint8Array | null>
+  /** 已解码图片像素缓存，仅用于图内文字局部背景采样。 */
+  maskImages: Map<string, PdfImageMaskImage | null>
   /** 导出期间收集的可降级告警。 */
   warnings: DocumentWarning[]
+}
+
+/** 图内文字遮罩采样使用的 RGBA 图片。 */
+interface PdfImageMaskImage {
+  /** 图片像素宽度。 */
+  width: number
+  /** 图片像素高度。 */
+  height: number
+  /** 按 RGBA 排列的像素数据。 */
+  data: Uint8Array | Uint8ClampedArray
+}
+
+/** 图内文字遮罩采样矩形。 */
+interface PdfImageMaskRect {
+  /** 左边界。 */
+  left: number
+  /** 上边界。 */
+  top: number
+  /** 右边界。 */
+  right: number
+  /** 下边界。 */
+  bottom: number
 }
 
 /** 文档页面排版器；负责按页底自动创建新页并维护纵向游标。 */
@@ -161,12 +197,82 @@ interface PageComposer {
   flowSourceBottom: number
   /** 当前页最近一个占用普通流的区块实际底部坐标。 */
   flowActualBottom: number
+  /** 当前页最近一个占用普通流的区块在原始页面中的横向位置。 */
+  flowLeft: number
+  /** 当前页最近一个占用普通流的区块在原始页面中的宽度。 */
+  flowWidth: number
   /** 上一个已绘制区块，用于沿用 PDF 原始段间距。 */
   previousBlock?: DocumentBlock
+  /** 是否已有文本块在当前页序列中跨页续排。 */
+  flowContinuationActive: boolean
+  /** 当前源页面在流式排版中创建的全部物理页面，用于续绘跨页结构线。 */
+  flowPages: PDFPage[]
+  /** 已跨页的文本区块原始范围，用于识别哪些结构线需要续绘。 */
+  continuationTextBlocks: DocumentBlock[]
+  /** 已跨页文本在续页上的实际底部坐标，用于闭合结构竖线。 */
+  continuationActualBottom: number
+  /** 跨页正文之后的首个尾注是否已开始排版。 */
+  continuationTailStarted: boolean
+  /** 续页第一条细装饰线的原始顶部坐标；用于后续装饰线保留源间距。 */
+  continuationDecorationSourceTop?: number
+  /** 续页第一条细装饰线的实际顶部坐标。 */
+  continuationDecorationActualTop?: number
+  /** 续页最后一条结构水平线的实际顶部坐标，用于闭合结构竖线。 */
+  continuationStructuralBottom?: number
+}
+
+/** 表格单元格在占用矩阵中的实际排版位置。 */
+interface TableCellPlacement {
+  /** 原始单元格。 */
+  cell: DocumentTableCell
+  /** 从零开始的物理行索引。 */
+  rowIndex: number
+  /** 从零开始的物理列索引。 */
+  columnIndex: number
+  /** 实际占用的行数。 */
+  rowSpan: number
+  /** 实际占用的列数。 */
+  colSpan: number
+}
+
+/** 视觉文本行中保留原样式的文本片段。 */
+interface FlowTextFragment {
+  /** 原始文本片段，用于合并同一 run 的连续内容。 */
+  run: DocumentTextRun
+  /** 当前排版行中的文本。 */
+  text: string
+  /** 合并区块、单元格与 run 后的最终样式。 */
+  style: DocumentTextStyle
+  /** 当前片段使用的字体。 */
+  font: PDFFont
+  /** 当前片段字号。 */
+  fontSize: number
+  /** 当前片段行高。 */
+  lineHeight: number
+  /** 当前片段实际文本宽度。 */
+  width: number
+}
+
+/** 文本流中的一个视觉文本行。 */
+interface FlowTextLine {
+  /** 该行按绘制顺序排列的文本片段。 */
+  fragments: FlowTextFragment[]
+  /** 整行文本总宽度，用于统一对齐。 */
+  width: number
+  /** 整行高度。 */
+  height: number
+  /** 整行最大字号，用于让混合字号片段共享基线。 */
+  maxFontSize: number
 }
 
 /** CJK 字符探测表达式。 */
 const CJK_TEXT_PATTERN = /[\u2e80-\u2fff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/u
+
+/** PDF 结构框线统一线宽；预览侧同样把 1pt 以上框线渲染为结构线。 */
+const PDF_STRUCTURAL_LINE_THICKNESS = 1.5
+
+/** 跨页尾注在续页上的最大首段间距，避免继承旧页正文到签名的整段留白。 */
+const PDF_CONTINUATION_TAIL_GAP_MAX = 12
 
 /**
  * 判断文本是否包含需要 CJK 字体的字符。
@@ -430,7 +536,15 @@ function createPageComposer(
     flowSourceTop: Math.max(0, firstGeometryTop),
     flowActualTop: Math.max(0, firstGeometryTop),
     flowSourceBottom: Math.max(0, firstGeometryTop),
-    flowActualBottom: Math.max(0, firstGeometryTop)
+    flowActualBottom: Math.max(0, firstGeometryTop),
+    // 首个流式区块绘制前没有可锚定对象，空横向范围避免原始页眉框被初始游标带动。
+    flowLeft: 0,
+    flowWidth: 0,
+    flowContinuationActive: false,
+    flowPages: [context.page],
+    continuationTextBlocks: [],
+    continuationActualBottom: Math.max(0, firstGeometryTop),
+    continuationTailStarted: false
   }
 }
 
@@ -453,13 +567,271 @@ function ensurePageSpace(
   if (composer.cursor + requiredHeight <= pageHeight - composer.contentBottom) return false
   composer.page = createComposedPage(document, composer.pageModel)
   context.page = composer.page
+  composer.flowPages.push(composer.page)
   composer.cursor = composer.contentTop
   composer.sourceBottom = composer.contentTop
   composer.flowSourceTop = composer.contentTop
   composer.flowActualTop = composer.contentTop
   composer.flowSourceBottom = composer.contentTop
   composer.flowActualBottom = composer.contentTop
+  // 新页没有已绘制的流式内容；空横向范围可阻止页眉/页脚装饰线错误继承旧页锚点。
+  composer.flowLeft = 0
+  composer.flowWidth = 0
   return true
+}
+
+/**
+ * 记录最近一个占用普通流区块的原始与实际纵向范围，供后续装饰线动态定位。
+ * @param composer 页面排版器。
+ * @param block 已绘制区块。
+ * @param actualTop 区块实际顶部坐标。
+ * @param actualBottom 区块实际内容底部坐标。
+ * @author zhenghq
+ */
+function recordPdfFlowAnchor(
+  composer: PageComposer,
+  block: DocumentBlock,
+  actualTop: number,
+  actualBottom: number
+): void {
+  const bbox = block.bbox
+  if (!bbox || !Number.isFinite(actualTop) || !Number.isFinite(actualBottom)) return
+  composer.flowSourceTop = bbox.y
+  composer.flowActualTop = actualTop
+  composer.flowSourceBottom = bbox.y + bbox.height
+  composer.flowActualBottom = actualBottom
+  composer.flowLeft = bbox.x
+  composer.flowWidth = Math.max(0, bbox.width)
+}
+
+/**
+ * 计算水平装饰线相对最近前序流式区块的实际顶部位置。
+ * 装饰线位于区块下方时沿用原始底边间距，位于区块内部时沿用原始相对偏移。
+ * @param composer 页面排版器。
+ * @param sourceTop 装饰线原始顶部坐标。
+ * @returns 重定位后的顶部坐标；没有可用前序锚点时返回 undefined。
+ * @author zhenghq
+ */
+function resolvePdfDecorationTop(
+  composer: PageComposer,
+  sourceTop: number
+): number | undefined {
+  if (composer.flowSourceBottom <= composer.flowSourceTop) return undefined
+  return resolveTranslationFlowDecorationTop(sourceTop, [{
+    sourceTop: composer.flowSourceTop,
+    sourceBottom: composer.flowSourceBottom,
+    actualTop: composer.flowActualTop,
+    actualBottom: composer.flowActualBottom
+  }], 1)
+}
+
+/**
+ * 判断水平装饰线是否与最近前序流式区块横向相交。
+ * 页眉框、页脚线和纸张外框常与表格纵向邻近，但横向位置不同，不能因此被表格锚点带走。
+ * @param composer 页面排版器。
+ * @param block 待绘制的形状区块。
+ * @returns 两者存在实际横向重叠时返回 true。
+ * @author zhenghq
+ */
+function pdfDecorationOverlapsFlow(
+  composer: PageComposer,
+  block: DocumentBlock
+): boolean {
+  const bbox = block.bbox
+  if (!bbox || bbox.width <= 0) return false
+  const left = Math.max(bbox.x, composer.flowLeft)
+  const right = Math.min(bbox.x + bbox.width, composer.flowLeft + composer.flowWidth)
+  return right > left
+}
+
+/**
+ * 计算水平装饰线应使用的当前页顶部坐标。
+ * 只有与前序流式区块横向相交时才启用动态锚定；分页后当前页没有有效锚点时保留原坐标。
+ * @param composer 页面排版器。
+ * @param block 待绘制的形状区块。
+ * @param fallbackTop 原坐标与当前游标得到的回退顶部。
+ * @returns 最终绘制顶部坐标。
+ * @author zhenghq
+ */
+function resolvePdfHorizontalDecorationTop(
+  composer: PageComposer,
+  block: DocumentBlock,
+  fallbackTop: number
+): number {
+  if (!pdfDecorationOverlapsFlow(composer, block)) return fallbackTop
+  const sourceTop = block.bbox?.y ?? fallbackTop
+  // 跨页正文内的细装饰线不能继续使用旧页绝对坐标；首条细线从续页正文实际底边开始，
+  // 后续细线按原 PDF 中的相对间距顺延，保证正文下划线与签名区不会落回原页底部。
+  if (composer.flowContinuationActive && !isPdfStructuralLine(block)) {
+    if (composer.continuationDecorationSourceTop !== undefined &&
+        composer.continuationDecorationActualTop !== undefined) {
+      return composer.continuationDecorationActualTop +
+        (sourceTop - composer.continuationDecorationSourceTop)
+    }
+    if (sourceTop <= composer.flowSourceBottom) {
+      return composer.continuationActualBottom
+    }
+  }
+  const resolved = resolvePdfDecorationTop(composer, sourceTop)
+  return resolved !== undefined && Number.isFinite(resolved) ? resolved : fallbackTop
+}
+
+/**
+ * 记录续页第一条细装饰线的源坐标与实际坐标，供后续细线按源间距顺延。
+ * 结构水平线不参与该锚点，避免表格底边反向影响正文下划线的位置。
+ * @param composer 页面排版器。
+ * @param block 已绘制的水平装饰线。
+ * @param actualTop 装饰线实际顶部坐标。
+ * @author zhenghq
+ */
+function recordPdfContinuationDecorationAnchor(
+  composer: PageComposer,
+  block: DocumentBlock,
+  actualTop: number
+): void {
+  if (!composer.flowContinuationActive || isPdfStructuralLine(block) || !block.bbox) return
+  if (composer.continuationDecorationSourceTop !== undefined) return
+  composer.continuationDecorationSourceTop = block.bbox.y
+  composer.continuationDecorationActualTop = actualTop
+}
+
+/**
+ * 判断 PDF 形状区块是否为需要与表格外边界统一的结构框线。
+ * 原生表格外框通常为 1pt 以上，而原文下划线多为 0.5–0.75pt；仅统一前者，
+ * 避免把正文中的细下划线误画成表格边界。
+ * @param block 形状区块。
+ * @returns 是否为结构框线。
+ * @author zhenghq
+ */
+function isPdfStructuralLine(block: DocumentBlock): boolean {
+  return block.kind === 'shape' && Boolean(block.line && (block.line.thickness ?? 1) >= 1)
+}
+
+/**
+ * 判断区块是否为可跨页续绘的页面结构竖线，排除整页外框等非流式装饰。
+ * @param block 待检查的区块。
+ * @param pageHeight 当前物理页面高度。
+ * @returns 是否为局部结构竖线。
+ * @author zhenghq
+ */
+function isPdfStructuralVerticalLine(block: DocumentBlock, pageHeight: number): boolean {
+  return block.kind === 'shape' &&
+    block.bbox !== undefined &&
+    block.line?.orientation === 'vertical' &&
+    block.bbox.height > 0 &&
+    block.bbox.height < pageHeight * 0.85
+}
+
+/**
+ * 判断结构竖线是否与已跨页文本的原始范围相交。
+ * @param block 结构竖线区块。
+ * @param composer 页面排版器。
+ * @returns 与任一跨页文本纵向相交时返回 true。
+ * @author zhenghq
+ */
+function verticalLineIntersectsContinuationText(
+  block: DocumentBlock,
+  composer: PageComposer
+): boolean {
+  const lineBbox = block.bbox
+  if (!lineBbox) return false
+  return composer.continuationTextBlocks.some((textBlock) => {
+    const textBbox = textBlock.bbox
+    if (!textBbox) return false
+    return lineBbox.y < textBbox.y + textBbox.height &&
+      lineBbox.y + lineBbox.height > textBbox.y
+  })
+}
+
+/**
+ * 在指定页面按原始线宽与颜色绘制结构竖线。
+ * @param page 目标物理页面。
+ * @param block 结构竖线区块。
+ * @param top 实际顶部坐标。
+ * @param bottom 实际底部坐标。
+ * @author zhenghq
+ */
+function drawStructuralVerticalLine(
+  page: PDFPage,
+  block: Extract<DocumentBlock, { kind: 'shape' }>,
+  top: number,
+  bottom: number
+): void {
+  if (!block.bbox || !block.line) return
+  const pageHeight = page.getHeight()
+  const lineHeight = Math.max(0.5, bottom - top)
+  page.drawLine({
+    start: { x: block.bbox.x, y: pdfY(pageHeight, top, lineHeight) },
+    end: { x: block.bbox.x, y: pdfY(pageHeight, top, 0) },
+    thickness: PDF_STRUCTURAL_LINE_THICKNESS,
+    color: parseColor(block.line.color, [0.8, 0.82, 0.85])
+  })
+}
+
+/**
+ * 绘制页面中的结构竖线；正文跨页时，与跨页文本相交的竖线会在续页同步续绘。
+ * @param pageModel 当前页面模型。
+ * @param composer 页面排版器。
+ * @author zhenghq
+ */
+function drawPdfStructuralVerticalLines(
+  pageModel: DocumentPage,
+  composer: PageComposer
+): void {
+  const lines = pageModel.blocks.filter((block): block is Extract<DocumentBlock, { kind: 'shape' }> =>
+    isPdfStructuralVerticalLine(block, pageModel.height))
+  if (lines.length === 0) return
+  const firstPage = composer.flowPages[0] ?? composer.page
+  const continuationPages = composer.flowContinuationActive && composer.flowPages.length > 1
+    ? composer.flowPages.slice(1)
+    : []
+  const lastPage = composer.flowPages[composer.flowPages.length - 1]
+  for (const line of lines) {
+    const bbox = line.bbox!
+    drawStructuralVerticalLine(firstPage, line, bbox.y, bbox.y + bbox.height)
+    if (!continuationPages.length || !verticalLineIntersectsContinuationText(line, composer)) continue
+    for (const page of continuationPages) {
+      const isLastPage = page === lastPage
+      const top = composer.contentTop
+      const bottom = isLastPage
+        ? Math.max(top, Math.min(
+            page.getHeight(),
+            composer.continuationStructuralBottom ?? composer.continuationActualBottom
+          ))
+        : page.getHeight() - composer.contentBottom
+      drawStructuralVerticalLine(page, line, top, bottom)
+    }
+  }
+}
+
+/**
+ * 在文本续页后按相邻区块的原文段间距，把区块接到续页实际底边之后。
+ * @param composer 页面排版器。
+ * @param sourceTop 区块原始顶部坐标。
+ * @param fallbackTop 无可用续排锚点时的回退顶部坐标。
+ * @returns 当前页实际顶部坐标。
+ * @author zhenghq
+ */
+function resolvePdfContinuationTop(
+  composer: PageComposer,
+  sourceTop: number,
+  fallbackTop: number
+): number {
+  if (!composer.flowContinuationActive) return fallbackTop
+  if (!composer.previousBlock?.bbox) return Math.max(composer.cursor, fallbackTop)
+  // 普通后续正文从续页内容顶部继续；只有仍紧邻跨页正文且位于源页物理范围内的尾注，
+  // 才沿用原文相对间距，避免签名和日期被推回旧页底部或重复下推。
+  const sourceGap = Math.max(0, sourceTop - composer.flowSourceBottom)
+  const shortTailBlock = sourceTop >= composer.flowSourceBottom && sourceTop <= composer.page.getHeight()
+  if (!shortTailBlock) return composer.contentTop
+  // 源页底部的大段距属于旧页版式；只压缩跨页正文后的首个尾注，后续 ID、日期仍按原相对间距顺延。
+  const isSourceTailArea = sourceTop >= composer.page.getHeight() * 0.75
+  const isFirstContinuationTail = isSourceTailArea && !composer.continuationTailStarted
+  const continuationGap = isFirstContinuationTail
+    ? Math.min(sourceGap, PDF_CONTINUATION_TAIL_GAP_MAX)
+    : sourceGap
+  if (isFirstContinuationTail) composer.continuationTailStarted = true
+  return composer.flowActualBottom + continuationGap
 }
 
 /**
@@ -520,6 +892,121 @@ function detectImageFormat(bytes: Uint8Array): 'png' | 'jpg' | null {
 }
 
 /**
+ * 计算两个遮罩采样矩形的交集。
+ * @param rect 待裁剪矩形。
+ * @param bounds 图片实际绘制边界。
+ * @returns 有效交集；完全不相交时返回 undefined。
+ * @author zhenghq
+ */
+function intersectPdfImageMaskRect(
+  rect: PdfImageMaskRect,
+  bounds: PdfImageMaskRect
+): PdfImageMaskRect | undefined {
+  const intersection = {
+    left: Math.max(rect.left, bounds.left),
+    top: Math.max(rect.top, bounds.top),
+    right: Math.min(rect.right, bounds.right),
+    bottom: Math.min(rect.bottom, bounds.bottom)
+  }
+  return intersection.right > intersection.left && intersection.bottom > intersection.top
+    ? intersection
+    : undefined
+}
+
+/**
+ * 将图片原图像素矩形换算为页面坐标。
+ * @param rect 页面坐标矩形。
+ * @param image 已解码图片尺寸。
+ * @param imageBox 图片在页面中的实际绘制边界。
+ * @returns 有面积的像素矩形；越界时返回 undefined。
+ * @author zhenghq
+ */
+function resolvePdfImageMaskPixelRect(
+  rect: PdfImageMaskRect,
+  image: PdfImageMaskImage,
+  imageBox: PdfImageMaskRect
+): PdfImageMaskRect | undefined {
+  const clipped = intersectPdfImageMaskRect(rect, imageBox)
+  if (!clipped) return undefined
+  const scaleX = image.width / Math.max(1, imageBox.right - imageBox.left)
+  const scaleY = image.height / Math.max(1, imageBox.bottom - imageBox.top)
+  return {
+    left: Math.max(0, Math.floor((clipped.left - imageBox.left) * scaleX)),
+    top: Math.max(0, Math.floor((clipped.top - imageBox.top) * scaleY)),
+    right: Math.min(image.width, Math.ceil((clipped.right - imageBox.left) * scaleX)),
+    bottom: Math.min(image.height, Math.ceil((clipped.bottom - imageBox.top) * scaleY))
+  }
+}
+
+/**
+ * 从图片文字 bbox 上下外侧采样完全透明之外的平均背景色。
+ * 采样区刻意避开 bbox 内的原字形，避免把待遮盖文字混入遮罩颜色。
+ * @param image 已解码图片像素。
+ * @param textBox 原文字在页面中的实际边界。
+ * @param imageBox 图片在页面中的实际绘制边界。
+ * @returns 归一化 RGB 颜色；没有可采样的不透明像素时返回 undefined。
+ * @author zhenghq
+ */
+function samplePdfImageTextMaskColor(
+  image: PdfImageMaskImage,
+  textBox: DocumentBoundingBox,
+  imageBox: DocumentBoundingBox
+): readonly [number, number, number] | undefined {
+  if (image.width <= 0 || image.height <= 0) return undefined
+  const textRect: PdfImageMaskRect = {
+    left: textBox.x,
+    top: textBox.y,
+    right: textBox.x + textBox.width,
+    bottom: textBox.y + textBox.height
+  }
+  const imageRect: PdfImageMaskRect = {
+    left: imageBox.x,
+    top: imageBox.y,
+    right: imageBox.x + imageBox.width,
+    bottom: imageBox.y + imageBox.height
+  }
+  const clippedText = intersectPdfImageMaskRect(textRect, imageRect)
+  if (!clippedText) return undefined
+  const horizontalPadding = Math.max(1, clippedText.right - clippedText.left) * 0.08
+  const sampleLeft = clippedText.left + horizontalPadding
+  const sampleRight = clippedText.right - horizontalPadding
+  const textHeight = Math.max(1, clippedText.bottom - clippedText.top)
+  const bandGap = Math.max(0.75, Math.min(1.5, textHeight * 0.15))
+  const bandHeight = Math.max(1, Math.min(4, textHeight * 0.6))
+  const bands: PdfImageMaskRect[] = [{
+    left: sampleLeft,
+    top: clippedText.top - bandGap - bandHeight,
+    right: sampleRight,
+    bottom: clippedText.top - bandGap
+  }, {
+    left: sampleLeft,
+    top: clippedText.bottom + bandGap,
+    right: sampleRight,
+    bottom: clippedText.bottom + bandGap + bandHeight
+  }]
+  let red = 0
+  let green = 0
+  let blue = 0
+  let count = 0
+  for (const band of bands) {
+    const pixelRect = resolvePdfImageMaskPixelRect(band, image, imageRect)
+    if (!pixelRect) continue
+    for (let y = pixelRect.top; y < pixelRect.bottom; y += 1) {
+      for (let x = pixelRect.left; x < pixelRect.right; x += 1) {
+        const offset = (y * image.width + x) * 4
+        if (image.data[offset + 3] !== 255) continue
+        red += image.data[offset] ?? 0
+        green += image.data[offset + 1] ?? 0
+        blue += image.data[offset + 2] ?? 0
+        count += 1
+      }
+    }
+  }
+  if (count === 0) return undefined
+  return [red / count / 255, green / count / 255, blue / count / 255]
+}
+
+/**
  * 按页面阅读顺序排列 OCR 区域；同一行内从左到右，坐标相同时保持引擎返回顺序。
  * @param regions OCR 区域列表。
  * @returns 已排序的区域副本。
@@ -538,13 +1025,13 @@ function orderedOcrRegions(regions: readonly DocumentOcrRegion[]): DocumentOcrRe
 }
 
 /**
- * 计算 OCR 译文在图片内的横向边界；左对齐译文延伸到图片右边缘以减少逐字换行。
+ * 计算 OCR 原识别框在图片内的横向边界，供透明原文文字层使用。
  * @param imageBox 图片原始边界。
  * @param region OCR 区域。
  * @returns 区域左边界、宽度和内容左边界。
  * @author zhenghq
  */
-function ocrRegionHorizontalBounds(
+function ocrRegionSourceHorizontalBounds(
   imageBox: DocumentBoundingBox,
   region: DocumentOcrRegion
 ): { left: number; width: number; contentLeft: number } {
@@ -555,9 +1042,32 @@ function ocrRegionHorizontalBounds(
   )
   const left = imageBox.x + normalizedLeft * imageBox.width
   const originalWidth = Math.max(1, (normalizedRight - normalizedLeft) * imageBox.width)
+  // 透明原文层必须延续原文字层的可提取范围；左对齐长文本延伸到图片右边缘，
+  // 避免因识别框过窄而拆成多个文本项，影响复制与检索。
   const width = region.textAlign === 'center' || region.textAlign === 'right'
     ? originalWidth
     : Math.max(1, imageBox.x + imageBox.width - left)
+  return { left, width, contentLeft: left }
+}
+
+/**
+ * 计算 OCR 译文在图片内的横向边界。
+ * 左对齐译文可扩展到同行右侧区域之前，没有右侧邻居时延伸到图片右边缘；
+ * 居中与右对齐译文保持原识别框宽度，确保对齐基准不漂移。
+ * @param imageBox 图片原始边界。
+ * @param region 当前 OCR 区域。
+ * @param regions 图片内全部 OCR 区域。
+ * @returns 译文左边界、宽度和内容左边界。
+ * @author zhenghq
+ */
+function ocrRegionTranslationHorizontalBounds(
+  imageBox: DocumentBoundingBox,
+  region: DocumentOcrRegion,
+  regions: readonly DocumentOcrRegion[]
+): { left: number; width: number; contentLeft: number } {
+  const bounds = resolveDocumentOcrTranslationHorizontalBounds(region, regions)
+  const left = imageBox.x + bounds.x * imageBox.width
+  const width = Math.max(1, bounds.width * imageBox.width)
   return { left, width, contentLeft: left }
 }
 
@@ -590,7 +1100,7 @@ function drawOcrTextRegion(
 ): void {
   const text = region.text?.trim()
   if (!text) return
-  const { left: regionX, width: regionWidth } = ocrRegionHorizontalBounds(imageBox, region)
+  const { left: regionX, width: regionWidth } = ocrRegionSourceHorizontalBounds(imageBox, region)
   const padding = resolveOcrRegionPadding(imageBox.width, imageBox.height, region)
   const availableWidth = Math.max(1, regionWidth - padding.x * 2)
   const fontSize = resolveOcrRegionFontSize(region, imageBox.height)
@@ -714,6 +1224,7 @@ function appendSourcePdfOcrTextLayers(
  * @param imageBox 图片原始边界。
  * @param region OCR 区域。
  * @param regionTop 当前 OCR 区域顶部坐标；前序译文增高后可能大于原始坐标。
+ * @param regions 图片内全部 OCR 区域，用于限制左对齐译文的横向扩展范围。
  * @param composer 页面排版器；传入后可在页底续页。
  * @param document PDF 文档。
  * @returns 当前 OCR 区域实际占用后的底部坐标。
@@ -724,12 +1235,17 @@ function drawOcrRegion(
   imageBox: DocumentBoundingBox,
   region: DocumentOcrRegion,
   regionTop: number,
+  regions: readonly DocumentOcrRegion[],
   composer?: PageComposer,
   document?: PDFDocument
 ): number {
   const translated = region.translatedText?.trim()
   if (!translated || (region.status !== 'recognized' && region.status !== 'skipped')) return regionTop
-  const { left: regionX, width: regionWidth } = ocrRegionHorizontalBounds(imageBox, region)
+  const { left: regionX, width: regionWidth } = ocrRegionTranslationHorizontalBounds(
+    imageBox,
+    region,
+    regions
+  )
   const padding = resolveOcrRegionPadding(imageBox.width, imageBox.height, region)
   const availableWidth = Math.max(1, regionWidth - padding.x * 2)
   // 未提供原文字号时使用共享可读默认值；整图回退区域的高度不能当作单行高度。
@@ -746,17 +1262,17 @@ function drawOcrRegion(
       ensurePageSpace(composer, document, context, lineHeight)
       y = composer.cursor
     }
-    // 每行先铺纸张底色再写字，避免译文扩展后仍透出原扫描文字。
+    const lineWidth = Math.min(availableWidth, font.widthOfTextAtSize(line, fontSize))
+    const lineX = alignedTextX(regionX + padding.x, availableWidth, lineWidth, region.textAlign)
+    // 白底按当前译文行实际宽度绘制，不能继续沿用原文识别框而截断译文或漏出扫描原文。
     context.page.drawRectangle({
-      x: regionX,
+      x: lineX - padding.x,
       y: pdfY(context.page.getHeight(), y, lineHeight),
-      width: regionWidth,
+      width: Math.min(regionWidth, lineWidth + padding.x * 2),
       height: lineHeight,
       color: rgb(1, 1, 1),
       opacity: 0.94
     })
-    const lineWidth = Math.min(availableWidth, font.widthOfTextAtSize(line, fontSize))
-    const lineX = alignedTextX(regionX + padding.x, availableWidth, lineWidth, region.textAlign)
     context.page.drawText(line, {
       x: lineX,
       y: pdfY(context.page.getHeight(), y + (lineHeight - fontSize) / 2, fontSize),
@@ -771,7 +1287,8 @@ function drawOcrRegion(
 }
 
 /**
- * 按阅读顺序绘制图片内全部 OCR 译文；每个区域使用实际换行高度并顺延后续区域。
+ * 按阅读顺序绘制图片内全部 OCR 译文。
+ * 每个区域优先锚定原 OCR 顶部，只有与已绘制译文横向相交且会被覆盖时才向下避让。
  * @param context 绘制上下文。
  * @param block 图片区块。
  * @param page 页面模型。
@@ -788,20 +1305,38 @@ function drawOcrRegions(
   document?: PDFDocument
 ): number {
   const imageBox = block.bbox ?? { x: 24, y: 24, width: page.width - 48, height: 240 }
-  let previousRegion: DocumentOcrRegion | undefined
+  const regions = orderedOcrRegions(block.ocrRegions ?? [])
+  const placedRegions: DocumentOcrFlowRect[] = []
   let bottom = imageBox.y
-  for (const region of orderedOcrRegions(block.ocrRegions ?? [])) {
+  for (const region of regions) {
     const translated = region.translatedText?.trim()
     if (!translated || (region.status !== 'recognized' && region.status !== 'skipped')) continue
     const sourceTop = ocrRegionSourceTop(imageBox, region)
-    const sourceGap = resolveOcrRegionGapBefore(region, previousRegion, imageBox.height)
-    // 首条译文从原 OCR 坐标开始；后续区域只顺延实际译文高度和原文行间空白。
-    // 不能再次取 sourceTop，否则前序译文变短时会跳回原区域并留下大段空白。
-    const regionTop = previousRegion
-      ? bottom + sourceGap
-      : Math.max(imageBox.y, sourceTop)
-    bottom = drawOcrRegion(context, imageBox, region, regionTop, composer, document)
-    previousRegion = region
+    const horizontalBounds = ocrRegionTranslationHorizontalBounds(imageBox, region, regions)
+    const regionTop = resolveDocumentOcrRegionFlowTop(
+      sourceTop,
+      {
+        left: horizontalBounds.left,
+        right: horizontalBounds.left + horizontalBounds.width
+      },
+      placedRegions
+    )
+    const regionBottom = drawOcrRegion(
+      context,
+      imageBox,
+      region,
+      regionTop,
+      regions,
+      composer,
+      document
+    )
+    placedRegions.push({
+      left: horizontalBounds.left,
+      right: horizontalBounds.left + horizontalBounds.width,
+      top: regionTop,
+      bottom: regionBottom
+    })
+    bottom = Math.max(bottom, regionBottom)
   }
   return Math.max(imageBox.y + imageBox.height, bottom)
 }
@@ -1023,6 +1558,293 @@ function drawTextRunsInLine(
 }
 
 /**
+ * 计算表格单元格中文本片段合并后的样式；表格沿用 10pt 作为缺省字号。
+ * @param block 单元格内的文本区块。
+ * @param run 文本片段。
+ * @returns 合并后的最终样式。
+ * @author zhenghq
+ */
+function tableCellRunStyle(block: DocumentTextBlock, run: DocumentTextRun): DocumentTextStyle {
+  return { fontSize: 10, ...block.style, ...run.style }
+}
+
+/**
+ * 将单元格内容拆成可独立纵向排版的组；几何重叠或显式标记的图片合并为一组，
+ * 相邻且具有相同原始 Y 坐标的文本子块也合并为视觉行。其余区块保持原始顺序并作为屏障。
+ * @param blocks 单元格内的子块。
+ * @returns 保持原始内容顺序的视觉行组。
+ * @author zhenghq
+ */
+function groupTableCellBlocks(blocks: readonly DocumentBlock[]): DocumentBlock[][] {
+  const stackByBlock = new Map<DocumentImageBlock, readonly DocumentImageBlock[]>()
+  const textByStack = new Map<readonly DocumentImageBlock[], readonly DocumentTextBlock[]>()
+  const stackedTexts = new Set<DocumentTextBlock>()
+  for (const stack of resolveDocumentImageStackGroups(blocks)) {
+    for (const block of stack.blocks) stackByBlock.set(block, stack.blocks)
+    const texts = resolveDocumentImageStackContainedTexts(blocks, stack.blocks)
+      .filter((text) => !stackedTexts.has(text))
+    textByStack.set(stack.blocks, texts)
+    for (const text of texts) stackedTexts.add(text)
+  }
+  const renderedStacks = new Set<readonly DocumentImageBlock[]>()
+  const groups: Array<{ top: number; blocks: DocumentBlock[] }> = []
+  for (const block of blocks) {
+    if (block.kind === 'text' && stackedTexts.has(block)) continue
+    const stack = block.kind === 'image' ? stackByBlock.get(block) : undefined
+    if (stack) {
+      if (renderedStacks.has(stack)) continue
+      renderedStacks.add(stack)
+      groups.push({ top: Number.NaN, blocks: [...stack, ...textByStack.get(stack) ?? []] })
+      continue
+    }
+    const sourceTop = block.kind === 'text' && block.bbox ? block.bbox.y : undefined
+    const previous = groups[groups.length - 1]
+    // 只合并紧邻的同排文本；图片、无坐标文本及其后的内容必须保留原始顺序。
+    if (sourceTop !== undefined && previous && Number.isFinite(previous.top) &&
+      Math.abs(previous.top - sourceTop) <= 1) {
+      previous.blocks.push(block)
+    } else {
+      groups.push({ top: sourceTop ?? Number.NaN, blocks: [block] })
+    }
+  }
+  return groups.map((group) => group.blocks)
+}
+
+/**
+ * 识别表格单元格中的图片叠放组，并拆出底图成员与图内原生文本。
+ * @param group 已按原始顺序组合的单元格区块组。
+ * @returns 至少包含两张图片的叠放内容；普通文本行单独处理时返回 undefined。
+ * @author zhenghq
+ */
+function resolveTableCellImageStackContents(
+  group: readonly DocumentBlock[]
+): { images: DocumentImageBlock[]; texts: DocumentTextBlock[] } | undefined {
+  const images = group.filter((block): block is DocumentImageBlock => block.kind === 'image')
+  const texts = group.filter((block): block is DocumentTextBlock => block.kind === 'text')
+  if (images.length < 2 || images.length + texts.length !== group.length) return undefined
+  return { images, texts }
+}
+
+/**
+ * 计算普通正文片段合并后的样式；正文沿用区块角色对应的默认字号。
+ * @param block 文本区块。
+ * @param run 文本片段。
+ * @returns 合并后的最终样式。
+ * @author zhenghq
+ */
+function flowTextRunStyle(block: DocumentTextBlock, run: DocumentTextRun): DocumentTextStyle {
+  const defaultSize = block.role === 'heading' ? 22 : block.role === 'subtitle' ? 16 : 12
+  return { fontSize: defaultSize, ...block.style, ...run.style }
+}
+
+/**
+ * 将文本区块中的连续片段排版为视觉行。
+ * 同一区块的片段共享文本流；显式换行、宽度不足时才产生新行，每个片段仍保留原样式。
+ * @param context 绘制上下文，用于选择嵌入字体。
+ * @param block 文本区块。
+ * @param width 可用宽度。
+ * @param resolveStyle 计算片段最终样式的函数。
+ * @returns 按绘制顺序排列的视觉行。
+ * @author zhenghq
+ */
+function layoutFlowTextLines(
+  context: DrawContext,
+  block: DocumentTextBlock,
+  width: number,
+  resolveStyle: (block: DocumentTextBlock, run: DocumentTextRun) => DocumentTextStyle
+): FlowTextLine[] {
+  const lines: FlowTextLine[] = []
+  const availableWidth = Math.max(1, width)
+  let current: FlowTextLine = {
+    fragments: [],
+    width: 0,
+    height: 0,
+    maxFontSize: 0
+  }
+
+  /** 结束当前视觉行；空行不写入，避免空 run 占用正文高度。 */
+  const flushLine = (): void => {
+    if (current.fragments.length > 0) lines.push(current)
+    current = { fragments: [], width: 0, height: 0, maxFontSize: 0 }
+  }
+
+  /** 向当前行追加文本，并尽量合并同一 run 的连续片段。 */
+  const appendText = (
+    run: DocumentTextRun,
+    style: DocumentTextStyle,
+    font: PDFFont,
+    fontSize: number,
+    lineHeight: number,
+    text: string
+  ): void => {
+    if (!text) return
+    const textWidth = font.widthOfTextAtSize(text, fontSize)
+    const last = current.fragments[current.fragments.length - 1]
+    if (last && last.run === run) {
+      last.text += text
+      last.width += textWidth
+    } else {
+      current.fragments.push({ run, style, font, fontSize, lineHeight, text, width: textWidth })
+    }
+    current.width += textWidth
+    current.height = Math.max(current.height, lineHeight)
+    current.maxFontSize = Math.max(current.maxFontSize, fontSize)
+  }
+
+  for (const run of block.runs) {
+    if (!run.text) continue
+    const style = resolveStyle(block, run)
+    const fontSize = Math.max(6, Math.min(72, style.fontSize ?? 12))
+    const lineHeight = Math.max(fontSize, style.lineHeight ?? fontSize * 1.35)
+    const font = selectFont(context, style)
+    const paragraphs = run.text.split('\n')
+    for (let paragraphIndex = 0; paragraphIndex < paragraphs.length; paragraphIndex += 1) {
+      if (paragraphIndex > 0) flushLine()
+      const paragraph = safeFontText(paragraphs[paragraphIndex]!, font)
+      const tokens = paragraph.match(/[\p{Script=Latin}\p{N}_'’-]+|\s+|./gu) ?? []
+      for (const originalToken of tokens) {
+        if (!originalToken) continue
+        if (!originalToken.trim()) {
+          if (current.fragments.length > 0 &&
+              font.widthOfTextAtSize(originalToken, fontSize) + current.width <= availableWidth) {
+            appendText(run, style, font, fontSize, lineHeight, originalToken)
+          }
+          continue
+        }
+        let token = originalToken
+        if (current.fragments.length > 0 &&
+            current.width + font.widthOfTextAtSize(token, fontSize) > availableWidth) {
+          flushLine()
+          token = token.trimStart()
+        }
+        if (!token) continue
+        if (current.fragments.length === 0 && font.widthOfTextAtSize(token, fontSize) > availableWidth) {
+          for (const char of token) {
+            if (current.fragments.length > 0 &&
+                current.width + font.widthOfTextAtSize(char, fontSize) > availableWidth) {
+              flushLine()
+            }
+            appendText(run, style, font, fontSize, lineHeight, char)
+          }
+          continue
+        }
+        appendText(run, style, font, fontSize, lineHeight, token)
+      }
+    }
+  }
+  flushLine()
+  return lines
+}
+
+/**
+ * 绘制文本流中的视觉行；每行独立换行并保持整行对齐、片段样式和统一基线。
+ * @param context 绘制上下文。
+ * @param block 文本区块。
+ * @param lines 已排版的视觉行。
+ * @param x 可用区域左边界。
+ * @param top 首行顶部坐标。
+ * @param width 可用区域宽度。
+ * @param composer 页面排版器；传入后可在页底按视觉行续页。
+ * @param document PDF 文档；传入排版器时必须提供。
+ * @returns 实际绘制消耗的总高度。
+ * @author zhenghq
+ */
+function drawFlowTextLines(
+  context: DrawContext,
+  block: DocumentTextBlock,
+  lines: readonly FlowTextLine[],
+  x: number,
+  top: number,
+  width: number,
+  composer?: PageComposer,
+  document?: PDFDocument
+): number {
+  let lineTop = top
+  let drawnHeight = 0
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex]!
+    const lineHeight = Math.max(1, line.height)
+    // PDF 原生区块的首行如果仍完整位于物理页面内，应保留原始页脚坐标；
+    // 编辑安全区只约束后续正文，不能把页脚日期强制推到下一页。
+    const nativeFirstLineFitsPage = lineIndex === 0 &&
+      block.bbox !== undefined &&
+      (Math.abs(lineTop - block.bbox.y) < 0.01 || composer?.flowContinuationActive === true) &&
+      block.bbox.y + lineHeight <= context.page.getHeight() &&
+      lineTop + lineHeight <= context.page.getHeight()
+    if (composer && document &&
+      !nativeFirstLineFitsPage &&
+      lineTop + lineHeight > context.page.getHeight() - composer.contentBottom) {
+      ensurePageSpace(composer, document, context, lineHeight)
+      lineTop = composer.cursor
+    }
+    let currentX = alignedTextX(x, width, line.width, block.textAlign)
+    // 同一视觉行统一使用最大字号计算基线，混合字号片段才能保持底部对齐。
+    const baselineY = pdfY(context.page.getHeight(), lineTop, line.maxFontSize)
+    for (const fragment of line.fragments) {
+      context.page.drawText(fragment.text, {
+        x: currentX,
+        y: baselineY,
+        size: fragment.fontSize,
+        font: fragment.font,
+        color: parseColor(fragment.style.color)
+      })
+      if (fragment.style.underline) {
+        context.page.drawLine({
+          start: { x: currentX, y: baselineY - 1 },
+          end: { x: currentX + fragment.width, y: baselineY - 1 },
+          thickness: 0.6,
+          color: parseColor(fragment.style.color)
+        })
+      }
+      currentX += fragment.width
+    }
+    lineTop += lineHeight
+    drawnHeight += lineHeight
+    if (composer) composer.cursor = lineTop
+  }
+  return drawnHeight
+}
+
+/**
+ * 将表格单元格内的连续文本片段排版为视觉行。
+ * 同一文本区块中的片段共享文本流，只有显式换行或宽度不足时才产生新行；
+ * 每个片段仍保留自己的字体、字号、颜色和下划线。
+ * @param context 绘制上下文，用于选择嵌入字体。
+ * @param block 单元格内的文本区块。
+ * @param width 单元格内容可用宽度。
+ * @returns 按绘制顺序排列的视觉行。
+ * @author zhenghq
+ */
+function layoutTableCellTextLines(
+  context: DrawContext,
+  block: DocumentTextBlock,
+  width: number
+): FlowTextLine[] {
+  return layoutFlowTextLines(context, block, width, tableCellRunStyle)
+}
+
+/**
+ * 绘制表格单元格文本区块，并让同一视觉行内的片段共享基线和整行对齐边界。
+ * @param context 绘制上下文。
+ * @param block 单元格内的文本区块。
+ * @param x 单元格内容区左边界。
+ * @param top 单元格内容区顶部坐标。
+ * @param width 单元格内容区宽度。
+ * @returns 文本区块实际占用的高度。
+ * @author zhenghq
+ */
+function drawTableCellTextBlock(
+  context: DrawContext,
+  block: DocumentTextBlock,
+  x: number,
+  top: number,
+  width: number
+): number {
+  const lines = layoutTableCellTextLines(context, block, width)
+  return drawFlowTextLines(context, block, lines, x, top, width)
+}
+
+/**
  * 绘制 PDF 目录项；标题自然换行，页码固定在可用区域右侧，引导线只画最后一行。
  * @param context 绘制上下文。
  * @param block 目录文本区块。
@@ -1126,22 +1948,42 @@ async function tableCellContentHeight(
 ): Promise<number> {
   let height = 0
   const availableWidth = Math.max(1, cellWidth - 10)
-  for (const child of cell.blocks) {
-    if (child.kind === 'text') {
-      for (const run of child.runs) {
-        const style = { fontSize: 10, ...child.style, ...run.style }
-        const fontSize = Math.max(6, Math.min(72, style.fontSize ?? 10))
-        const lineHeight = Math.max(fontSize, style.lineHeight ?? fontSize * 1.35)
-        const font = selectFont(context, style)
-        const lineCount = wrapText(run.text, font, fontSize, availableWidth).length
-        height += lineCount * lineHeight
-      }
-    } else if (child.kind === 'image') {
-      const image = await loadImage(context, child.assetId, dependencies)
-      height += tableCellImageHeight(child, image, availableWidth)
+  for (const group of groupTableCellBlocks(cell.blocks)) {
+    const stack = resolveTableCellImageStackContents(group)
+    if (stack) {
+      height += tableCellImageStackHeight(stack.images, availableWidth)
+      continue
     }
+    let groupHeight = 0
+    for (const child of group) {
+      if (child.kind === 'text') {
+        // 同一视觉行内的多个文本区块并排绘制，高度只能取最大值。
+        const textHeight = layoutTableCellTextLines(context, child, availableWidth)
+          .reduce((sum, line) => sum + line.height, 0)
+        groupHeight = Math.max(groupHeight, textHeight)
+      } else if (child.kind === 'image') {
+        const image = await loadImage(context, child.assetId, dependencies)
+        groupHeight = Math.max(groupHeight, tableCellImageHeight(child, image, availableWidth))
+      }
+    }
+    height += groupHeight
   }
   return height
+}
+
+/**
+ * 计算表格单元格图片叠放组在列宽缩放后的普通流高度。
+ * @param blocks 同一叠放组内的图片区块。
+ * @param availableWidth 单元格内容可用宽度。
+ * @returns 按组并集宽高比换算后的高度；缺少边界时使用单图高度兜底。
+ * @author zhenghq
+ */
+function tableCellImageStackHeight(blocks: readonly DocumentImageBlock[], availableWidth: number): number {
+  const bounds = resolveDocumentImageStackBounds(blocks)
+  if (bounds && bounds.width > 0 && bounds.height > 0) {
+    return Math.max(1, availableWidth * bounds.height / bounds.width)
+  }
+  return Math.max(1, ...blocks.map((block) => block.bbox?.height ?? availableWidth))
 }
 
 /**
@@ -1227,6 +2069,148 @@ async function drawTableCellImage(
 }
 
 /**
+ * 在表格单元格内按叠放组并集坐标缩放并绘制多张图片。
+ * 所有成员共享一次纵向排版高度，先按原始叠放顺序铺底图，再统一绘制 OCR 文字层。
+ * @param context 绘制上下文。
+ * @param blocks 同一叠放组内的图片区块。
+ * @param texts 完全位于叠放组并集内的原生文本区块。
+ * @param page 页面模型，用于记录资源缺失告警。
+ * @param x 单元格内容区左边界。
+ * @param top 叠放组顶部坐标。
+ * @param width 单元格内容区宽度。
+ * @param dependencies 导出依赖。
+ * @param includeOcrTextLayer 是否写入透明 OCR 原文文字层。
+ * @returns 叠放组实际占用高度。
+ * @author zhenghq
+ */
+async function drawTableCellImageStack(
+  context: DrawContext,
+  blocks: readonly DocumentImageBlock[],
+  texts: readonly DocumentTextBlock[],
+  page: DocumentPage,
+  x: number,
+  top: number,
+  width: number,
+  dependencies: DocumentPdfExportDependencies,
+  includeOcrTextLayer = false
+): Promise<number> {
+  const bounds = resolveDocumentImageStackBounds(blocks)
+  if (!bounds) {
+    let bottom = top
+    for (const block of blocks) {
+      bottom += await drawTableCellImage(
+        context,
+        block,
+        page,
+        x,
+        bottom,
+        width,
+        dependencies,
+        includeOcrTextLayer
+      )
+    }
+    return bottom - top
+  }
+  const scale = width / bounds.width
+  const stackHeight = Math.max(1, bounds.height * scale)
+  const members: Array<{
+    block: DocumentImageBlock
+    imageBox: DocumentBoundingBox
+  }> = []
+  for (const block of blocks) {
+    const bbox = block.bbox ?? bounds
+    const memberBox = {
+      x: x + (bbox.x - bounds.x) * scale,
+      y: top + (bbox.y - bounds.y) * scale,
+      width: Math.max(1, bbox.width * scale),
+      height: Math.max(1, bbox.height * scale)
+    }
+    const image = await loadImage(context, block.assetId, dependencies)
+    if (!image) {
+      context.warnings.push({
+        code: 'image-asset-unavailable',
+        severity: 'warning',
+        message: 'A table image asset could not be embedded and was replaced with a placeholder.',
+        pageId: page.pageId,
+        blockId: block.blockId
+      })
+      context.page.drawRectangle({
+        x: memberBox.x,
+        y: pdfY(context.page.getHeight(), memberBox.y, memberBox.height),
+        width: memberBox.width,
+        height: memberBox.height,
+        borderColor: rgb(0.75, 0.78, 0.82),
+        borderWidth: 0.8
+      })
+      continue
+    }
+    const imageBox = fitImageWithinBox(image, memberBox)
+    members.push({ block, imageBox })
+    context.page.drawImage(image, {
+      x: imageBox.x,
+      y: pdfY(context.page.getHeight(), imageBox.y, imageBox.height),
+      width: imageBox.width,
+      height: imageBox.height
+    })
+    if (includeOcrTextLayer) drawOcrTextLayer(context, block, page, memberBox)
+  }
+  for (const text of texts) {
+    if (!text.bbox) continue
+    const textBox = {
+      x: x + (text.bbox.x - bounds.x) * scale,
+      y: top + (text.bbox.y - bounds.y) * scale,
+      width: Math.max(1, text.bbox.width * scale),
+      height: Math.max(1, text.bbox.height * scale)
+    }
+    let maskColor: readonly [number, number, number] | undefined
+    // 按原始叠放顺序从顶到底寻找首个可在文字 bbox 外侧采样的图片。
+    for (let index = members.length - 1; index >= 0; index -= 1) {
+      const member = members[index]!
+      const maskImage = await loadMaskImage(context, member.block.assetId, dependencies)
+      if (!maskImage) continue
+      maskColor = samplePdfImageTextMaskColor(maskImage, textBox, member.imageBox)
+      if (maskColor) break
+    }
+    const padding = Math.max(1, textBox.height * 0.15)
+    const resolvedMaskColor = maskColor ?? [1, 1, 1] as const
+    // 图片像素通常已烘焙原文；必须在译文前用局部背景色覆盖，否则导出 PDF 会重影。
+    context.page.drawRectangle({
+      x: textBox.x - padding,
+      y: pdfY(context.page.getHeight(), textBox.y - padding, textBox.height + padding * 2),
+      width: textBox.width + padding * 2,
+      height: textBox.height + padding * 2,
+      color: rgb(...resolvedMaskColor)
+    })
+    // 图内文本只覆盖在图片上方，不推进普通流，否则会把单元格后续内容再次向下推。
+    drawTableCellTextBlock(context, text, textBox.x, textBox.y, textBox.width)
+  }
+  return stackHeight
+}
+
+/**
+ * 按 contain 语义把图片等比放入目标边界。
+ * @param image 已加载的 PDF 图片。
+ * @param box 目标边界。
+ * @returns 居中后的图片绘制边界。
+ * @author zhenghq
+ */
+function fitImageWithinBox(
+  image: PDFImage,
+  box: DocumentBoundingBox
+): DocumentBoundingBox {
+  const sourceRatio = image.width / image.height
+  const boxRatio = box.width / box.height
+  const width = sourceRatio > boxRatio ? box.width : box.height * sourceRatio
+  const height = sourceRatio > boxRatio ? box.width / sourceRatio : box.height
+  return {
+    x: box.x + (box.width - width) / 2,
+    y: box.y + (box.height - height) / 2,
+    width,
+    height
+  }
+}
+
+/**
  * 将表格列宽按表格边界归一化，确保异常列宽不会把后续列推出页面。
  * @param columnWidths 原始列宽；缺失或非正数时按等分处理。
  * @param columnCount 实际列数。
@@ -1260,16 +2244,188 @@ function tableCellNaturalWidth(context: DrawContext, cell: DocumentTableCell): n
   let width = 0
   for (const child of cell.blocks) {
     if (child.kind !== 'text') continue
+    let paragraphWidth = 0
     for (const run of child.runs) {
-      const style = { fontSize: 10, ...child.style, ...run.style }
+      const style = tableCellRunStyle(child, run)
       const fontSize = Math.max(6, Math.min(72, style.fontSize ?? 10))
       const font = selectFont(context, style)
-      for (const line of safeFontText(run.text, font).split('\n')) {
-        width = Math.max(width, font.widthOfTextAtSize(line, fontSize))
-      }
+      safeFontText(run.text, font).split('\n').forEach((line, lineIndex) => {
+        if (lineIndex > 0) {
+          width = Math.max(width, paragraphWidth)
+          paragraphWidth = 0
+        }
+        paragraphWidth += font.widthOfTextAtSize(line, fontSize)
+      })
     }
+    width = Math.max(width, paragraphWidth)
   }
   return width
+}
+
+/**
+ * 计算表格真实列数；同时参考原始列宽和每行跨列总数。
+ * @param block 表格区块。
+ * @returns 至少为一的物理列数。
+ * @author zhenghq
+ */
+function tableColumnCount(block: DocumentTableBlock): number {
+  const rowColumnCounts = block.rows.map((row) =>
+    row.cells.reduce((sum, cell) => sum + Math.max(1, cell.colSpan), 0))
+  return Math.max(1, block.columnWidths?.length ?? 0, ...rowColumnCounts)
+}
+
+/**
+ * 按 HTML 表格语义把单元格放入行列占用矩阵，跳过前序跨行单元格占用的位置。
+ * @param rows 待排版的表格行。
+ * @param columnCount 物理列数。
+ * @returns 每个单元格对应的真实行列位置与实际跨距。
+ * @author zhenghq
+ */
+function layoutTableCells(
+  rows: readonly DocumentTableBlock['rows'][number][],
+  columnCount: number
+): TableCellPlacement[] {
+  const count = Math.max(1, columnCount)
+  const occupied = Array.from({ length: rows.length }, () =>
+    Array.from({ length: count }, () => false))
+  const placements: TableCellPlacement[] = []
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+    let columnIndex = 0
+    for (const cell of rows[rowIndex]!.cells) {
+      while (columnIndex < count && occupied[rowIndex]![columnIndex]) columnIndex += 1
+      if (columnIndex >= count) break
+      const colSpan = Math.max(1, Math.min(cell.colSpan, count - columnIndex))
+      const rowSpan = Math.max(1, Math.min(cell.rowSpan, rows.length - rowIndex))
+      for (let rowOffset = 0; rowOffset < rowSpan; rowOffset += 1) {
+        for (let columnOffset = 0; columnOffset < colSpan; columnOffset += 1) {
+          occupied[rowIndex + rowOffset]![columnIndex + columnOffset] = true
+        }
+      }
+      placements.push({ cell, rowIndex, columnIndex, rowSpan, colSpan })
+      columnIndex += colSpan
+    }
+  }
+  return placements
+}
+
+/**
+ * 计算单元格跨越的实际宽度。
+ * @param widths 各物理列宽度。
+ * @param placement 单元格排版位置。
+ * @returns 单元格总宽度。
+ * @author zhenghq
+ */
+function tableCellPlacementWidth(
+  widths: readonly number[],
+  placement: TableCellPlacement
+): number {
+  return widths
+    .slice(placement.columnIndex, placement.columnIndex + placement.colSpan)
+    .reduce((sum, value) => sum + value, 0)
+}
+
+/**
+ * 计算表格各行高度，并保证跨行单元格的覆盖高度足以容纳其内容。
+ * @param context 绘制上下文。
+ * @param placements 已定位的单元格。
+ * @param rowCount 表格行数。
+ * @param widths 各物理列宽度。
+ * @param dependencies 导出依赖。
+ * @returns 每个物理行最终使用的高度。
+ * @author zhenghq
+ */
+async function tableRowHeights(
+  context: DrawContext,
+  block: DocumentTableBlock,
+  placements: readonly TableCellPlacement[],
+  rowCount: number,
+  widths: readonly number[],
+  dependencies: DocumentPdfExportDependencies
+): Promise<number[]> {
+  const sourceRowBands = sourceTableRowBands(block)
+  // PDF 原生表格保留原始单元格坐标形成的行带；无坐标的 DOCX/Markdown 表格按内容自适应。
+  // 不能把整表 bbox 平均分摊给所有行，否则空行会获得虚假高度并挤走后续正文。
+  const heights = Array.from({ length: rowCount }, (_, rowIndex) =>
+    sourceRowBands[rowIndex]?.height ?? 1)
+  const requiredHeights = new Map<TableCellPlacement, number>()
+  for (const placement of placements) {
+    requiredHeights.set(
+      placement,
+      await tableCellContentHeight(
+        context,
+        placement.cell,
+        tableCellPlacementWidth(widths, placement),
+        dependencies
+      ) + 10
+    )
+  }
+  // 单行单元格先扩展自身行；跨行单元格再补齐覆盖区间，避免行高反复振荡。
+  for (const placement of placements.filter((candidate) => candidate.rowSpan === 1)) {
+    heights[placement.rowIndex] = Math.max(
+      heights[placement.rowIndex]!,
+      requiredHeights.get(placement) ?? 0
+    )
+  }
+  for (const placement of placements
+    .filter((candidate) => candidate.rowSpan > 1)
+    .sort((left, right) => left.rowIndex - right.rowIndex || left.rowSpan - right.rowSpan)) {
+    const endRow = placement.rowIndex + placement.rowSpan
+    const coveredHeight = heights
+      .slice(placement.rowIndex, endRow)
+      .reduce((sum, value) => sum + value, 0)
+    const missing = (requiredHeights.get(placement) ?? 0) - coveredHeight
+    if (missing > 0) heights[endRow - 1] = heights[endRow - 1]! + missing
+  }
+  return heights
+}
+
+/**
+ * 根据单元格内文本的原始 Y 坐标推导表格行带；连续多行文本归入同一条视觉行。
+ * @param block 表格区块。
+ * @returns 每个表格行对应的原始顶部与高度；无可用坐标时返回空数组。
+ * @author zhenghq
+ */
+function sourceTableRowBands(block: DocumentTableBlock): Array<{ top: number; height: number }> {
+  if (!block.bbox) return []
+  const rowTops = block.rows.map((row) => {
+    const tops: number[] = []
+    for (const cell of row.cells) {
+      for (const child of cell.blocks) {
+        if (child.kind !== 'text' || !child.bbox) continue
+        tops.push(child.bbox.y)
+      }
+    }
+    return tops.length > 0 ? Math.min(...tops) : undefined
+  })
+  const bands = rowTops.map((top, rowIndex) => {
+    if (top === undefined) return undefined
+    const nextTop = rowTops
+      .slice(rowIndex + 1)
+      .find((candidate): candidate is number => candidate !== undefined)
+    return {
+      top,
+      height: nextTop === undefined
+        ? Math.max(1, block.bbox!.y + block.bbox!.height - top)
+        : Math.max(1, nextTop - top)
+    }
+  })
+  // 空单元格行没有文字坐标，沿用前一条行带高度；首尾无坐标时使用相邻行带兜底。
+  const knownHeights = bands
+    .map((band) => band?.height)
+    .filter((height): height is number => height !== undefined)
+  if (knownHeights.length === 0) return []
+  const fallbackHeight = knownHeights.reduce((sum, height) => sum + height, 0) / knownHeights.length
+  return bands.map((band, rowIndex) => {
+    if (band) return band
+    const previous = bands
+      .slice(0, rowIndex)
+      .reverse()
+      .find((candidate): candidate is { top: number; height: number } => candidate !== undefined)
+    const top = previous
+      ? previous.top + previous.height
+      : block.bbox!.y
+    return { top, height: fallbackHeight }
+  })
 }
 
 /**
@@ -1289,15 +2445,12 @@ function adaptiveTableColumnWidths(
 ): number[] {
   const baseWidths = normalizeTableColumnWidths(block.columnWidths, columnCount, tableWidth)
   const contentWidths = Array.from({ length: columnCount }, () => 0)
-  for (const row of block.rows) {
-    for (let cellIndex = 0; cellIndex < row.cells.length; cellIndex += 1) {
-      const cell = row.cells[cellIndex]!
-      const span = Math.max(1, Math.min(cell.colSpan, columnCount - cellIndex))
-      const naturalWidth = tableCellNaturalWidth(context, cell) + 12
-      const perColumnWidth = naturalWidth / span
-      for (let offset = 0; offset < span; offset += 1) {
-        contentWidths[cellIndex + offset] = Math.max(contentWidths[cellIndex + offset]!, perColumnWidth)
-      }
+  for (const placement of layoutTableCells(block.rows, columnCount)) {
+    const naturalWidth = tableCellNaturalWidth(context, placement.cell) + 12
+    const perColumnWidth = naturalWidth / placement.colSpan
+    for (let offset = 0; offset < placement.colSpan; offset += 1) {
+      const index = placement.columnIndex + offset
+      contentWidths[index] = Math.max(contentWidths[index]!, perColumnWidth)
     }
   }
   // 原列宽作为下限；内容需求超出时按比例吸收剩余宽度，避免任一列因原文太窄而逐字换行。
@@ -1308,6 +2461,30 @@ function adaptiveTableColumnWidths(
     return desiredWidths.map((value) => value + extra * value / desiredTotal)
   }
   return desiredWidths.map((value) => value / desiredTotal * tableWidth)
+}
+
+/**
+ * 读取并缓存图片原始字节，供 PDF 嵌入与文字遮罩采样共享。
+ * @param context 绘制上下文。
+ * @param assetId 资源标识。
+ * @param dependencies 导出依赖。
+ * @returns 图片字节；资源不存在或读取失败时返回 null。
+ * @author zhenghq
+ */
+async function loadAssetBytes(
+  context: DrawContext,
+  assetId: string,
+  dependencies: DocumentPdfExportDependencies
+): Promise<Uint8Array | null> {
+  if (context.assetBytes.has(assetId)) return context.assetBytes.get(assetId) ?? null
+  let bytes: Uint8Array | null = null
+  try {
+    bytes = await dependencies.loadAssetBytes(assetId)
+  } catch {
+    bytes = null
+  }
+  context.assetBytes.set(assetId, bytes)
+  return bytes
 }
 
 /**
@@ -1326,7 +2503,7 @@ async function loadImage(
   if (context.images.has(assetId)) return context.images.get(assetId) ?? null
   let image: PDFImage | null = null
   try {
-    const bytes = await dependencies.loadAssetBytes(assetId)
+    const bytes = await loadAssetBytes(context, assetId, dependencies)
     if (bytes) {
       const format = detectImageFormat(bytes)
       if (format === 'png') image = await context.page.doc.embedPng(bytes)
@@ -1337,6 +2514,31 @@ async function loadImage(
   }
   context.images.set(assetId, image)
   return image
+}
+
+/**
+ * 解码 PNG 资源供图内文字遮罩局部采样；JPEG 等格式无法无依赖解码时保留白色兜底。
+ * @param context 绘制上下文。
+ * @param assetId 资源标识。
+ * @param dependencies 导出依赖。
+ * @returns 可采样的 RGBA 图片；资源缺失、格式不支持或解码失败时返回 null。
+ * @author zhenghq
+ */
+async function loadMaskImage(
+  context: DrawContext,
+  assetId: string,
+  dependencies: DocumentPdfExportDependencies
+): Promise<PdfImageMaskImage | null> {
+  if (context.maskImages.has(assetId)) return context.maskImages.get(assetId) ?? null
+  let maskImage: PdfImageMaskImage | null = null
+  try {
+    const bytes = await loadAssetBytes(context, assetId, dependencies)
+    if (bytes && detectImageFormat(bytes) === 'png') maskImage = decodePng(bytes)
+  } catch {
+    maskImage = null
+  }
+  context.maskImages.set(assetId, maskImage)
+  return maskImage
 }
 
 /**
@@ -1357,7 +2559,8 @@ async function drawImageBlock(
   dependencies: DocumentPdfExportDependencies,
   composer?: PageComposer,
   document?: PDFDocument,
-  includeOcrTextLayer = false
+  includeOcrTextLayer = false,
+  drawOcrTranslations = true
 ): Promise<number> {
   const bbox = block.bbox ?? { x: 24, y: 24, width: page.width - 48, height: 240 }
   const image = await loadImage(context, block.assetId, dependencies)
@@ -1397,7 +2600,9 @@ async function drawImageBlock(
       color: rgb(0.45, 0.48, 0.52)
     })
   }
-  return drawOcrRegions(context, block, page, composer, document)
+  return drawOcrTranslations
+    ? drawOcrRegions(context, block, page, composer, document)
+    : bbox.y + bbox.height
 }
 
 /**
@@ -1450,8 +2655,26 @@ function drawTextBlock(
   const flowX = block.textAlign === 'center'
     ? blockCenter - flowWidth / 2
     : bbox.x
-  const blockTop = hasGeometry ? Math.max(bbox.y, cursor) : cursor
-  const yOffset = blockTop - (composer?.contentTop ?? 0)
+  const absoluteTop = hasGeometry ? Math.max(bbox.y, cursor) : cursor
+  const blockTop = resolvePdfContinuationTop(composer ?? {
+    page: context.page,
+    pageModel: page,
+    contentTop: 0,
+    contentBottom: 0,
+    cursor,
+    sourceBottom: 0,
+    flowSourceTop: 0,
+    flowActualTop: 0,
+    flowSourceBottom: 0,
+    flowActualBottom: 0,
+    flowLeft: 0,
+    flowWidth: 0,
+    flowContinuationActive: false,
+    flowPages: [],
+    continuationTextBlocks: [],
+    continuationActualBottom: 0,
+    continuationTailStarted: false
+  }, bbox.y, absoluteTop)
   if (block.toc) {
     if (composer && document) ensurePageSpace(composer, document, context, Math.max(1, bbox.height))
     const tocTop = composer?.cursor ?? blockTop
@@ -1468,45 +2691,50 @@ function drawTextBlock(
     if (composer) {
       composer.cursor = bottom + (hasGeometry ? 10 : 12)
       composer.sourceBottom = Math.max(composer.sourceBottom, bbox.y + bbox.height)
+      recordPdfFlowAnchor(composer, block, tocTop, tocBottom)
     }
     return composer?.cursor ?? bottom + (hasGeometry ? 10 : 12)
   }
-  let runTop = blockTop
-  let drawnBottom = blockTop
-  if (canDrawRunsAsSingleLine(context, block, flowWidth)) {
-    if (composer && document) ensurePageSpace(composer, document, context, Math.max(1, bbox.height))
-    runTop = composer?.cursor ?? blockTop
-    const used = drawTextRunsInLine(context, block, flowX, runTop, flowWidth, composer, document)
-    drawnBottom = (composer?.cursor ?? runTop + used)
-    const bottom = Math.max(drawnBottom, cursor, hasGeometry ? bbox.y + bbox.height : 0)
-    if (composer) {
-      composer.cursor = bottom + (hasGeometry ? 10 : 12)
-      composer.sourceBottom = Math.max(composer.sourceBottom, bbox.y + bbox.height)
-    }
-    return composer?.cursor ?? bottom + (hasGeometry ? 10 : 12)
-  }
-  for (const run of block.runs) {
-    const style = resolvedRunStyle(block, run)
-    const used = drawTextRun(
-      context,
-      run,
-      flowX,
-      runTop,
-      flowWidth,
-      style,
-      block.textAlign,
-      composer,
-      document,
-      yOffset
-    )
-    // 单个 run 跨页时 composer 已指向新页实际游标，后续 run 必须从这里继续，不能沿用旧页坐标。
-    runTop = composer?.cursor ?? runTop + used
-    drawnBottom = composer?.cursor ?? runTop
-  }
-  const bottom = Math.max(drawnBottom, cursor, hasGeometry ? bbox.y + bbox.height : 0)
+  // 普通正文与表格一样按视觉行排版；同一区块内的碎片 run 属于连续文本流，
+  // 不能逐个 run 单独换行，否则中文 PDF 会退化为逐字竖排并产生大量空白页。
+  const pageCountBeforeText = composer?.flowPages.length ?? 0
+  const lines = layoutFlowTextLines(context, block, flowWidth, flowTextRunStyle)
+  if (composer) composer.cursor = blockTop
+  const used = drawFlowTextLines(
+    context,
+    block,
+    lines,
+    flowX,
+    blockTop,
+    flowWidth,
+    composer,
+    document
+  )
+  const drawnBottom = composer?.cursor ?? blockTop + used
+  const continuedAcrossPages = composer !== undefined && composer.flowPages.length > pageCountBeforeText
+  // 续页后后续区块已按新页流式坐标重排，不能再让旧页绝对底边参与最小值计算。
+  const continuationWasActive = composer?.flowContinuationActive ?? false
+  const bottom = continuationWasActive
+    ? drawnBottom
+    : Math.max(drawnBottom, cursor, hasGeometry ? bbox.y + bbox.height : 0)
   if (composer) {
     composer.cursor = bottom + (hasGeometry ? 10 : 12)
-    composer.sourceBottom = Math.max(composer.sourceBottom, bbox.y + bbox.height)
+    if (!continuationWasActive) {
+      composer.sourceBottom = Math.max(composer.sourceBottom, bbox.y + bbox.height)
+    }
+    recordPdfFlowAnchor(composer, block, blockTop, drawnBottom)
+    if (continuedAcrossPages) {
+      composer.flowContinuationActive = true
+      composer.continuationTextBlocks.push(block)
+      composer.continuationActualBottom = drawnBottom
+    }
+    if (composer.flowContinuationActive) {
+      composer.continuationActualBottom = Math.max(composer.continuationActualBottom, drawnBottom)
+    }
+    // 一旦发生续排，后续区块必须沿新页实际底边继续，不能再回填旧页坐标。
+    if (composer.cursor > context.page.getHeight() - composer.contentBottom) {
+      composer.flowContinuationActive = true
+    }
   }
   return composer?.cursor ?? bottom + (hasGeometry ? 10 : 12)
 }
@@ -1593,7 +2821,13 @@ async function drawFlowGroup(
       continue
     }
     if (block.kind === 'shape' && block.bbox) {
-      const shapeTop = Math.max(block.bbox.y, groupTop)
+      const isVertical = block.line?.orientation === 'vertical'
+      const fitsSourcePage = block.bbox.y >= 0 &&
+        block.bbox.y + block.bbox.height <= context.page.getHeight()
+      const fallbackTop = isVertical && fitsSourcePage
+        ? block.bbox.y
+        : Math.max(block.bbox.y, groupTop)
+      const shapeTop = fallbackTop
       if (block.line?.orientation === 'horizontal') {
         context.page.drawLine({
           start: { x: block.bbox.x, y: pdfY(context.page.getHeight(), shapeTop, 0) },
@@ -1609,7 +2843,8 @@ async function drawFlowGroup(
           color: parseColor(block.line.color, [0.8, 0.82, 0.85])
         })
       }
-      groupBottom = Math.max(groupBottom, shapeTop + block.bbox.height)
+      // 竖线通常是页面外框或分栏边界，必须固定原始页面坐标，不能推进同组文本流。
+      if (!isVertical) groupBottom = Math.max(groupBottom, shapeTop + block.bbox.height)
       composer.sourceBottom = Math.max(composer.sourceBottom, block.bbox.y + block.bbox.height)
     }
   }
@@ -1624,6 +2859,217 @@ async function drawFlowGroup(
   composer.cursor = groupBottom
   composer.previousBlock = blocks[blocks.length - 1]
   return groupBottom
+}
+
+/**
+ * 绘制同一 stackGroupId 下的叠放图片。
+ * 整组只进行一次纵向排版，全部底图先按 stackOrder 覆盖绘制，再统一绘制各成员 OCR 译文，
+ * 避免上层图片遮住底层 OCR，也避免第二张图片把后续正文再次下推。
+ * @param context 绘制上下文。
+ * @param blocks 同一叠放组内的图片区块。
+ * @param page 页面模型。
+ * @param dependencies 导出依赖。
+ * @param composer 页面排版器。
+ * @param document PDF 文档。
+ * @param includeOcrTextLayer 是否写入透明 OCR 原文文字层。
+ * @returns 叠放组实际占用后的纵向底部坐标。
+ * @author zhenghq
+ */
+async function drawImageStack(
+  context: DrawContext,
+  blocks: readonly DocumentImageBlock[],
+  page: DocumentPage,
+  dependencies: DocumentPdfExportDependencies,
+  composer: PageComposer,
+  document: PDFDocument,
+  includeOcrTextLayer = false
+): Promise<number> {
+  const bounds = blocks
+    .map((block) => block.bbox)
+    .filter((bbox): bbox is NonNullable<DocumentImageBlock['bbox']> => bbox !== undefined)
+  if (bounds.length === 0) return composer.cursor
+  const left = Math.min(...bounds.map((bbox) => bbox.x))
+  const top = Math.min(...bounds.map((bbox) => bbox.y))
+  const stackBounds = {
+    x: left,
+    y: top,
+    width: Math.max(1, Math.max(...bounds.map((bbox) => bbox.x + bbox.width)) - left),
+    height: Math.max(1, Math.max(...bounds.map((bbox) => bbox.y + bbox.height)) - top)
+  }
+  if (stackBounds.y > composer.cursor) composer.cursor = stackBounds.y
+  const stackTop = ensureGeometryBlockSpace(
+    composer,
+    document,
+    context,
+    composer.cursor,
+    stackBounds.height,
+    stackBounds.y,
+    stackBounds.height
+  )
+  const orderedBlocks = [...blocks].sort((leftBlock, rightBlock) =>
+    (leftBlock.stackOrder ?? 0) - (rightBlock.stackOrder ?? 0))
+  const positionedBlocks = orderedBlocks.map((block) => ({
+    block,
+    drawBbox: block.bbox
+      ? {
+          ...block.bbox,
+          y: stackTop + Math.max(0, block.bbox.y - stackBounds.y)
+        }
+      : { ...stackBounds, y: stackTop }
+  }))
+  let stackBottom = stackTop + stackBounds.height
+  // 先铺完全部底图，再绘制 OCR，保证底层图片的译文不会被上层图片覆盖。
+  for (const entry of positionedBlocks) {
+    stackBottom = Math.max(stackBottom, await drawImageBlock(
+      context,
+      { ...entry.block, bbox: entry.drawBbox },
+      page,
+      dependencies,
+      composer,
+      document,
+      includeOcrTextLayer,
+      false
+    ))
+  }
+  for (const entry of positionedBlocks) {
+    stackBottom = Math.max(
+      stackBottom,
+      drawOcrRegions(
+        context,
+        { ...entry.block, bbox: entry.drawBbox },
+        page,
+        composer,
+        document
+      )
+    )
+  }
+  composer.cursor = stackBottom
+  composer.sourceBottom = Math.max(composer.sourceBottom, stackBounds.y + stackBounds.height)
+  recordPdfFlowAnchor(
+    composer,
+    { ...orderedBlocks[0]!, bbox: stackBounds },
+    stackTop,
+    stackBottom
+  )
+  return stackBottom
+}
+
+/**
+ * 在图片覆盖组的原始位置绘制图内原生文字。
+ * 文字从原顶部开始排版，原始 bbox 只作为起始位置；译文行盒更高时仍完整绘制，
+ * 且不传排版器以确保文字不会推进覆盖组普通流游标。
+ * @param context 绘制上下文。
+ * @param block 原生文字区块。
+ * @param page 页面模型。
+ * @param bbox 覆盖组内换算后的文字 bbox。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function drawImageOverlayText(
+  context: DrawContext,
+  block: DocumentTextBlock,
+  page: DocumentPage,
+  bbox: DocumentBoundingBox
+): void {
+  // 不传排版器：图内文字只覆盖在原位，不允许触发换页或改变覆盖组普通流高度。
+  // 不能按原 bbox 裁切，否则译文行盒比原始单行 bbox 高时，每行上下都会被截断。
+  drawTextBlock(context, { ...block, bbox }, page, bbox.y)
+}
+
+/**
+ * 绘制图片覆盖组：先按 stackOrder 铺完全部底图，再把图内原生译文绝对绘制到原始位置。
+ * 整组只占一次普通流高度；后续正文只从图片与 OCR 译文的实际底边继续。
+ * @param context 绘制上下文。
+ * @param images 覆盖组内的图片区块。
+ * @param texts 覆盖组内的原生文字区块。
+ * @param page 页面模型。
+ * @param dependencies 导出依赖。
+ * @param composer 页面排版器。
+ * @param document PDF 文档。
+ * @param includeOcrTextLayer 是否写入透明 OCR 原文文字层。
+ * @param alignedImageRow 同一原文行首个覆盖组的原始锚点与实际落位。
+ * @returns 覆盖组实际占用后的纵向底部坐标。
+ * @author zhenghq
+ */
+async function drawImageOverlayGroup(
+  context: DrawContext,
+  images: readonly DocumentImageBlock[],
+  texts: readonly DocumentTextBlock[],
+  page: DocumentPage,
+  dependencies: DocumentPdfExportDependencies,
+  composer: PageComposer,
+  document: PDFDocument,
+  includeOcrTextLayer = false,
+  alignedImageRow?: DocumentTranslationImageFlowRow
+): Promise<number> {
+  const bounds = resolveDocumentImageOverlayBounds(images, texts)
+  if (!bounds) return composer.cursor
+  if (bounds.y > composer.cursor) composer.cursor = bounds.y
+  const alignsWithImageRow = alignedImageRow !== undefined &&
+    Math.abs(bounds.y - alignedImageRow.sourceTop) <= 0.5
+  const desiredTop = alignsWithImageRow
+    ? Math.max(bounds.y, alignedImageRow.actualTop)
+    : composer.cursor
+  const overlayTop = ensureGeometryBlockSpace(
+    composer,
+    document,
+    context,
+    desiredTop,
+    bounds.height,
+    bounds.y,
+    bounds.height
+  )
+  const orderedImages = [...images].sort((left, right) =>
+    (left.stackOrder ?? 0) - (right.stackOrder ?? 0))
+  const positionedImages = orderedImages.map((block) => ({
+    block,
+    drawBbox: block.bbox
+      ? { ...block.bbox, y: overlayTop + Math.max(0, block.bbox.y - bounds.y) }
+      : { ...bounds, y: overlayTop }
+  }))
+  let overlayBottom = overlayTop + Math.max(0, bounds.height)
+  // 先铺完全部底图，再统一绘制 OCR，避免底层图片的译文被上层图片覆盖。
+  for (const entry of positionedImages) {
+    const imageBottom = await drawImageBlock(
+      context,
+      { ...entry.block, bbox: entry.drawBbox },
+      page,
+      dependencies,
+      composer,
+      document,
+      includeOcrTextLayer,
+      false
+    )
+    overlayBottom = Math.max(overlayBottom, imageBottom)
+  }
+  for (const entry of positionedImages) {
+    overlayBottom = Math.max(
+      overlayBottom,
+      drawOcrRegions(
+        context,
+        { ...entry.block, bbox: entry.drawBbox },
+        page,
+        composer,
+        document
+      )
+    )
+  }
+  for (const block of texts) {
+    if (!block.bbox) continue
+    drawImageOverlayText(context, block, page, {
+      ...block.bbox,
+      y: overlayTop + (block.bbox.y - bounds.y)
+    })
+  }
+  composer.cursor = overlayBottom
+  composer.sourceBottom = Math.max(composer.sourceBottom, bounds.y + bounds.height)
+  recordPdfFlowAnchor(
+    composer,
+    { ...(orderedImages[0] ?? texts[0]!), bbox: bounds },
+    overlayTop,
+    overlayBottom
+  )
+  return overlayBottom
 }
 
 /**
@@ -1662,78 +3108,204 @@ async function drawTableBlock(
     // 表格整体放不下时会先换页；换页后必须从新页内容区顶部开始，不能沿用旧页坐标。
     if (pageChanged) tableTop = composer.cursor
   }
-  const columnCount = Math.max(1, ...block.rows.map((row) => row.cells.length))
+  const columnCount = tableColumnCount(block)
   const widths = adaptiveTableColumnWidths(context, block, columnCount, bbox.width)
-  const baseRowHeight = bbox.height / Math.max(1, block.rows.length)
+  const placements = layoutTableCells(block.rows, columnCount)
+  const rowHeights = await tableRowHeights(
+    context,
+    block,
+    placements,
+    block.rows.length,
+    widths,
+    dependencies
+  )
+  const headerCount = Math.max(0, Math.min(
+    block.headerRows ?? 0,
+    block.rows.length
+  ))
+  const headerPlacements = headerCount > 0
+    ? layoutTableCells(block.rows.slice(0, headerCount), columnCount)
+    : []
+  const headerHeight = rowHeights.slice(0, headerCount).reduce((sum, value) => sum + value, 0)
   let currentRowTop = tableTop
-  let hasTableText = false
-  for (let rowIndex = 0; rowIndex < block.rows.length; rowIndex += 1) {
-    let cellX = bbox.x
-    const row = block.rows[rowIndex]!
-    // 行高必须覆盖最高的单元格；译文换行后不能继续沿用原表格行高。
-    let rowHeight = baseRowHeight
-    for (let cellIndex = 0; cellIndex < row.cells.length; cellIndex += 1) {
-      const cell = row.cells[cellIndex]!
-      const cellWidth = widths
-        .slice(cellIndex, cellIndex + Math.max(1, cell.colSpan))
-        .reduce((sum, value) => sum + value, 0)
-      rowHeight = Math.max(
-        rowHeight,
-        await tableCellContentHeight(context, cell, cellWidth, dependencies) + 10
-      )
-    }
+  const textState = { hasTableText: false }
+  for (let headerRowIndex = 0; headerRowIndex < headerCount; headerRowIndex += 1) {
+    currentRowTop = await drawTableRowPlacements(
+      context,
+      headerPlacements.filter((placement) => placement.rowIndex === headerRowIndex),
+      currentRowTop,
+      rowHeights.slice(0, headerCount),
+      widths,
+      bbox.x,
+      page,
+      dependencies,
+      includeOcrTextLayer,
+      textState
+    )
+    if (composer) composer.cursor = currentRowTop
+  }
+  for (let rowIndex = headerCount; rowIndex < block.rows.length; rowIndex += 1) {
+    const rowPlacements = placements.filter((placement) => placement.rowIndex === rowIndex)
+    const requiredHeight = Math.max(
+      rowHeights[rowIndex]!,
+      ...rowPlacements.map((placement) => rowHeights
+        .slice(rowIndex, rowIndex + placement.rowSpan)
+        .reduce((sum, value) => sum + value, 0))
+    )
     if (composer && document) {
       composer.cursor = currentRowTop
-      const pageChanged = ensurePageSpace(composer, document, context, rowHeight)
-      if (pageChanged) currentRowTop = composer.cursor
-    }
-    for (let cellIndex = 0; cellIndex < row.cells.length; cellIndex += 1) {
-      const cell = row.cells[cellIndex]!
-      const cellWidth = widths.slice(cellIndex, cellIndex + Math.max(1, cell.colSpan)).reduce((sum, value) => sum + value, 0)
-      const cellY = currentRowTop
-      const pageHeight = context.page.getHeight()
-      context.page.drawRectangle({
-        x: cellX,
-        y: pdfY(pageHeight, cellY, rowHeight),
-        width: Math.max(1, cellWidth),
-        height: Math.max(1, rowHeight),
-        borderColor: rgb(0.72, 0.75, 0.79),
-        borderWidth: 0.6
-      })
-      let contentTop = cellY + 5
-      let hasCellText = false
-      for (const child of cell.blocks) {
-        if (child.kind === 'text') {
-          for (const run of child.runs) {
-            // 表格相邻单元格之间补空格，避免复制出的可检索文本丢失词语边界。
-            if (hasTableText && !hasCellText && run.text) {
-              const spacerWidth = context.regular.widthOfTextAtSize(' ', 10)
-              if (spacerWidth > 0 && cellX + 5 + spacerWidth <= cellX + cellWidth - 5) {
-                context.page.drawText(' ', {
-                  x: cellX + 5,
-                  y: pdfY(context.page.getHeight(), contentTop, 10),
-                  size: 10,
-                  font: context.regular,
-                  color: rgb(0, 0, 0)
-                })
-              }
-            }
-            contentTop += drawTextRun(
+      const pageChanged = ensurePageSpace(
+        composer,
+        document,
+        context,
+        requiredHeight + (rowIndex > headerCount ? headerHeight : 0)
+      )
+      if (pageChanged) {
+        currentRowTop = composer.cursor
+        // 新页没有上一页单元格的文本状态，避免重复表头首格多出一个前导空格。
+        textState.hasTableText = false
+        // 数据行跨页时重新绘制表头；表头自身不参与数据行循环，避免重复计数。
+        if (headerCount > 0) {
+          for (let headerRowIndex = 0; headerRowIndex < headerCount; headerRowIndex += 1) {
+            currentRowTop = await drawTableRowPlacements(
               context,
-              run,
-              cellX + 5,
-              contentTop,
-              cellWidth - 10,
-              { fontSize: 10 },
-              child.textAlign
+              headerPlacements.filter((placement) => placement.rowIndex === headerRowIndex),
+              currentRowTop,
+              rowHeights.slice(0, headerCount),
+              widths,
+              bbox.x,
+              page,
+              dependencies,
+              includeOcrTextLayer,
+              textState
             )
-            if (run.text) {
-              hasTableText = true
-              hasCellText = true
+          }
+          composer.cursor = currentRowTop
+        }
+      }
+    }
+    currentRowTop = await drawTableRowPlacements(
+      context,
+      rowPlacements,
+      currentRowTop,
+      rowHeights,
+      widths,
+      bbox.x,
+      page,
+      dependencies,
+      includeOcrTextLayer,
+      textState
+    )
+    if (composer) composer.cursor = currentRowTop
+  }
+  // 单元格内容已经形成表格的真实底边；原 bbox 高度只用于保留表格之后的源间距，
+  // 不能再次作为最小高度叠加，否则紧凑表格会把后续正文无故推下并制造额外分页。
+  const sourceSpacing = hasGeometry
+    ? Math.max(0, bbox.y + bbox.height - currentRowTop)
+    : 0
+  const bottom = Math.max(cursor, currentRowTop + sourceSpacing)
+  if (composer) {
+    composer.cursor = bottom + 10
+    composer.sourceBottom = Math.max(composer.sourceBottom, bbox.y + bbox.height)
+    recordPdfFlowAnchor(composer, block, tableTop, currentRowTop)
+  }
+  return composer?.cursor ?? bottom + 10
+}
+
+/**
+ * 绘制一行中从当前物理行开始的表格单元格，并返回下一行的顶部坐标。
+ * @param context 绘制上下文。
+ * @param placements 当前行开始的单元格位置。
+ * @param rowTop 当前行顶部坐标。
+ * @param rowHeights 当前表格的全部行高；表头重复时传入表头行高。
+ * @param widths 各物理列宽度。
+ * @param tableLeft 表格左边界。
+ * @param page 页面模型，用于记录资源告警。
+ * @param dependencies 导出依赖，用于读取单元格内图片。
+ * @param includeOcrTextLayer 是否写入透明 OCR 原文文字层。
+ * @param textState 表格文本状态，用于在相邻单元格之间补空格。
+ * @returns 当前行实际底边坐标。
+ * @author zhenghq
+ */
+async function drawTableRowPlacements(
+  context: DrawContext,
+  placements: readonly TableCellPlacement[],
+  rowTop: number,
+  rowHeights: readonly number[],
+  widths: readonly number[],
+  tableLeft: number,
+  page: DocumentPage,
+  dependencies: DocumentPdfExportDependencies,
+  includeOcrTextLayer: boolean,
+  textState: { hasTableText: boolean }
+): Promise<number> {
+  for (const placement of placements) {
+    const cellWidth = tableCellPlacementWidth(widths, placement)
+    const cellX = tableLeft + widths
+      .slice(0, placement.columnIndex)
+      .reduce((sum, value) => sum + value, 0)
+    const cellHeight = rowHeights
+      .slice(placement.rowIndex, placement.rowIndex + placement.rowSpan)
+      .reduce((sum, value) => sum + value, 0)
+    const pageHeight = context.page.getHeight()
+    context.page.drawRectangle({
+      x: cellX,
+      y: pdfY(pageHeight, rowTop, cellHeight),
+      width: Math.max(1, cellWidth),
+      height: Math.max(1, cellHeight),
+      borderColor: rgb(0.72, 0.75, 0.79),
+      borderWidth: 0.6
+    })
+    let contentTop = rowTop + 5
+    let hasCellText = false
+    const textGroups = groupTableCellBlocks(placement.cell.blocks)
+    for (const group of textGroups) {
+      let groupHeight = 0
+      const stack = resolveTableCellImageStackContents(group)
+      if (stack) {
+        groupHeight = await drawTableCellImageStack(
+          context,
+          stack.images,
+          stack.texts,
+          page,
+          cellX + 5,
+          contentTop,
+          cellWidth - 10,
+          dependencies,
+          includeOcrTextLayer
+        )
+        contentTop += groupHeight
+        continue
+      }
+      for (const child of group) {
+        if (child.kind === 'text') {
+          // 表格相邻单元格之间补空格，避免复制出的可检索文本丢失词语边界。
+          const hasText = child.runs.some((run) => run.text.length > 0)
+          if (textState.hasTableText && !hasCellText && hasText) {
+            const spacerWidth = context.regular.widthOfTextAtSize(' ', 10)
+            if (spacerWidth > 0 && cellX + 5 + spacerWidth <= cellX + cellWidth - 5) {
+              context.page.drawText(' ', {
+                x: cellX + 5,
+                y: pdfY(context.page.getHeight(), contentTop, 10),
+                size: 10,
+                font: context.regular,
+                color: rgb(0, 0, 0)
+              })
             }
           }
+          groupHeight = Math.max(groupHeight, drawTableCellTextBlock(
+            context,
+            child,
+            cellX + 5,
+            contentTop,
+            cellWidth - 10
+          ))
+          if (hasText) {
+            textState.hasTableText = true
+            hasCellText = true
+          }
         } else if (child.kind === 'image') {
-          contentTop += await drawTableCellImage(
+          groupHeight = Math.max(groupHeight, await drawTableCellImage(
             context,
             child,
             page,
@@ -1742,20 +3314,14 @@ async function drawTableBlock(
             cellWidth - 10,
             dependencies,
             includeOcrTextLayer
-          )
+          ))
         }
       }
-      cellX += cellWidth
+      contentTop += groupHeight
     }
-    currentRowTop += rowHeight
-    if (composer) composer.cursor = currentRowTop
   }
-  const bottom = Math.max(cursor, currentRowTop, tableTop + Math.max(bbox.height, block.rows.length * 28))
-  if (composer) {
-    composer.cursor = bottom + 10
-    composer.sourceBottom = Math.max(composer.sourceBottom, bbox.y + bbox.height)
-  }
-  return composer?.cursor ?? bottom + 10
+  const rowHeight = rowHeights[placements[0]?.rowIndex ?? 0] ?? 0
+  return rowTop + rowHeight
 }
 
 /**
@@ -1803,6 +3369,7 @@ function drawFormulaBlock(
   if (composer) {
     composer.cursor = bottom + 10
     composer.sourceBottom = Math.max(composer.sourceBottom, bbox.y + bbox.height)
+    recordPdfFlowAnchor(composer, block, formulaTop, formulaTop + bbox.height)
   }
   return composer?.cursor ?? bottom + 10
 }
@@ -1842,8 +3409,76 @@ async function drawPageBlocks(
       }
     : pageModel
   const composer = createPageComposer(document, context, pageModelForDraw)
+  const imageStackBlocks = new Map<string, DocumentImageBlock[]>()
+  const imageOverlayImages = new Map<string, DocumentImageBlock[]>()
+  const imageOverlayTexts = new Map<string, DocumentTextBlock[]>()
+  for (const block of pageModelForDraw.blocks) {
+    if (block.kind === 'image') {
+      if (block.stackGroupId) {
+        const stackBlocks = imageStackBlocks.get(block.stackGroupId) ?? []
+        stackBlocks.push(block)
+        imageStackBlocks.set(block.stackGroupId, stackBlocks)
+      }
+      if (block.overlayGroupId) {
+        const overlayImages = imageOverlayImages.get(block.overlayGroupId) ?? []
+        overlayImages.push(block)
+        imageOverlayImages.set(block.overlayGroupId, overlayImages)
+      }
+      continue
+    }
+    if (block.kind === 'text' && block.overlayGroupId) {
+      const overlayTexts = imageOverlayTexts.get(block.overlayGroupId) ?? []
+      overlayTexts.push(block)
+      imageOverlayTexts.set(block.overlayGroupId, overlayTexts)
+    }
+  }
+  const drawnImageStackIds = new Set<string>()
+  const drawnImageOverlayIds = new Set<string>()
+  let alignedImageRow: DocumentTranslationImageFlowRow | undefined
   for (let blockIndex = 0; blockIndex < pageModel.blocks.length; blockIndex += 1) {
     const block = pageModelForDraw.blocks[blockIndex]!
+    const overlayGroupId = block.overlayGroupId
+    const overlayImages = overlayGroupId ? imageOverlayImages.get(overlayGroupId) ?? [] : []
+    const overlayTexts = overlayGroupId ? imageOverlayTexts.get(overlayGroupId) ?? [] : []
+    const hasOverlay = overlayGroupId !== undefined && overlayImages.length > 0
+    if (hasOverlay) {
+      // 覆盖组已按图片和组内原生文字整体绘制，后续成员必须跳过，避免文字被重复排到图片下方。
+      if (drawnImageOverlayIds.has(overlayGroupId)) continue
+      drawnImageOverlayIds.add(overlayGroupId)
+      composer.cursor = await drawImageOverlayGroup(
+        context,
+        overlayImages,
+        overlayTexts,
+        pageModelForDraw,
+        dependencies,
+        composer,
+        document,
+        includeOcrTextLayer,
+        alignedImageRow
+      )
+      const overlayBounds = resolveDocumentImageOverlayBounds(overlayImages, overlayTexts)
+      alignedImageRow = overlayBounds
+        ? { sourceTop: overlayBounds.y, actualTop: composer.flowActualTop }
+        : undefined
+      composer.previousBlock = overlayTexts[overlayTexts.length - 1] ?? overlayImages[overlayImages.length - 1] ?? block
+      continue
+    }
+    if (block.kind === 'image' && block.stackGroupId) {
+      if (drawnImageStackIds.has(block.stackGroupId)) continue
+      drawnImageStackIds.add(block.stackGroupId)
+      const stackBlocks = imageStackBlocks.get(block.stackGroupId) ?? [block]
+      composer.cursor = await drawImageStack(
+        context,
+        stackBlocks,
+        pageModelForDraw,
+        dependencies,
+        composer,
+        document,
+        includeOcrTextLayer
+      )
+      composer.previousBlock = stackBlocks[stackBlocks.length - 1] ?? block
+      continue
+    }
     if (block.flowGroupId) {
       const group: DocumentBlock[] = [block]
       let nextIndex = blockIndex + 1
@@ -1904,6 +3539,7 @@ async function drawPageBlocks(
         document,
         includeOcrTextLayer
       )
+      if (bbox) recordPdfFlowAnchor(composer, imageBlock, imageTop, composer.cursor)
       composer.sourceBottom = Math.max(
         composer.sourceBottom,
         bbox ? bbox.y + bbox.height : composer.cursor
@@ -1911,48 +3547,149 @@ async function drawPageBlocks(
     } else if (block.kind === 'formula') {
       composer.cursor = drawFormulaBlock(context, block, pageModelForDraw, composer.cursor, composer, document)
     } else if (block.kind === 'shape' && block.bbox) {
-      if (block.bbox.y > composer.cursor) composer.cursor = block.bbox.y
-      const shapeTop = ensureGeometryBlockSpace(
-        composer,
-        document,
-        context,
-        composer.cursor,
-        block.bbox.height,
-        block.bbox.y,
-        block.bbox.height
-      )
-      composer.cursor = shapeTop
+      const isVertical = block.line?.orientation === 'vertical'
+      // 局部结构竖线统一在页面末尾绘制，正文跨页时才能判断是否需要续绘。
+      if (isVertical && isPdfStructuralVerticalLine(block, context.page.getHeight())) {
+        composer.previousBlock = block
+        continue
+      }
+      if (isVertical && composer.flowContinuationActive) {
+        composer.previousBlock = block
+        continue
+      }
+      if (block.bbox.y > composer.cursor && !composer.flowContinuationActive) {
+        composer.cursor = block.bbox.y
+      }
+      const fitsSourcePage = block.bbox.y >= 0 &&
+        block.bbox.y + block.bbox.height <= context.page.getHeight()
+      const fallbackTop = isVertical && fitsSourcePage
+        ? block.bbox.y
+        : block.line?.orientation === 'horizontal' && composer.flowContinuationActive
+          // 续排后的水平线已由流式锚点重定位，不能先用旧页游标触发一次换页。
+          ? Math.max(block.bbox.y, composer.cursor)
+          : ensureGeometryBlockSpace(
+              composer,
+              document,
+              context,
+              composer.cursor,
+              block.bbox.height,
+              block.bbox.y,
+              block.bbox.height
+            )
+      const shapeTop = block.line?.orientation === 'horizontal'
+        ? resolvePdfHorizontalDecorationTop(composer, block, fallbackTop)
+        : fallbackTop
+      // 装饰线移动后仍可能越过当前页底，必须在绘制前重新检查一次可用空间。
+      const finalTop = shapeTop > fallbackTop &&
+          !(block.line?.orientation === 'horizontal' && composer.flowContinuationActive)
+        ? ensureGeometryBlockSpace(
+            composer,
+            document,
+            context,
+            shapeTop,
+            block.bbox.height,
+            block.bbox.y,
+            block.bbox.height
+          )
+        : shapeTop
+      const physicalBottom = context.page.getHeight()
+      if (block.line?.orientation === 'horizontal' &&
+          composer.flowContinuationActive &&
+          finalTop + block.bbox.height > physicalBottom) {
+        // 续排后的底边可能刚好越过物理页底；原线仍完整位于源页面内时，
+        // 只夹紧到页底，不能因此再生成一张只有框线的空白页。
+        const clampedTop = Math.max(0, physicalBottom - block.bbox.height)
+        context.page.drawLine({
+          start: { x: block.bbox.x, y: pdfY(physicalBottom, clampedTop, 0) },
+          end: { x: block.bbox.x + block.bbox.width, y: pdfY(physicalBottom, clampedTop, 0) },
+          thickness: isPdfStructuralLine(block)
+            ? PDF_STRUCTURAL_LINE_THICKNESS
+            : Math.max(0.5, block.line.thickness ?? 1),
+          color: parseColor(block.line.color, [0.8, 0.82, 0.85])
+        })
+        composer.cursor = Math.max(composer.cursor, physicalBottom)
+        recordPdfContinuationDecorationAnchor(composer, block, clampedTop)
+        if (isPdfStructuralLine(block)) {
+          composer.continuationStructuralBottom = Math.max(
+            composer.continuationStructuralBottom ?? 0,
+            clampedTop + block.bbox.height
+          )
+        }
+        composer.previousBlock = block
+        continue
+      }
+      if (block.line?.orientation === 'horizontal' && composer.flowContinuationActive) {
+        // 续排后的尾注和底边已经脱离原页坐标；只要其实际位置仍在物理页内，
+        // 就不能再因为编辑安全区留白而创建空白第三页。
+        if (finalTop + block.bbox.height <= physicalBottom) {
+          composer.cursor = Math.max(composer.cursor, finalTop + block.bbox.height)
+        } else {
+          const clampedTop = Math.max(0, physicalBottom - block.bbox.height)
+          context.page.drawLine({
+            start: { x: block.bbox.x, y: pdfY(physicalBottom, clampedTop, 0) },
+            end: { x: block.bbox.x + block.bbox.width, y: pdfY(physicalBottom, clampedTop, 0) },
+            thickness: isPdfStructuralLine(block)
+              ? PDF_STRUCTURAL_LINE_THICKNESS
+              : Math.max(0.5, block.line.thickness ?? 1),
+            color: parseColor(block.line.color, [0.8, 0.82, 0.85])
+          })
+          composer.cursor = Math.max(composer.cursor, physicalBottom)
+          recordPdfContinuationDecorationAnchor(composer, block, clampedTop)
+          if (isPdfStructuralLine(block)) {
+            composer.continuationStructuralBottom = Math.max(
+              composer.continuationStructuralBottom ?? 0,
+              clampedTop + block.bbox.height
+            )
+          }
+          composer.previousBlock = block
+          continue
+        }
+      }
+      if (!isVertical) composer.cursor = finalTop
       if (block.line?.orientation === 'horizontal') {
-        const y = pdfY(context.page.getHeight(), shapeTop, 0)
+        const y = pdfY(context.page.getHeight(), finalTop, 0)
         context.page.drawLine({
           start: { x: block.bbox.x, y },
           end: { x: block.bbox.x + block.bbox.width, y },
-          thickness: Math.max(0.5, block.line.thickness ?? 1),
+          thickness: isPdfStructuralLine(block)
+            ? PDF_STRUCTURAL_LINE_THICKNESS
+            : Math.max(0.5, block.line.thickness ?? 1),
           color: parseColor(block.line.color, [0.8, 0.82, 0.85])
         })
+        recordPdfContinuationDecorationAnchor(composer, block, finalTop)
+        if (isPdfStructuralLine(block)) {
+          composer.continuationStructuralBottom = Math.max(
+            composer.continuationStructuralBottom ?? 0,
+            finalTop + block.bbox.height
+          )
+        }
       } else if (block.line?.orientation === 'vertical') {
         const x = block.bbox.x
         context.page.drawLine({
-          start: { x, y: pdfY(context.page.getHeight(), shapeTop, block.bbox.height) },
-          end: { x, y: pdfY(context.page.getHeight(), shapeTop, 0) },
+          start: { x, y: pdfY(context.page.getHeight(), finalTop, block.bbox.height) },
+          end: { x, y: pdfY(context.page.getHeight(), finalTop, 0) },
           thickness: Math.max(0.5, block.line.thickness ?? 1),
           color: parseColor(block.line.color, [0.8, 0.82, 0.85])
         })
       } else {
         context.page.drawRectangle({
           x: block.bbox.x,
-          y: pdfY(context.page.getHeight(), shapeTop, block.bbox.height),
+          y: pdfY(context.page.getHeight(), finalTop, block.bbox.height),
           width: block.bbox.width,
           height: block.bbox.height,
           borderColor: rgb(0.8, 0.82, 0.85),
           borderWidth: 0.5
         })
       }
-      composer.cursor = shapeTop + block.bbox.height
-      composer.sourceBottom = Math.max(composer.sourceBottom, block.bbox.y + block.bbox.height)
+      // 竖线是页面装饰而非普通流内容；推进游标会让后续正文错误换页。
+      if (!isVertical) composer.cursor = finalTop + block.bbox.height
+      if (!composer.flowContinuationActive) {
+        composer.sourceBottom = Math.max(composer.sourceBottom, block.bbox.y + block.bbox.height)
+      }
     }
     composer.previousBlock = block
   }
+  drawPdfStructuralVerticalLines(pageModelForDraw, composer)
 }
 
 /**
@@ -1999,14 +3736,16 @@ export async function exportDocumentToPdf(
         if (options.signal?.aborted) throw createExportAbortError()
         const pageModel = pagesByIndex.get(pageIndex)
         if (!pageModel) continue
-        const page = document.getPage(pageIndex)
-        writtenOcrTextCount += appendSourcePdfOcrTextLayers(document, pageModel, {
+      const page = document.getPage(pageIndex)
+      writtenOcrTextCount += appendSourcePdfOcrTextLayers(document, pageModel, {
           page,
           regular: fonts.regular,
           bold: fonts.bold,
           italic: fonts.italic,
           boldItalic: fonts.boldItalic,
           images,
+          assetBytes: new Map(),
+          maskImages: new Map(),
           warnings
         })
       }
@@ -2023,11 +3762,9 @@ export async function exportDocumentToPdf(
       options.onProgress?.({ completedPages: totalPages, totalPages })
       return { bytes, warnings }
     }
-    const sourceModel = options.layout === 'bilingual' ? options.sourceModel ?? model : undefined
     for (let pageIndex = 0; pageIndex < model.pages.length; pageIndex += 1) {
       if (options.signal?.aborted) throw createExportAbortError()
       const pageModel = model.pages[pageIndex]!
-      const sourcePageModel = sourceModel?.pages[pageIndex]
       const page = createComposedPage(document, pageModel)
       const context: DrawContext = {
         page,
@@ -2036,25 +3773,11 @@ export async function exportDocumentToPdf(
         italic: fonts.italic,
         boldItalic: fonts.boldItalic,
         images,
+        assetBytes: new Map(),
+        maskImages: new Map(),
         warnings
       }
-      if (sourceModel) {
-        const columnWidth = pageModel.width / 2
-        if (sourcePageModel) {
-          await drawPageBlocks(context, sourcePageModel, dependencies, document, options.includeOcrTextLayer, {
-            offsetX: 0,
-            width: columnWidth
-          })
-        }
-        if (options.signal?.aborted) throw createExportAbortError()
-        context.page = page
-        await drawPageBlocks(context, pageModel, dependencies, document, options.includeOcrTextLayer, {
-          offsetX: columnWidth,
-          width: columnWidth
-        })
-      } else {
-        await drawPageBlocks(context, pageModel, dependencies, document, options.includeOcrTextLayer)
-      }
+      await drawPageBlocks(context, pageModel, dependencies, document, options.includeOcrTextLayer)
       if (options.signal?.aborted) throw createExportAbortError()
       options.onProgress?.({ completedPages: pageIndex + 1, totalPages })
     }

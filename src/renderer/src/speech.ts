@@ -285,7 +285,17 @@ export function splitSpeechSegments(
 }
 
 /**
- * 按句和长度切分 Edge 朗读文本，并让所有片段固定使用同一个主音色语言。
+ * 判断文本是否含有可交给 Edge 朗读的字母、文字或数字。
+ * @param text 待判断的文本。
+ * @returns 含可读内容时返回 true。
+ * @author zhenghq
+ */
+export function hasEdgeSpeechText(text: string): boolean {
+  return /[\p{L}\p{N}]/u.test(text)
+}
+
+/**
+ * 按句和长度切分 Edge 朗读文本，保留连续句末标点与词内标点，跳过没有可读内容的片段。
  * @param text 待朗读文本。
  * @param language 翻译结果提供的源语言或目标语言。
  * @param maxLength 单个语音片段最大字符数。
@@ -297,13 +307,15 @@ export function splitSpeechSegmentsWithSingleVoice(
   language: string,
   maxLength = DEFAULT_MAX_CHUNK_LENGTH
 ): SpeechSegment[] {
-  const normalizedText = text.trim()
-  if (!normalizedText) return []
+  const normalizedText = text.trim().replace(/\r\n?/gu, '\n')
+  if (!hasEdgeSpeechText(normalizedText)) return []
   const resolvedLanguage = resolveSpeechLanguage(normalizedText, language)
-  return splitSpeechText(normalizedText, maxLength).map((chunk) => ({
-    text: chunk,
-    language: resolvedLanguage
-  }))
+  const safeMaxLength = Math.max(1, Math.floor(maxLength))
+  return normalizedText
+    .split(/\n+|(?<=[。！？])(?=[\p{L}\p{N}])|(?<=[。！？.!?])(?=\s|\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul})/u)
+    .flatMap((sentence) => splitLongSpeechChunk(sentence, safeMaxLength))
+    .filter(hasEdgeSpeechText)
+    .map((chunk) => ({ text: chunk, language: resolvedLanguage }))
 }
 
 /**

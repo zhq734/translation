@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
-/** 使用渠道标识：快捷键翻译、划词按钮翻译、截图 OCR 翻译、网页翻译。 */
-export type UsageChannel = 'hotkey' | 'selection' | 'screenshot' | 'webpage'
+/** 使用渠道标识；screenshot 沿用旧版的 OCR 翻译计数，不代表纯截图。 */
+export type UsageChannel = 'hotkey' | 'selection' | 'manual' | 'document' | 'capture' |
+  'screenshot' | 'webpage' | 'subtitle' | 'subtitleTranslation'
 
 /** 单个自然日的使用计数桶。 */
 export interface UsageDayBucket {
@@ -10,6 +11,8 @@ export interface UsageDayBucket {
   channels: Partial<Record<UsageChannel, number>>
   /** 各翻译服务提供方的使用次数。 */
   providers: Record<string, number>
+  /** 每个翻译渠道实际使用的目标语言计数，旧统计文件可能没有该字段。 */
+  targetLanguages?: Partial<Record<UsageChannel, Record<string, number>>>
 }
 
 /** 统计文件整体结构。 */
@@ -40,8 +43,24 @@ function localToday(): string {
   return `${now.getFullYear()}-${month}-${day}`
 }
 
+const knownLanguageNames = new Intl.DisplayNames('en', { type: 'language', fallback: 'none' })
+
 /**
- * 使用量统计存储：负责双维计数、两天滚动持久化与防重发标记。
+ * 规范化目标语言代码，只接受已知语言及其文字、地区变体，排除自由文本和私用扩展。
+ * @param targetLang 本次实际使用的目标语言。
+ * @returns 规范语言代码，非法或未解析的目标语言返回 undefined。
+ * @author zhenghq
+ */
+export function normalizeUsageTargetLanguage(targetLang: unknown): string | undefined {
+  if (typeof targetLang !== 'string') return
+  const code = targetLang.trim()
+  if (!/^[a-z]{2,3}(?:-[a-z]{4})?(?:-[a-z]{2}|-\d{3})?$/i.test(code)) return
+  const [canonical] = Intl.getCanonicalLocales(code)
+  return knownLanguageNames.of(canonical) ? canonical : undefined
+}
+
+/**
+ * 使用量统计存储：负责渠道、服务商和目标语言计数、两天滚动持久化与防重发标记。
  * @author zhenghq
  */
 export class UsageStatsStore {
@@ -63,15 +82,22 @@ export class UsageStatsStore {
   /**
    * 记录一次使用，并按两天滚动规则清理过期桶后持久化。
    * @param channel 触发渠道。
-   * @param provider 翻译服务提供方标识。
+   * @param provider 翻译服务提供方标识，不涉及翻译服务时省略。
+   * @param targetLang 本次翻译实际使用的目标语言。
    * @returns 无返回值。
    * @author zhenghq
    */
-  recordUsage(channel: UsageChannel, provider: string): void {
+  recordUsage(channel: UsageChannel, provider?: string, targetLang?: string): void {
     const today = this.today()
-    const bucket = this.data.days[today] ?? { channels: {}, providers: {} }
+    const bucket: UsageDayBucket = this.data.days[today] ?? { channels: {}, providers: {} }
     bucket.channels[channel] = (bucket.channels[channel] ?? 0) + 1
-    bucket.providers[provider] = (bucket.providers[provider] ?? 0) + 1
+    if (provider) bucket.providers[provider] = (bucket.providers[provider] ?? 0) + 1
+    const language = normalizeUsageTargetLanguage(targetLang)
+    if (language) {
+      const byChannel = (bucket.targetLanguages ??= {})
+      const counts = (byChannel[channel] ??= {})
+      counts[language] = (counts[language] ?? 0) + 1
+    }
     this.data.days[today] = bucket
     this.prune(today)
     this.persist()

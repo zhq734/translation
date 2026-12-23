@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMainSource } from './helpers/mainSource.ts'
 import {
   DEFAULT_SETTINGS,
   SETTINGS_SCHEMA_VERSION,
@@ -9,7 +10,7 @@ import {
 import { tForTest } from './helpers/i18n.ts'
 
 test('双击选词“译”按钮设置应默认开启并支持持久化关闭', () => {
-  assert.equal(SETTINGS_SCHEMA_VERSION, 21)
+  assert.equal(SETTINGS_SCHEMA_VERSION, 30)
   assert.equal(DEFAULT_SETTINGS.doubleClickSelectionButtonEnabled, true)
   assert.equal(
     normalizeSettings({ schemaVersion: 15 }).doubleClickSelectionButtonEnabled,
@@ -45,7 +46,7 @@ test('设置页应提供双击选词显示“译”按钮开关并自动保存',
 })
 
 test('关闭双击选词开关后按钮模式应忽略双击手势', () => {
-  const source = readFileSync('src/main/index.ts', 'utf8')
+  const source = readMainSource()
   const start = source.indexOf('function handleSelectionGesture')
   const end = source.indexOf('/**', start)
   const handlerSource = source.slice(start, end)
@@ -54,6 +55,6 @@ test('关闭双击选词开关后按钮模式应忽略双击手势', () => {
   assert.ok(end > start)
   assert.match(
     handlerSource,
-    /gesture\.clicks >= 2[\s\S]*?triggerMode === 'button'[\s\S]*?if \(!settings\.doubleClickSelectionButtonEnabled\) return[\s\S]*?scheduleSelectionAction\(gesture\.anchor\)/u
+    /gesture\.clicks >= 2[\s\S]*?triggerMode === 'button'[\s\S]*?if \(!settings\.doubleClickSelectionButtonEnabled\) return[\s\S]*?scheduleSelectionAction\(gesture\.anchor, gesture\.start\)/u
   )
 })

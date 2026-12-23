@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMainSource } from './helpers/mainSource.ts'
 import { tForTest } from './helpers/i18n.ts'
 
 test('共享类型和预加载层应只暴露受限的自动更新接口', () => {
@@ -11,6 +12,7 @@ test('共享类型和预加载层应只暴露受限的自动更新接口', () =>
   assert.match(typesSource, /export interface UpdateStatus/u)
   assert.match(typesSource, /'manual-downloaded'/u)
   assert.match(typesSource, /manualDownloadAvailable\?: boolean/u)
+  assert.match(typesSource, /automaticMacInstallAvailable\?: boolean/u)
   assert.match(typesSource, /getUpdateStatus\(\): Promise<UpdateStatus>/u)
   assert.match(typesSource, /checkForUpdates\(\): Promise<UpdateStatus>/u)
   assert.match(typesSource, /downloadUpdate\(\): Promise<UpdateStatus>/u)
@@ -30,7 +32,7 @@ test('共享类型和预加载层应只暴露受限的自动更新接口', () =>
 })
 
 test('主进程应初始化自动更新、静默检查并注册完整 IPC', () => {
-  const mainSource = readFileSync('src/main/index.ts', 'utf8')
+  const mainSource = readMainSource()
   const updaterSource = readFileSync('src/main/updater.ts', 'utf8')
 
   assert.match(mainSource, /createApplicationUpdateManager/u)
@@ -51,6 +53,9 @@ test('主进程应初始化自动更新、静默检查并注册完整 IPC', () =
   )
   assert.match(updaterSource, /downloadsDirectory:\s*app\.getPath\('downloads'\)/u)
   assert.match(updaterSource, /openPath:\s*\(path\) => shell\.openPath\(path\)/u)
+  assert.match(updaterSource, /MACOS_APPLICATION_PATH/u)
+  assert.match(updaterSource, /applicationPath:\s*MACOS_APPLICATION_PATH/u)
+  assert.match(updaterSource, /quitForInstall:\s*\(\) => app\.quit\(\)/u)
   assert.match(
     mainSource,
     /async function removeApplicationQuarantine\(\)[\s\S]*?dialog\.showMessageBox\([\s\S]*?result\.response !== 1[\s\S]*?removeMacOSApplicationQuarantine\(\)/u
@@ -86,8 +91,12 @@ test('设置页应提供自适应且支持主题的版本检查、进度和安�
   assert.match(source, /status\.phase === 'manual-downloaded'/u)
   assert.match(source, /status\.manualDownloadAvailable === true/u)
   assert.match(source, /const manualDownloadActionAvailable = hasManualDownload/u)
+  assert.match(source, /status\.phase === 'installing'/u)
   assert.doesNotMatch(source, /status\.installMode === 'manual'\) await removeMacOSQuarantine\(\)/u)
   assert.match(source, /t\('settings\.update\.hint\.manualDownloaded'\)/u)
+  assert.match(source, /t\('settings\.update\.hint\.installing'\)/u)
+  assert.match(source, /t\('settings\.update\.hint\.sameVersionAutomatic'\)/u)
+  assert.match(source, /status\.automaticMacInstallAvailable === true/u)
 
   assert.match(css, /\.update-actions\s*\{[\s\S]*display:\s*flex/u)
   assert.match(css, /\.update-progress/u)

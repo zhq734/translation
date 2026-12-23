@@ -1,11 +1,17 @@
 import type {
   DocumentBoundingBox,
+  DocumentBlock,
   DocumentModel,
   DocumentWarning
 } from './documentTypes.ts'
+import { parseDocumentModel } from './documentTypes.ts'
 import type { DocumentTaskState } from './documentTask.ts'
 import type { DocumentLanguagePair } from './documentLanguageDirection.ts'
 import type { DocumentCompletionReport } from './documentCompletion.ts'
+import {
+  normalizeDocumentManualTranslationEdits,
+  type DocumentManualTranslationEdit
+} from './documentManualTranslationEdits.ts'
 
 /** 文档工作台运行模式；OCR 原文模式只解析和识别，不进入翻译阶段。 */
 export type DocumentRunMode = 'translation' | 'ocr'
@@ -22,6 +28,8 @@ export interface DocumentRunRequest {
   targetLang?: string
   /** 运行模式；省略时保持现有译文流程。 */
   mode?: DocumentRunMode
+  /** 是否跳过文档级与通用翻译缓存；重新翻译时为 true。 */
+  bypassCache?: boolean
 }
 
 /** 文档任务身份请求；取消、释放与历史操作只允许携带稳定任务标识和代际。 */
@@ -30,6 +38,14 @@ export interface DocumentTaskIdentityRequest {
   jobId: string
   /** 当前任务代际；重试和导出必须使用同一代际。 */
   generation: number
+}
+
+/** 文档 OCR 原文与译文模式切换请求；切换沿用同一任务与已缓存源模型。 */
+export interface DocumentSwitchModeRequest extends DocumentTaskIdentityRequest {
+  /** 切换后的新任务代际，必须大于当前代际。 */
+  nextGeneration: number
+  /** 目标运行模式。 */
+  mode: DocumentRunMode
 }
 
 /**
@@ -54,6 +70,32 @@ export function normalizeDocumentTaskIdentityRequest(
     return null
   }
   return { jobId: candidate.jobId, generation: candidate.generation as number }
+}
+
+/**
+ * 校验并规范化文档模式切换请求。
+ * @param value 未信任的切换请求。
+ * @returns 仅含任务身份、目标代际和模式的请求；字段非法时返回 null。
+ * @author zhenghq
+ */
+export function normalizeDocumentSwitchModeRequest(
+  value: unknown
+): DocumentSwitchModeRequest | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const candidate = value as Record<string, unknown>
+  const identity = normalizeDocumentTaskIdentityRequest(candidate)
+  if (!identity) return null
+  if (!Number.isSafeInteger(candidate.nextGeneration) ||
+    (candidate.nextGeneration as number) <= identity.generation) {
+    return null
+  }
+  if (candidate.mode !== 'translation' && candidate.mode !== 'ocr') return null
+  return {
+    jobId: identity.jobId,
+    generation: identity.generation,
+    nextGeneration: candidate.nextGeneration as number,
+    mode: candidate.mode
+  }
 }
 
 /**
@@ -106,6 +148,9 @@ export function normalizeDocumentRunRequest(value: unknown): DocumentRunRequest 
   if (candidate.mode !== undefined && candidate.mode !== 'translation' && candidate.mode !== 'ocr') {
     return null
   }
+  if (candidate.bypassCache !== undefined && typeof candidate.bypassCache !== 'boolean') {
+    return null
+  }
   const normalizeLanguage = (field: unknown): string | undefined | null => {
     if (field === undefined) return undefined
     if (typeof field !== 'string' || !field.trim() || field.length > 32 ||
@@ -120,7 +165,8 @@ export function normalizeDocumentRunRequest(value: unknown): DocumentRunRequest 
     generation: candidate.generation as number,
     ...(sourceLang !== undefined ? { sourceLang } : {}),
     ...(targetLang !== undefined ? { targetLang } : {}),
-    ...(candidate.mode !== undefined ? { mode: candidate.mode } : {})
+    ...(candidate.mode !== undefined ? { mode: candidate.mode } : {}),
+    ...(candidate.bypassCache !== undefined ? { bypassCache: candidate.bypassCache } : {})
   }
 }
 
@@ -167,7 +213,7 @@ export interface DocumentWorkspaceTranslationUpdate {
   /** 更新后的稳定区块标识。 */
   blockId: string
   /** 已完成翻译的顶层区块快照。 */
-  block: import('./documentTypes.ts').DocumentBlock
+  block: DocumentBlock
   /** 当前翻译阶段已完成的目标数。 */
   completed: number
   /** 当前翻译阶段目标总数。 */
@@ -214,9 +260,6 @@ export interface DocumentRunResult {
   suggestedGeneration?: number
 }
 
-/** PDF 导出布局；译文模式仅输出译文，双语模式按原页与译文页并排输出。 */
-export type DocumentExportLayout = 'translation' | 'bilingual'
-
 /** PDF 导出进度阶段。 */
 export type DocumentExportPhase = 'preparing' | 'composing' | 'writing' | 'completed'
 
@@ -246,8 +289,11 @@ export interface DocumentExportCancelRequest {
   generation: number
 }
 
-/** 打开导出文件所在目录的请求；路径由主进程白名单决定。 */
-export type DocumentOpenExportFolderRequest = DocumentExportCancelRequest
+/** 打开导出文件所在目录的请求；路径必须命中主进程成功导出白名单。 */
+export interface DocumentOpenExportFolderRequest extends DocumentExportCancelRequest {
+  /** 主进程成功导出时返回的最终文件路径；旧版 Renderer 可省略。 */
+  filePath?: string
+}
 
 /** PDF 导出请求；任务标识、代际和显式模式共同构成导出授权。 */
 export interface DocumentExportRequest {
@@ -259,8 +305,8 @@ export interface DocumentExportRequest {
   mode: 'complete' | 'partial'
   /** 是否在图片上追加透明 OCR 原文文字层，生成可检索的双层 PDF。 */
   textLayer?: boolean
-  /** 导出布局；省略时保持仅译文 PDF。 */
-  layout?: DocumentExportLayout
+  /** Renderer 中尚未回写 worker 的手动译文编辑；导出前按目标覆盖缓存译文。 */
+  manualTranslationEdits?: DocumentManualTranslationEdit[]
 }
 
 /** PDF 导出结果。 */
@@ -311,6 +357,16 @@ export interface DocumentApprovedSourceRequest {
   format: import('./documentTypes.ts').DocumentFormat
 }
 
+/** 已批准历史文档的导出请求；只允许导出快照中的译文，不复用旧任务身份。 */
+export interface DocumentApprovedExportRequest {
+  /** 已重新授权且必须与译文源信息一致的本地源文件。 */
+  source: DocumentApprovedSourceRequest
+  /** 原始文件名，仅用于生成安全的默认 PDF 文件名。 */
+  fileName: string
+  /** 历史快照中的已保存译文模型。 */
+  translation: DocumentModel
+}
+
 /** 只读历史/恢复 Tab 的受控资源请求；资源元数据必须与快照完全一致。 */
 export interface DocumentApprovedAssetRequest extends DocumentApprovedSourceRequest {
   /** 解析阶段生成的稳定资源标识。 */
@@ -332,11 +388,14 @@ export interface DocumentApprovedAssetRequest extends DocumentApprovedSourceRequ
 /** 文档工作台 IPC 通道名称。 */
 export const DOCUMENT_WORKSPACE_CHANNELS = {
   run: 'document:run',
+  switchMode: 'document:switch-mode',
   cancel: 'document:cancel',
   release: 'document:release',
   retryFailed: 'document:retry-failed',
   retryFailedTarget: 'document:retry-failed-target',
+  retranslateTarget: 'document:retranslate-target',
   exportPdf: 'document:export-pdf',
+  exportApprovedPdf: 'document:export-approved-pdf',
   exportProgress: 'document:export-progress',
   cancelExport: 'document:cancel-export',
   openExportFolder: 'document:open-export-folder',
@@ -344,6 +403,7 @@ export const DOCUMENT_WORKSPACE_CHANNELS = {
   openHistory: 'document:open-history',
   deleteHistory: 'document:delete-history',
   clearCache: 'document:clear-cache',
+  clearTranslationCache: 'document:clear-translation-cache',
   getAsset: 'document:get-asset',
   getSource: 'document:get-source',
   getApprovedAsset: 'document:get-approved-asset',
@@ -355,7 +415,7 @@ export const DOCUMENT_WORKSPACE_CHANNELS = {
 
 /**
  * 校验并规范化来自 Renderer 的 PDF 导出请求。
- * 只保留任务身份、模式和布局等白名单字段，忽略任何路径、URL 或命令。
+ * 只保留任务身份、模式和文字层等白名单字段，忽略任何路径、URL 或命令。
  * @param value 未信任的导出请求。
  * @returns 规范化请求；字段非法时返回 null。
  * @author zhenghq
@@ -366,15 +426,85 @@ export function normalizeDocumentExportRequest(value: unknown): DocumentExportRe
   const identity = normalizeDocumentTaskIdentityRequest(candidate)
   if (!identity) return null
   if (candidate.mode !== 'complete' && candidate.mode !== 'partial') return null
-  if (candidate.layout !== undefined &&
-    candidate.layout !== 'translation' && candidate.layout !== 'bilingual') return null
   if (candidate.textLayer !== undefined && typeof candidate.textLayer !== 'boolean') return null
+  const manualTranslationEdits = candidate.manualTranslationEdits === undefined
+    ? undefined
+    : normalizeDocumentManualTranslationEdits(candidate.manualTranslationEdits)
+  if (manualTranslationEdits === null) return null
   return {
     jobId: identity.jobId,
     generation: identity.generation,
     mode: candidate.mode,
-    layout: candidate.layout === 'bilingual' ? 'bilingual' : 'translation',
-    ...(candidate.textLayer !== undefined ? { textLayer: candidate.textLayer } : {})
+    ...(candidate.textLayer !== undefined ? { textLayer: candidate.textLayer } : {}),
+    ...(manualTranslationEdits !== undefined ? { manualTranslationEdits } : {})
+  }
+}
+
+/**
+ * 校验并规范化历史/恢复文档的导出请求。
+ *
+ * 该请求不携带任务身份，避免 Renderer 借历史快照重新获得旧任务控制权。
+ * 主进程仍会重新校验路径授权、文件指纹、实际格式以及译文模型的源信息。
+ * @param value 未信任的历史文档导出请求。
+ * @returns 规范化请求；字段非法或译文模型无效时返回 null。
+ * @author zhenghq
+ */
+export function normalizeDocumentApprovedExportRequest(
+  value: unknown
+): DocumentApprovedExportRequest | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const candidate = value as Record<string, unknown>
+  const source = candidate.source
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return null
+  const sourceCandidate = source as Record<string, unknown>
+  if (typeof sourceCandidate.path !== 'string' || !sourceCandidate.path.trim() ||
+    sourceCandidate.path.length > 32_768 ||
+    hasUnsafeDocumentPathCharacters(sourceCandidate.path) ||
+    sourceCandidate.path.startsWith('file:') || sourceCandidate.path.includes('://') ||
+    (!sourceCandidate.path.startsWith('/') && !sourceCandidate.path.startsWith('\\\\') &&
+      !/^[A-Za-z]:[\\/]/u.test(sourceCandidate.path))) {
+    return null
+  }
+  if (typeof sourceCandidate.sourceSha256 !== 'string' ||
+    !/^[a-f0-9]{64}$/iu.test(sourceCandidate.sourceSha256) ||
+    !Number.isSafeInteger(sourceCandidate.sourceSize) ||
+    (sourceCandidate.sourceSize as number) < 1) {
+    return null
+  }
+  if (sourceCandidate.format !== 'pdf' && sourceCandidate.format !== 'docx' &&
+    sourceCandidate.format !== 'epub' && sourceCandidate.format !== 'html' &&
+    sourceCandidate.format !== 'markdown' && sourceCandidate.format !== 'txt' &&
+    sourceCandidate.format !== 'json' && sourceCandidate.format !== 'csv' &&
+    sourceCandidate.format !== 'srt' && sourceCandidate.format !== 'vtt' &&
+    sourceCandidate.format !== 'image') {
+    return null
+  }
+  if (typeof candidate.fileName !== 'string' || !candidate.fileName.trim() ||
+    candidate.fileName.length > 512 ||
+    /[\u0000-\u001f\u007f]/u.test(candidate.fileName)) {
+    return null
+  }
+  let translation: DocumentModel
+  try {
+    translation = parseDocumentModel(candidate.translation)
+  } catch {
+    return null
+  }
+  if (translation.source.path !== sourceCandidate.path ||
+    translation.source.sha256.toLowerCase() !== sourceCandidate.sourceSha256.toLowerCase() ||
+    translation.source.size !== sourceCandidate.sourceSize ||
+    translation.source.format !== sourceCandidate.format) {
+    return null
+  }
+  return {
+    source: {
+      path: sourceCandidate.path,
+      sourceSha256: sourceCandidate.sourceSha256.toLowerCase(),
+      sourceSize: sourceCandidate.sourceSize as number,
+      format: sourceCandidate.format
+    },
+    fileName: candidate.fileName,
+    translation
   }
 }
 
@@ -442,15 +572,22 @@ export function normalizeDocumentExportCancelRequest(value: unknown): DocumentEx
 }
 
 /**
- * 校验打开导出目录请求；实际路径始终由主进程成功导出记录提供。
+ * 校验打开导出目录请求；路径只作为白名单查找键，不能直接交给文件管理器。
  * @param value 未信任的打开目录请求。
- * @returns 规范化任务身份；字段非法时返回 null。
+ * @returns 规范化任务身份与可选文件路径；字段非法时返回 null。
  * @author zhenghq
  */
 export function normalizeDocumentOpenExportFolderRequest(
   value: unknown
 ): DocumentOpenExportFolderRequest | null {
-  return normalizeDocumentExportCancelRequest(value)
+  const identity = normalizeDocumentExportCancelRequest(value)
+  if (!identity || !value || typeof value !== 'object' || Array.isArray(value)) return null
+  const filePath = (value as Record<string, unknown>).filePath
+  if (filePath !== undefined &&
+    (typeof filePath !== 'string' || !filePath.trim() || filePath.length > 32_768)) {
+    return null
+  }
+  return { ...identity, ...(filePath !== undefined ? { filePath } : {}) }
 }
 
 /**
@@ -482,9 +619,12 @@ export function applyDocumentWorkspaceTranslationUpdate(
   const blockIndex = page.blocks.findIndex((block) => block.blockId === update.blockId)
   if (blockIndex < 0) return snapshot
   const pages = snapshot.translation.pages.slice()
+  const currentBlock = page.blocks[blockIndex]!
   pages[pageIndex] = {
     ...page,
-    blocks: page.blocks.map((block, index) => index === blockIndex ? update.block : block)
+    blocks: page.blocks.map((block, index) => index === blockIndex
+      ? mergeTranslationBlock(currentBlock, update.block)
+      : block)
   }
   return {
     ...snapshot,
@@ -500,4 +640,40 @@ export function applyDocumentWorkspaceTranslationUpdate(
       }
     }
   }
+}
+
+/**
+ * 合并自动生成的块级译文，保留已标记手改的 run 与 OCR 译文。
+ * @param current 当前工作台中的区块。
+ * @param incoming worker 返回的新区块。
+ * @returns 合并后的区块；区块种类不一致时保留当前区块。
+ * @author zhenghq
+ */
+function mergeTranslationBlock(current: DocumentBlock, incoming: DocumentBlock): DocumentBlock {
+  if (current.kind !== incoming.kind) return current
+  if (current.kind === 'text' && incoming.kind === 'text') {
+    const protectedRuns = new Map(
+      current.runs
+        .filter((run) => run.manuallyEdited === true)
+        .map((run) => [run.runId, run])
+    )
+    if (protectedRuns.size === 0) return incoming
+    return {
+      ...incoming,
+      runs: incoming.runs.map((run) => protectedRuns.get(run.runId) ?? run)
+    }
+  }
+  if (current.kind === 'image' && incoming.kind === 'image') {
+    const protectedRegions = new Map(
+      (current.ocrRegions ?? [])
+        .filter((region) => region.manuallyEdited === true)
+        .map((region) => [region.regionId, region])
+    )
+    if (protectedRegions.size === 0) return incoming
+    return {
+      ...incoming,
+      ocrRegions: incoming.ocrRegions?.map((region) => protectedRegions.get(region.regionId) ?? region)
+    }
+  }
+  return incoming
 }

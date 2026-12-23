@@ -1,3 +1,7 @@
+import { portableRuntimeInfo } from './portableBootstrap'
+import { getOptionalComponents, prepareOptionalComponent, registerOptionalComponentIpc } from './optionalComponentService'
+import { createOptionalPaddleEngine } from './paddleRuntime'
+import { collectScreenshotWindowCandidates, screenshotWindowsOptions } from './screenshotWindowCandidates'
 import {
   app,
   Tray,
@@ -13,6 +17,7 @@ import {
   safeStorage,
   screen,
   dialog,
+  utilityProcess,
   type NativeImage,
   type SourcesOptions,
   type BrowserView
@@ -24,12 +29,23 @@ import { copyFile, open as openFile, readFile, rename, stat, unlink, writeFile }
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
+import { openDocumentExportFolder } from './documentExportFolder'
+import type { DocumentWorkerProcess } from './documentWorkerClient'
+import type { DocumentWorkspaceTaskServiceLike } from './documentWorkspaceTaskServiceLike'
+import { createDocumentWorkerSourceAccess } from './documentWorkerSourceAccess'
 import { loadSettings, saveSettings, getSettings } from './settings'
-import { markHotkeyTrigger, recordTranslationUsage, recordWebPageUsage } from './usageReporter'
+import { createTranslationHistoryController } from './translationHistoryController'
+import { createTranslationRequestLifecycle } from './translationRequestLifecycle'
+import { recordTranslationUsage, recordUsage, recordWebPageUsage } from './usageReporter'
 import { maybeSendInstallUpgradeNotification } from './installUpgradeNotification'
 import { createAppLogger, type LogEntry } from './logging'
 import { createMainI18nRuntime, type MainI18nRuntime } from './i18n'
 import { createTranslator } from '../shared/i18n'
+import {
+  createDeferredServicesGate,
+  markDeferredServicesFailed,
+  markDeferredServicesReady
+} from './deferredServicesGate'
 import {
   captureSelection,
   captureSelectionByNativeOnly,
@@ -43,12 +59,15 @@ import {
 import { recordCaptureDiagnostic, queryFrontmostApp, getCaptureDiagnosticsStore } from './captureDiagnostics'
 import {
   checkDingTalk as checkDingTalkTranslation,
+  checkBilibiliIndex as checkBilibiliIndexTranslation,
   checkMicrosoft as checkMicrosoftTranslation,
   configureTranslationFetch,
   resetDingTalkTranslationRuntime,
+  resetBilibiliIndexTranslationRuntime,
   resetMicrosoftTranslationRuntime,
   resetAiTranslationRuntime,
   resetDeepLxTranslationRuntime,
+  legacyTranslationSettings,
   translate,
   translateStream
 } from './translate'
@@ -57,8 +76,9 @@ import { createEdgeSpeechClient } from './edgeSpeech'
 import { PronunciationService } from './pronunciationService'
 import { iscorevocDictionary } from './iscorevocDictionary'
 import { PronunciationRequestRegistry } from './pronunciationRequests'
+import { AiPronunciationLookup } from './aiPronunciation'
 import {
-  createPopup,
+  configurePopup,
   showPopup,
   sendPopupDelta,
   hidePopup,
@@ -72,6 +92,8 @@ import {
   beginPopupSettingsOpenGuard,
   endPopupSettingsOpenGuard,
   isPopupSettingsOpenGuardActive,
+  setPopupLanguageInteraction,
+  isPopupWebContents,
   suppressExternalPointerDismissForButtonClick,
   isPointInsidePopup,
   getPopupCloseVersion,
@@ -93,7 +115,7 @@ import {
   rememberFrontmostWindowAtPoint
 } from './macForeground'
 import {
-  createSelectionButton,
+  configureSelectionButton,
   showSelectionButton,
   hideSelectionButton,
   isSelectionButtonVisible,
@@ -106,6 +128,20 @@ import {
 } from './autoTrigger'
 import { SelectionListenerController } from './selectionListenerController'
 import { registerWindowControls } from './windowControls'
+import { createDeferredServiceAccess } from './ipc/deferredServiceAccess'
+import { registerSubtitleIpc } from './ipc/subtitleIpc'
+import { registerWebReaderIpc } from './ipc/webReaderIpc'
+import { registerSettingsIpc } from './ipc/settingsIpc'
+import { registerUpdaterIpc } from './ipc/updaterIpc'
+import { registerPopupIpc } from './ipc/popupIpc'
+import { registerDocumentIpc } from './ipc/documentIpc'
+import { registerOcrIpc } from './ipc/ocrIpc'
+import { translateOcrPanelText } from './ocrPanelTranslation'
+import { registerTranslationIpc } from './ipc/translationIpc'
+import {
+  isCurrentScreenshotRequest,
+  normalizeScreenshotActionRequest
+} from './ipc/ocrIpc'
 import { LANGUAGES } from '../shared/langs'
 import { isCopyShortcut } from '../shared/copyShortcutBehavior'
 import {
@@ -151,6 +187,7 @@ import {
   canTreatActivateAsDockLaunch,
   classifySelectionPointerDown,
   SelectionInteractionController,
+  type DockActivationContext,
   type PointerDownResult
 } from '../shared/selectionInteraction'
 import {
@@ -163,6 +200,7 @@ import {
   resetCopyTimeoutTracker
 } from './copyTimeoutTracker'
 import type {
+  BilibiliIndexCheckStatus,
   DingTalkCheckStatus,
   DingTalkConfigPatch,
   MicrosoftCheckStatus,
@@ -177,11 +215,18 @@ import type {
   UpdateStatus,
   ManualTranslateRequest,
   TranslationOrigin,
+  TranslationProviderId,
   TranslatePayload,
   TranslateDeltaPayload,
-  DocumentFileSelectionResult
+  DocumentFileSelectionResult,
+  DeepgramConfigPatch,
+  DashScopeConfigPatch,
+  OpenAIRealtimeConfigPatch,
+  GeminiLiveConfigPatch,
+  WhisperConfigPatch
 } from '../shared/types'
-import type { EdgeSpeechResult } from '../shared/types'
+import type { EdgeSpeechChunkContext, EdgeSpeechResult } from '../shared/types'
+import { MAX_SCREENSHOT_PINS } from '../shared/screenshotPin'
 import type { WebImageCandidate } from '../shared/webPageTranslation'
 import { validateManualTranslationText } from '../shared/manualTranslationBehavior'
 import { isPopupAutoSizeRequest } from '../shared/popupAutoSize'
@@ -189,6 +234,16 @@ import { DingTalkCredentialStore } from './dingtalkCredentials'
 import { DingTalkConfigurationService } from './dingtalkConfig'
 import { AiCredentialStore } from './aiCredentials'
 import { AiConfigurationService } from './aiConfig'
+import { DeepgramCredentialStore } from './deepgramCredentials'
+import { DeepgramConfigurationService } from './deepgramConfig'
+import { WhisperCredentialStore } from './whisperCredentials'
+import { WhisperConfigurationService } from './whisperConfig'
+import { DashScopeCredentialStore } from './dashScopeCredentials'
+import { DashScopeConfigurationService } from './dashScopeConfig'
+import { OpenAIRealtimeCredentialStore } from './openAIRealtimeCredentials'
+import { OpenAIRealtimeConfigurationService } from './openAIRealtimeConfig'
+import { GeminiLiveCredentialStore } from './geminiLiveCredentials'
+import { GeminiLiveConfigurationService } from './geminiLiveConfig'
 import { AiModelDiscoveryService } from './aiModelDiscovery'
 import { AiCheckService } from './aiCheck'
 import { DeepLxConfigurationService } from './deepLxConfig'
@@ -197,6 +252,7 @@ import {
   isMacOSDiskImageExecution,
   shouldOpenSettingsOnInitialLaunch
 } from './appLifecycle'
+import { shouldCompleteSettingsBringToFront } from './settingsBringToFrontGate'
 import type { UpdateManager } from './updateManager'
 import { removeMacOSApplicationQuarantine } from './macQuarantine'
 import {
@@ -223,7 +279,8 @@ import {
 import type { OcrDispatcher, OcrEnginePreferenceState } from './ocrDispatcher'
 import {
   handleOcrSelectionWindowClosed,
-  handleOcrSelectionWindowHide
+  handleOcrSelectionWindowHide,
+  yieldToEventLoop
 } from './ocrSelectionWindowEvents'
 import { recognizeAdaptiveOcr } from './adaptiveOcr'
 import { createWebImageSource, type WebImageResponse, type WebImageSource } from './webImageSource'
@@ -232,10 +289,11 @@ import {
   buildOcrSessionResultKey,
   OcrSessionResultCache
 } from './ocrSessionResultCache'
-import { validateAnnotatedExportPayload } from './screenshotExportPayload'
+import { buildScreenshotSaveFileName, validateAnnotatedExportPayload } from './screenshotExportPayload'
 import { translateOcrResult } from './ocrTranslate'
 import { readClipboardImage } from './clipboardImage'
 import { isWindows7CompatibilityRuntime } from './platformCompatibility'
+import { monitorElectronMemory } from './electronMemoryBudget'
 import { OcrEngineError, type OcrRecognizeResult } from '../shared/ocrEngine'
 import { cleanOcrText } from '../shared/ocrText'
 import type {
@@ -243,6 +301,8 @@ import type {
   OcrSelectionBounds,
   OcrSelectionFailedPayload,
   OcrStatus,
+  RealtimeSubtitleWindowMoveRequest,
+  RealtimeSubtitleDragHitArea,
   ScreenshotExportImageRequest,
   ScreenshotOcrActionRequest,
   ScreenshotOcrErrorCode,
@@ -254,6 +314,12 @@ import type {
 } from '../shared/types'
 import { WebReaderManager } from './webReaderWindow'
 import { DocumentWorkspaceManager } from './documentWorkspaceWindow'
+import { collectOwnedWindowCandidates, DeferredDockWindowActivation, OwnedWindowFocusRecency, resolveOwnedWindowKind } from './dockWindowActivation'
+import { createDocumentRuntimeController, type DocumentMainRuntime } from './documentRuntime'
+import {
+  createScreenshotPinWindowManager,
+  type ScreenshotPinWindowManager
+} from './screenshotPinWindow'
 import {
   DOCUMENT_MAX_FILE_BYTES,
   DOCUMENT_ZIP_TAIL_BYTES,
@@ -264,18 +330,10 @@ import {
   getDocumentPlatformCapability,
   getDocumentPlatformUnsupportedMessageKey
 } from '../shared/documentPlatformCapability'
-import { parseDocument } from './documentParser'
-import { createProductionPdfRasterizer } from './documentPdfRuntime'
-import { exportDocumentToPdf } from './documentPdfExport'
-import { printDocumentPreviewToPdf } from './documentPdfPrint'
-import { loadDocumentPdfFontBytes } from './documentPdfFont'
-import { DocumentWorkspaceTaskService } from './documentWorkspaceTaskService'
-import { DocumentApprovedResourceService } from './documentApprovedResourceService'
-import { DocumentTranslationCacheStore } from './documentTranslationCache'
-import { DocumentTaskHistoryStore } from './documentTaskHistory'
 import {
   DOCUMENT_WORKSPACE_CHANNELS,
   normalizeDocumentExportCancelRequest,
+  normalizeDocumentApprovedExportRequest,
   normalizeDocumentExportRequest,
   normalizeDocumentOpenExportFolderRequest,
   normalizeDocumentRunRequest,
@@ -287,6 +345,7 @@ import {
   type DocumentRunRequest
 } from '../shared/documentWorkspace'
 import { parseDocumentTargetId } from '../shared/documentTargetLocator'
+import { DOCUMENT_PARSER_VERSION } from '../shared/documentParserVersion'
 import {
   DOCUMENT_WINDOW_STATE_FILE,
   loadDocumentWindowState,
@@ -294,13 +353,32 @@ import {
 } from './documentWindowState'
 import { resolveMacOSDockPresentation, type MacOSDockPresentation } from './dockVisibility'
 import { ALL_WORKSPACES_VISIBILITY_OPTIONS } from './windowWorkspaceVisibility'
-import { suspendSettingsWindowFocusForPopupHide } from './settingsWindowPopupHideGuard'
+import {
+  forceRestoreSettingsWindowFocus,
+  suspendSettingsWindowFocusForPopupHide
+} from './settingsWindowPopupHideGuard'
 import {
   buildLinuxAutostartEntry,
   buildLoginItemSettings,
   resolveAutoLaunchStrategy,
   resolveLinuxAutostartEntryPath
 } from './autoLaunch'
+import { RealtimeSubtitleController } from './realtimeSubtitleController'
+import { createSubtitleWindow, type SubtitleWindowController } from './subtitleWindow'
+import {
+  SUBTITLE_WINDOW_STATE_FILE,
+  loadSubtitleWindowState,
+  saveSubtitleWindowState
+} from './subtitleWindowState'
+import {
+  createRealtimeSubtitleViewModel,
+  type RealtimeSubtitleSnapshot
+} from '../shared/subtitleSession'
+import { getRealtimeSubtitlePlatformCapability } from '../shared/realtimeSubtitlePlatform'
+import {
+  createMacosScreenCaptureClient,
+  type MacosScreenCaptureClient
+} from './macosScreenCapture'
 
 const isMac = process.platform === 'darwin'
 const execFileP = promisify(execFile)
@@ -390,23 +468,11 @@ async function waitForSelectionWindowSnapshot(
   return task.then(() => true, () => false)
 }
 
-/**
- * 让出一次事件循环。
- *
- * Windows 上 win.show() 只是向系统投递显示请求，窗口真正上屏与合成需要主进程
- * 消息循环继续运转。若紧接着同步执行整屏 toDataURL，消息循环被阻塞，
- * 窗口反而要等编码结束才可见；先让出一次事件循环可以让窗口完成上屏。
- * @returns 下一轮事件循环开始后完成的 Promise。
- * @author zhenghq
- */
-function yieldToEventLoop(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve))
-}
-
 let tray: Tray | null = null
 let settingsWin: BrowserWindow | null = null
 let ocrSelectionWin: BrowserWindow | null = null
 const ocrSelectionWindowReadyPromises = new WeakMap<BrowserWindow, Promise<void>>()
+const ocrSelectionWindowShownSessions = new WeakMap<BrowserWindow, number>()
 let pendingOcrSelectionReady: {
   sessionId: number
   resolve: (ready: boolean) => void
@@ -416,17 +482,20 @@ let screenshotToastWin: BrowserWindow | null = null
 let screenshotToastHideTimer: NodeJS.Timeout | null = null
 let dockIconEnabled = false
 /**
- * 最近一次成功应用的 macOS 激活策略与 Dock 可见性。
- * 用于跳过重复切换：关闭网页翻译等场景会重复刷新 Dock 状态，
- * 而重复调用 `setActivationPolicy` / `dock.hide()` 会再次隐藏窗口，
+ * 最近一次成功应用的 macOS 激活策略与 Dock 可见性。用于跳过重复切换：关闭网页翻译
+ * 等场景会重复刷新状态，而重复调用 `setActivationPolicy` / `dock.hide()` 会再次隐藏，
  * 迫使下面的保留逻辑重新 `show()+focus()` 设置页，表现为设置页无缘无故弹到最前。
  */
 let appliedMacOSDockPresentation: MacOSDockPresentation | null = null
 let webReaderWindowOpen = false
-/** 文档翻译工作台窗口当前是否打开，用于 macOS Dock 呈现与自有窗口判定。 */
-let documentWorkspaceOpen = false
+let documentWorkspaceOpen = false // 文档工作台是否打开。
 let dingTalkConfiguration: DingTalkConfigurationService | null = null
 let aiConfiguration: AiConfigurationService | null = null
+let deepgramConfiguration: DeepgramConfigurationService | null = null
+let whisperConfiguration: WhisperConfigurationService | null = null
+let dashScopeConfiguration: DashScopeConfigurationService | null = null
+let openAIRealtimeConfiguration: OpenAIRealtimeConfigurationService | null = null
+let geminiLiveConfiguration: GeminiLiveConfigurationService | null = null
 let deepLxConfiguration: DeepLxConfigurationService | null = null
 let deepLxCheckService: DeepLxCheckService | null = null
 let aiModelDiscovery: AiModelDiscoveryService | null = null
@@ -434,51 +503,27 @@ let aiCheckService: AiCheckService | null = null
 let updateManager: UpdateManager | null = null
 let webReader: WebReaderManager | null = null
 let documentWorkspace: DocumentWorkspaceManager | null = null
+const ownedWindowFocusRecency = new OwnedWindowFocusRecency() // 最近焦点。
+/** 实时字幕控制器；仅 macOS 13+ 初始化。 */
+let realtimeSubtitleController: RealtimeSubtitleController | null = null
+/** 透明置顶字幕窗口控制器；仅 macOS 13+ 初始化。 */
+let subtitleWindow: SubtitleWindowController | null = null
+/** 不支持平台时最后一次实时字幕错误，供设置页读取。 */
+let unsupportedRealtimeSubtitleSnapshot: RealtimeSubtitleSnapshot | null = null
+/** 贴图窗口管理器；负责置顶窗口、缩放、透明度与数量上限。 */
+let screenshotPinManager: ScreenshotPinWindowManager | null = null
+/** 重后台服务初始化完成前，依赖这些服务的 IPC 统一等待该 Promise。 */
+let deferredStartupServices: Promise<void> | null = null
+/** 显式用户入口在重后台服务未就绪时统一排队，避免首屏阶段提前读取未初始化服务。 */
+const applicationServicesGate = createDeferredServicesGate()
+/** 更新管理器初始化完成前，更新操作统一等待该 Promise。 */
+let updateManagerInitialization: Promise<void> | null = null
+let resolveUpdateManagerInitialization: (() => void) | null = null
+let rejectUpdateManagerInitialization: ((error: unknown) => void) | null = null
 /** 当前文档窗口已批准、可交给任务服务读取的本地文件路径。 */
 const approvedDocumentPaths = new Set<string>()
 /** 当前文档窗口按 jobId 隔离的解析、OCR、翻译与导出任务服务。 */
-const documentWorkspaceTaskServices = new Map<string, DocumentWorkspaceTaskService>()
-
-/** 历史与恢复 Tab 的受控资源读取服务；只读取当前窗口已批准路径。 */
-const documentApprovedResourceService = new DocumentApprovedResourceService({
-  isApprovedPath: (path) => approvedDocumentPaths.has(path)
-})
-
-/** 当前窗口共享的文档翻译缓存；缓存按源文件哈希跨任务复用。 */
-let documentTranslationCache: DocumentTranslationCacheStore | null = null
-
-/** 当前窗口共享的文档任务历史，避免每个任务各自读取不同实例。 */
-let documentTaskHistory: DocumentTaskHistoryStore | null = null
-
-/**
- * 返回主进程共享的文档翻译缓存，并在首次访问时按当前设置创建。
- * @returns 文档翻译缓存存储。
- * @author zhenghq
- */
-function getDocumentTranslationCacheStore(): DocumentTranslationCacheStore {
-  if (!documentTranslationCache) {
-    const settings = getSettings()
-    documentTranslationCache = new DocumentTranslationCacheStore({
-      directory: join(app.getPath('userData'), 'document-translation-cache'),
-      maxBytes: settings.documentTranslationCacheMaxBytes,
-      maxAgeMs: settings.documentTranslationCacheMaxAgeDays * 24 * 60 * 60 * 1000
-    })
-  }
-  return documentTranslationCache
-}
-
-/**
- * 返回主进程共享的文档任务历史存储。
- * @returns 文档任务历史存储。
- * @author zhenghq
- */
-function getDocumentTaskHistoryStore(): DocumentTaskHistoryStore {
-  documentTaskHistory ??= new DocumentTaskHistoryStore({
-    directory: join(app.getPath('userData'), 'document-task-history'),
-    maxEntries: 100
-  })
-  return documentTaskHistory
-}
+const documentWorkspaceTaskServices = new Map<string, DocumentWorkspaceTaskServiceLike>()
 /** 主进程当前界面语言运行时；应用设置加载后初始化。 */
 let mainI18n: MainI18nRuntime | null = null
 
@@ -517,16 +562,67 @@ function t(key: string, params?: Record<string, string | number>): string {
   return createTranslator('en-US').t(key, params)
 }
 
+/** 文档解析、导出、翻译缓存与任务历史的按需运行时控制器。 */
+const documentRuntime = createDocumentRuntimeController({
+  isApprovedPath: (path) => approvedDocumentPaths.has(path),
+  getWorkspaceWindow: () => documentWorkspace?.getWindow() ?? null,
+  translate: (messageKey) => t(messageKey),
+  getSettings
+})
+
+/**
+ * 按需加载文档运行时，保持原有调用点语义不变。
+ * @returns 已加载的文档运行时。
+ * @author zhenghq
+ */
+async function loadDocumentRuntime(): Promise<DocumentMainRuntime> {
+  return documentRuntime.load()
+}
+
+/**
+ * 获取主进程共享的文档翻译缓存存储。
+ * @param runtime 已加载的文档运行时。
+ * @returns 文档翻译缓存存储。
+ * @author zhenghq
+ */
+function getDocumentTranslationCacheStore(
+  runtime: DocumentMainRuntime
+): ReturnType<typeof documentRuntime.getTranslationCacheStore> {
+  return documentRuntime.getTranslationCacheStore(runtime)
+}
+
+/**
+ * 获取主进程共享的文档任务历史存储。
+ * @param runtime 已加载的文档运行时。
+ * @returns 文档任务历史存储。
+ * @author zhenghq
+ */
+function getDocumentTaskHistoryStore(
+  runtime: DocumentMainRuntime
+): ReturnType<typeof documentRuntime.getTaskHistoryStore> {
+  return documentRuntime.getTaskHistoryStore(runtime)
+}
+
 const edgeSpeechClient = createEdgeSpeechClient({ socketFactory: createTranslationWebSocket })
 const edgeSpeechRequests = new Map<string, AbortController>()
 /** 主进程音标查询与受信任音频代理；网络请求复用现有翻译代理配置。 */
+const aiPronunciationLookup = new AiPronunciationLookup({
+  fetch: translationFetch,
+  getSettings,
+  getApiKey: () => aiConfiguration?.getApiKey() ?? null
+})
 const pronunciationService = new PronunciationService({
   fetch: translationFetch,
-  ieltsDictionary: iscorevocDictionary
+  ieltsDictionary: iscorevocDictionary,
+  aiLookup: (word, signal) => aiPronunciationLookup.lookup(word, signal)
 })
 /** 当前 Renderer 发起且尚未完成的音标查询与音频请求。 */
 const pronunciationRequests = new PronunciationRequestRegistry()
 let latestTranslationRequest = 0
+/** 当前弹窗翻译运行时请求的取消控制器。 */
+const translationRequestLifecycle = createTranslationRequestLifecycle()
+/** 最近一次翻译请求的展示来源，清空选区时避免误伤 OCR 或手动翻译。 */
+let latestTranslationOrigin: TranslationOrigin = 'selection'
 let latestSelectionGesture = 0
 /** 最近一次全局快捷键注册结果，供设置页查询和展示。 */
 let shortcutRegistrationStates: GlobalShortcutRegistrationState[] = []
@@ -542,13 +638,30 @@ let selectionActivationSuppressUntil = 0
  * 每次划词内部动作开始时递增本代际，使尚未收尾的置前动作自动失效。
  */
 let settingsBringToFrontEpoch = 0
+/**
+ * Dock activate 请求代际。
+ *
+ * 同一次点击 Dock 可能派发多次 activate，每次请求又包含多个异步边界。只保留
+ * 最新请求的补置前任务，避免旧任务在用户切换应用后又重新把设置页拉回最前。
+ */
+let settingsDockActivationEpoch = 0
+/** 划词保护结束后待恢复窗口的单次 Dock 请求，与 Dock 图标定时器无关。 */
+const deferredDockWindowActivation = new DeferredDockWindowActivation()
 /** 保护期内被延后的 macOS Dock 显示定时器；重复请求时重置。 */
 let pendingMacOSDockShowTimer: ReturnType<typeof setTimeout> | null = null
 /** 保护期内被延后的 macOS Dock 呈现重放定时器；与仅显示 Dock 的定时器分开，避免互相取消。 */
 let pendingMacOSDockVisibilityTimer: ReturnType<typeof setTimeout> | null = null
 let latestOcrSnapshot: OcrSnapshot | null = null
+/** 旧抓帧在系统 API 中未结束时，不允许再次分配整屏缓冲区。 */
+let ocrPreviewCaptureInFlight = false
+let ocrSelectionIdleTimer: NodeJS.Timeout | null = null
+let stopElectronMemoryMonitor: (() => void) | null = null
 // OCR 框选会话自增序号：begin 与 snapshot 共用，Renderer 据此丢弃跨会话残留事件。
 let ocrSelectionSessionSeq = 0
+/** macOS ScreenCaptureKit 常驻客户端；复用 helper 进程并避免 screencapture 退出卡住。 */
+let macosScreenCapture: MacosScreenCaptureClient | null = null
+/** 下一次 OCR 框选是否在首次有效框选松开后自动识别并翻译。 */
+let nextOcrSelectionAutoTranslate = false
 // 记录截图窗口进行中的识别/复制/保存请求，用于取消、关闭和新会话时丢弃旧回调。
 const activeScreenshotOcrRequests = new Map<string, number>()
 // 会话级 OCR 识别结果缓存：只保留最近一次识别结果，供同一会话、同一选区、
@@ -574,8 +687,10 @@ const FRONT_RESTORE_DELAY_MS = 60
 const FRONT_RESTORE_VERIFY_DELAY_MS = 180
 /** OCR 预览采集超时阈值：覆盖窗口已显示但迟迟拿不到快照时按采集失败收尾。 */
 const OCR_PREVIEW_CAPTURE_TIMEOUT_MS = 5000
-/** 截图运行时预热延迟：让启动关键路径先完成，再在空闲时创建覆盖窗口与绑定 GDI。 */
+/** 截图原生能力预热延迟，避开首屏关键路径。 */
 const SCREENSHOT_PREWARM_DELAY_MS = 1500
+/** 在连续截图时保留短暂复用机会，之后释放全屏窗口和渲染器。 */
+const OCR_SELECTION_IDLE_MS = 10_000
 // 按钮显示期间用只读直读做后台预取，点击按钮时只消费已经完成的有效缓存；
 // 预取未完成或为空时立即取消它，并通过按钮专用管线优先发送复制快捷键。
 const selectionCapture = new SelectionCaptureCoordinator(
@@ -612,6 +727,21 @@ const selectionListenerController = new SelectionListenerController({
   stop: () => stopAutoTrigger(),
   log: (message) => console.warn(message)
 })
+/** 辅助功能授权完成恢复的超时时间（毫秒）；超时后停止轮询，避免永久占用定时器。 */
+const ACCESSIBILITY_AUTHORIZATION_RECOVERY_TIMEOUT_MS = 5 * 60_000
+/** 辅助功能授权状态的轮询间隔（毫秒）。 */
+const ACCESSIBILITY_AUTHORIZATION_RECOVERY_POLL_INTERVAL_MS = 500
+/** 一次辅助功能授权完成恢复流程的运行状态。 */
+interface AccessibilityAuthorizationRecovery {
+  /** 本轮恢复开始时间，用于判断是否超时。 */
+  startedAt: number
+  /** 下一次权限检查定时器；尚未安排时为 null。 */
+  timer: ReturnType<typeof setTimeout> | null
+  /** 当前是否已有权限检查在途，防止慢检查叠加轮询。 */
+  checking: boolean
+}
+/** 当前正在等待辅助功能授权完成的恢复流程；同一时间只允许一个。 */
+let accessibilityAuthorizationRecovery: AccessibilityAuthorizationRecovery | null = null
 let lastSelectedText = ''
 let lastSelectionAnchor: { x: number; y: number } | undefined
 /** 最近一次划词或快捷键记录的源窗口上下文，供按钮与自动路径复用。 */
@@ -638,6 +768,142 @@ function getDingTalkConfiguration(): DingTalkConfigurationService {
 }
 
 /**
+ * 获取已就绪的贴图窗口管理器。
+ * @returns 贴图窗口管理器实例。
+ * @author zhenghq
+ */
+function getScreenshotPinManager(): ScreenshotPinWindowManager {
+  if (!screenshotPinManager) throw new Error(t('app.serviceNotInitialized.screenshotPin'))
+  return screenshotPinManager
+}
+
+/**
+ * 启动重后台服务并缓存唯一初始化 Promise，供首屏提前注册的 IPC 等待。
+ * @returns 重后台服务初始化 Promise。
+ * @author zhenghq
+ */
+function startDeferredStartupServices(): Promise<void> {
+  if (!deferredStartupServices) {
+    deferredStartupServices = initializeDeferredStartupServices()
+    void deferredStartupServices.then(() => {
+      markDeferredServicesReady(applicationServicesGate)
+    }).catch((error: unknown) => {
+      markDeferredServicesFailed(applicationServicesGate, error)
+    })
+  }
+  void deferredStartupServices.catch((error: unknown) => {
+    appLogger.append('warn', [
+      `[startup] deferred services failed: ${error instanceof Error ? error.message : String(error)}`
+    ], 'main')
+  })
+  return deferredStartupServices
+}
+
+/**
+ * 等待重后台服务就绪，不主动触发初始化。
+ * @returns 重后台服务就绪后完成的 Promise。
+ * @author zhenghq
+ */
+function waitForDeferredStartupServices(): Promise<void> {
+  return applicationServicesGate.getInitializationPromise()
+}
+
+/**
+ * 登记仅在重后台服务就绪后执行的动作。
+ * @param action 待执行的无参数动作。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function queueDeferredServiceWaiter(action: () => void): void {
+  applicationServicesGate.whenReady(action)
+}
+
+/**
+ * 在重后台服务就绪后执行显式用户动作。
+ * @param action 待执行的同步或异步动作。
+ * @returns 动作完成后的结果。
+ * @author zhenghq
+ */
+async function whenApplicationServicesReady<T>(action: () => T | Promise<T>): Promise<T> {
+  if (applicationServicesGate.isReady()) return action()
+  return waitForDeferredStartupServices().then(action).catch((error: unknown) => {
+    throw error
+  })
+}
+
+/**
+ * 以不阻塞调用方的方式执行依赖重后台服务的动作。
+ * @param action 待执行的无参数动作。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function runWhenDeferredServicesReady(action: () => void): void {
+  if (applicationServicesGate.isReady()) {
+    action()
+    return
+  }
+  queueDeferredServiceWaiter(() => {
+    void whenApplicationServicesReady(action).catch((error: unknown) => {
+      appLogger.append('warn', [
+        `[startup] deferred user action dropped: ${error instanceof Error ? error.message : String(error)}`
+      ], 'main')
+    })
+  })
+}
+
+/**
+ * 等待重后台服务初始化完成，保证提前到达的 IPC 不会读到未初始化的服务。
+ * 设置页首开后会立即启动后台服务，后续调用复用同一份结果。
+ * @returns 后台服务就绪后完成的 Promise。
+ * @author zhenghq
+ */
+function ensureDeferredStartupServicesInitialized(): Promise<void> {
+  return startDeferredStartupServices()
+}
+
+/**
+ * 创建更新管理器就绪 gate，供更新 IPC 在 manager 延后构造期间等待。
+ * @returns 更新管理器就绪后完成的 Promise。
+ * @author zhenghq
+ */
+function createUpdateManagerGate(): Promise<void> {
+  const gate = new Promise<void>((resolve, reject) => {
+    resolveUpdateManagerInitialization = resolve
+    rejectUpdateManagerInitialization = reject
+  })
+  void gate.catch(() => undefined)
+  updateManagerInitialization = gate
+  return gate
+}
+
+/**
+ * 等待更新管理器初始化完成，避免早期更新操作因 manager 尚未构造而失败。
+ * @returns 更新管理器就绪后完成的 Promise。
+ * @author zhenghq
+ */
+function ensureUpdateManagerInitialized(): Promise<void> {
+  if (!updateManagerInitialization) createUpdateManagerGate()
+  return updateManagerInitialization as Promise<void>
+}
+
+/**
+ * 读取当前更新状态；管理器尚未构造时返回不影响首屏的空闲快照。
+ * @returns 当前可展示的自动更新状态。
+ * @author zhenghq
+ */
+function getUpdateStatusSnapshot(): UpdateStatus {
+  const status = updateManager?.getStatus()
+  return {
+    ...(status ?? {}),
+    phase: updateManager ? updateManager.getStatus().phase : 'idle',
+    currentVersion: status?.currentVersion ?? app.getVersion(),
+    installMode: status?.installMode ?? 'disabled',
+    message: status?.message ?? t('update.idle'),
+    releaseUrl: status?.releaseUrl ?? 'https://github.com/zhq734/translation/releases/latest'
+  }
+}
+
+/**
  * 获取已初始化的 AI 配置服务实例。
  * @returns AI 配置服务实例。
  * @author zhenghq
@@ -645,6 +911,202 @@ function getDingTalkConfiguration(): DingTalkConfigurationService {
 function getAiConfiguration(): AiConfigurationService {
   if (!aiConfiguration) throw new Error(t('app.serviceNotInitialized.aiConfig'))
   return aiConfiguration
+}
+
+/**
+ * 获取已初始化的 Deepgram ASR 配置服务。
+ * @returns Deepgram 配置服务实例。
+ * @author zhenghq
+ */
+function getDeepgramConfiguration(): DeepgramConfigurationService {
+  if (!deepgramConfiguration) throw new Error('Deepgram configuration service is not initialized')
+  return deepgramConfiguration
+}
+
+/**
+ * 获取已初始化的 Whisper ASR 配置服务。
+ * @returns Whisper 配置服务实例。
+ * @author zhenghq
+ */
+function getWhisperConfiguration(): WhisperConfigurationService {
+  if (!whisperConfiguration) throw new Error('Whisper configuration service is not initialized')
+  return whisperConfiguration
+}
+
+/**
+ * 获取已初始化的 DashScope ASR 配置服务。
+ * @returns DashScope 配置服务实例。
+ * @author zhenghq
+ */
+function getDashScopeConfiguration(): DashScopeConfigurationService {
+  if (!dashScopeConfiguration) {
+    throw new Error('DashScope configuration service is not initialized')
+  }
+  return dashScopeConfiguration
+}
+
+/**
+ * 获取已初始化的 OpenAI Realtime 转写配置服务。
+ * @returns OpenAI Realtime 配置服务实例。
+ * @author zhenghq
+ */
+function getOpenAIRealtimeConfiguration(): OpenAIRealtimeConfigurationService {
+  if (!openAIRealtimeConfiguration) {
+    throw new Error('OpenAI Realtime configuration service is not initialized')
+  }
+  return openAIRealtimeConfiguration
+}
+
+/**
+ * 获取已初始化的 Gemini Live 配置服务。
+ * @returns Gemini Live 配置服务实例。
+ * @author zhenghq
+ */
+function getGeminiLiveConfiguration(): GeminiLiveConfigurationService {
+  if (!geminiLiveConfiguration) {
+    throw new Error('Gemini Live configuration service is not initialized')
+  }
+  return geminiLiveConfiguration
+}
+
+/**
+ * 判断当前系统是否支持实时字幕。
+ * @returns 当前平台能力。
+ * @author zhenghq
+ */
+function getRealtimeSubtitleCapability() {
+  return getRealtimeSubtitlePlatformCapability()
+}
+
+/**
+ * 构造不支持平台时的稳定快照，确保设置页仍能展示原因和恢复建议。
+ * @param reason 平台不支持原因。
+ * @returns 空闲状态的实时字幕快照。
+ * @author zhenghq
+ */
+function createUnsupportedRealtimeSubtitleSnapshot(
+  reason: 'unsupported-platform' | 'macos-version-unsupported'
+): RealtimeSubtitleSnapshot {
+  const settings = getSettings()
+  const error = reason === 'macos-version-unsupported'
+    ? t('settings.realtimeSubtitle.error.macosVersion')
+    : t('settings.realtimeSubtitle.error.unsupportedPlatform')
+  return {
+    state: 'idle',
+    audioSource: settings.realtimeSubtitleAudioSource,
+    displayMode: settings.realtimeSubtitleDisplayMode,
+    windowVisible: false,
+    sourceText: '',
+    translatedText: '',
+    audioActivity: 'idle',
+    segments: [],
+    error,
+    errorCode: 'unsupported-platform'
+  }
+}
+
+/**
+ * 构造后台服务尚未初始化时的中性空闲快照，避免设置页首屏误报平台不支持。
+ * @returns 不含错误信息的空闲状态实时字幕快照。
+ * @author zhenghq
+ */
+function createIdleRealtimeSubtitleSnapshot(): RealtimeSubtitleSnapshot {
+  const settings = getSettings()
+  return {
+    state: 'idle',
+    audioSource: settings.realtimeSubtitleAudioSource,
+    displayMode: settings.realtimeSubtitleDisplayMode,
+    windowVisible: false,
+    sourceText: '',
+    translatedText: '',
+    audioActivity: 'idle',
+    segments: []
+  }
+}
+
+/**
+ * 获取实时字幕控制器；不支持平台时返回 null，避免触发 sidecar。
+ * @returns 已初始化的控制器或 null。
+ * @author zhenghq
+ */
+function getRealtimeSubtitleController(): RealtimeSubtitleController | null {
+  return realtimeSubtitleController
+}
+
+/**
+ * 初始化实时字幕窗口与控制器。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function initializeRealtimeSubtitle(): void {
+  const capability = getRealtimeSubtitleCapability()
+  if (!capability.supported) {
+    unsupportedRealtimeSubtitleSnapshot = createUnsupportedRealtimeSubtitleSnapshot(
+      capability.reason ?? 'unsupported-platform'
+    )
+    return
+  }
+
+  subtitleWindow = createSubtitleWindow({
+    preloadPath: PRELOAD_PATH,
+    loadPage: (win) => loadRendererHtml(win, 'subtitle.html'),
+    createWindow: (options) => new BrowserWindow(options),
+    getDisplay: () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()),
+    getDisplays: () => screen.getAllDisplays().map((display) => ({
+      workArea: display.workArea
+    })),
+    loadBounds: () => loadSubtitleWindowState(
+      join(app.getPath('userData'), SUBTITLE_WINDOW_STATE_FILE)
+    ),
+    saveBounds: (bounds) => saveSubtitleWindowState(
+      join(app.getPath('userData'), SUBTITLE_WINDOW_STATE_FILE),
+      bounds
+    ),
+    getCursorPoint: () => screen.getCursorScreenPoint(),
+    getViewModel: () => realtimeSubtitleController?.viewModel() ?? createRealtimeSubtitleViewModel(
+      createUnsupportedRealtimeSubtitleSnapshot('unsupported-platform')
+    )
+  })
+
+  realtimeSubtitleController = new RealtimeSubtitleController({
+    getSettings,
+    getDingTalkCredentials: () => getSettings().dingTalkEnabled
+      ? getDingTalkConfiguration().getCredentialsSnapshot()
+      : null,
+    getAiApiKey: () => getSettings().aiEnabled
+      ? getAiConfiguration().getApiKey()
+      : null,
+    getDeepgramApiKey: () => getSettings().realtimeSubtitleDeepgramApiKeyConfigured
+      ? getDeepgramConfiguration().getApiKey()
+      : null,
+    getWhisperApiKey: () => getSettings().realtimeSubtitleWhisperApiKeyConfigured
+      ? getWhisperConfiguration().getApiKey()
+      : null,
+    getDashScopeApiKey: () => getSettings().realtimeSubtitleDashScopeApiKeyConfigured
+      ? getDashScopeConfiguration().getApiKey()
+      : null,
+    getOpenAIRealtimeApiKey: () => getSettings().realtimeSubtitleOpenAIRealtimeApiKeyConfigured
+      ? getOpenAIRealtimeConfiguration().getApiKey()
+      : null,
+    getGeminiApiKey: () => getSettings().realtimeSubtitleGeminiApiKeyConfigured
+      ? getGeminiLiveConfiguration().getApiKey()
+      : null,
+    getNetworkErrorMessage: () => t('settings.realtimeSubtitle.error.network'),
+    translateStream: (text, settings, dingTalkCredentials, aiApiKey, options) => translateStream(
+      text, legacyTranslationSettings(settings), dingTalkCredentials, aiApiKey, options
+    ),
+    onSessionReady: () => recordUsage('subtitle'),
+    onSegmentTranslated: (provider, targetLang) => recordUsage('subtitleTranslation', provider, targetLang),
+    onSnapshot: (snapshot) => {
+      const settingsTarget = settingsWin
+      if (settingsTarget && !settingsTarget.isDestroyed()) {
+        settingsTarget.webContents.send('subtitle:update', snapshot)
+      }
+      subtitleWindow?.render(createRealtimeSubtitleViewModel(snapshot))
+    },
+    setWindowVisible: (visible) => subtitleWindow?.setVisible(visible),
+    setWindowAppearance: (appearance) => subtitleWindow?.setAppearance(appearance)
+  })
 }
 
 /**
@@ -710,6 +1172,17 @@ function isWebReaderSender(sender: Electron.WebContents): boolean {
 }
 
 /**
+ * 判断 IPC 是否来自当前设置窗口。
+ * @param sender Renderer 的 WebContents。
+ * @returns 属于当前设置窗口时返回 true。
+ * @author zhenghq
+ */
+function isSettingsWindowSender(sender: Electron.WebContents): boolean {
+  const senderWindow = BrowserWindow.fromWebContents(sender)
+  return Boolean(senderWindow && settingsWin === senderWindow && !settingsWin.isDestroyed())
+}
+
+/**
  * 释放当前文档窗口批准的文件路径和任务服务。
  * @returns 无返回值。
  * @author zhenghq
@@ -739,139 +1212,128 @@ function releaseDocumentWorkspaceTask(jobId: string): boolean {
  * @returns 已创建的任务服务。
  * @author zhenghq
  */
-function createDocumentWorkspaceTaskService(): DocumentWorkspaceTaskService {
+async function createDocumentWorkspaceTaskService(): Promise<DocumentWorkspaceTaskServiceLike> {
+  const runtime = await loadDocumentRuntime()
   const settings = getSettings()
-  const cacheStore = getDocumentTranslationCacheStore()
-  const historyStore = getDocumentTaskHistoryStore()
-  return new DocumentWorkspaceTaskService({
+  const cacheStore = getDocumentTranslationCacheStore(runtime)
+  const historyStore = getDocumentTaskHistoryStore(runtime)
+  const { DocumentWorkerSession } = await import('./documentWorkerSession')
+  const sourceAccess = createDocumentWorkerSourceAccess({
     isApprovedPath: (path) => approvedDocumentPaths.has(path),
+    readFile
+  })
+
+  return new DocumentWorkerSession({
+    prepareComponent: prepareOptionalComponent,
+    isApprovedPath: (path) => approvedDocumentPaths.has(path),
+    createProcess: (path) => {
+      // utility process 在 spawn 前不能接收消息，先缓冲启动配置再按序发送。
+      const child = utilityProcess.fork(path, [], {
+        serviceName: 'document-worker'
+      })
+      let spawned = false
+      const pendingMessages: unknown[] = []
+      child.on('spawn', () => {
+        spawned = true
+        const queued = pendingMessages.splice(0)
+        for (const message of queued) child.postMessage(message)
+      })
+      return {
+        postMessage(message: unknown): void {
+          if (!spawned) {
+            pendingMessages.push(message)
+            return
+          }
+          child.postMessage(message)
+        },
+        on(event: 'message' | 'exit', listener: (payload: unknown) => void): void {
+          if (event === 'message') child.on('message', listener)
+          else child.on('exit', listener as (code: number) => void)
+        },
+        off(event: 'message' | 'exit', listener: (payload: unknown) => void): void {
+          if (event === 'message') child.off('message', listener)
+          else child.off('exit', listener as (code: number) => void)
+        },
+        kill: () => child.kill()
+      } as unknown as DocumentWorkerProcess
+    },
+    startOptions: () => ({
+      userDataPath: app.getPath('userData'),
+      appPath: app.getAppPath(),
+      resourcesPath: process.resourcesPath,
+      isPackaged: app.isPackaged,
+      ocrLang: settings.ocrLang,
+      ocrEnginePreference: resolveOcrEnginePreference(settings),
+      ocrScale: settings.ocrScale,
+      ocrTesseractEnabled: settings.ocrTesseractEnabled,
+      modelFingerprint: createHash('sha256').update(JSON.stringify([
+        settings.preferredTranslationProvider,
+        settings.aiEnabled,
+        settings.aiProtocol,
+        settings.aiBaseUrl,
+        settings.aiModel
+      ])).digest('hex'),
+      translationConcurrency: settings.webTranslationConcurrency,
+      // 文档 OCR 默认单并发，避免大 PDF 在 ONNX Arena 扩展时触发原生崩溃。
+      ocrConcurrency: 1,
+      maxFileBytes: settings.documentTranslationMaxFileBytes,
+      maxPages: settings.documentTranslationMaxPages,
+      maxOcrImages: settings.documentTranslationMaxOcrImages,
+      glossary: settings.documentGlossary,
+      parserVersion: DOCUMENT_PARSER_VERSION
+    }),
     sendProgress: (snapshot) => {
+      sourceAccess.rememberSnapshot(snapshot)
       documentWorkspace?.send(DOCUMENT_WORKSPACE_CHANNELS.progress, snapshot)
     },
+    sendCompleted: (snapshot) => {
+      sourceAccess.rememberSnapshot(snapshot)
+      documentWorkspace?.send(DOCUMENT_WORKSPACE_CHANNELS.completed, snapshot)
+    },
+    onTranslationCompleted: (targetLang) => recordUsage('document', undefined, targetLang),
     sendTranslationUpdate: (update) => {
       documentWorkspace?.send(DOCUMENT_WORKSPACE_CHANNELS.blockTranslated, update)
     },
     sendExportProgress: (progress) => {
       documentWorkspace?.send(DOCUMENT_WORKSPACE_CHANNELS.exportProgress, progress)
     },
-    sendCompleted: (snapshot) => {
-      documentWorkspace?.send(DOCUMENT_WORKSPACE_CHANNELS.completed, snapshot)
-    },
     openExportFolder: async (filePath) => {
-      shell.showItemInFolder(filePath)
-    },
-    parse: async (input, registerAssetBytes, signal, options) => {
-      if (input.format !== 'pdf' && input.format !== 'image') {
-        return parseDocument(input, { registerAssetBytes, ...options })
-      }
-      if (input.format === 'image') {
-        return parseDocument(input, { registerAssetBytes, ...options })
-      }
-      const {
-        renderPageToImage,
-        renderPageRegionToImage,
-        renderEmbeddedImageToImage
-      } = await createProductionPdfRasterizer(signal)
-      return parseDocument(input, {
-        registerAssetBytes,
-        renderPageToImage,
-        renderPageRegionToImage,
-        renderEmbeddedImageToImage,
-        ...options,
-        ...(signal ? { signal } : {})
+      const opened = await openDocumentExportFolder(filePath, {
+        showItemInFolder: (targetPath) => shell.showItemInFolder(targetPath),
+        openPath: (path) => shell.openPath(path)
       })
+      if (!opened) throw new Error('open-export-folder-failed')
     },
-    translate: async (text, signal, _request, languagePair, onDelta, context) => {
+    translate: async (request, signal, onDelta) => {
       const settingsSnapshot = getSettings()
-      const settings = {
+      const translationSettings = legacyTranslationSettings({
         ...settingsSnapshot,
-        sourceLang: languagePair.sourceLang,
-        targetLang: languagePair.targetLang
-      }
-      const dingTalkCredentials = settings.dingTalkEnabled
+        sourceLang: request.languagePair.sourceLang,
+        targetLang: request.languagePair.targetLang
+      })
+      const dingTalkCredentials = translationSettings.dingTalkEnabled
         ? getDingTalkConfiguration().getCredentialsSnapshot()
         : null
-      const aiApiKey = settings.aiEnabled ? getAiConfiguration().getApiKey() : null
+      const aiApiKey = translationSettings.aiEnabled ? getAiConfiguration().getApiKey() : null
       const output = await translateStream(
-        text,
-        settings,
+        request.text,
+        translationSettings,
         dingTalkCredentials,
         aiApiKey,
-        { onDelta: onDelta ?? (() => undefined), signal, context }
-      )
-      return output.translation
-    },
-    recognizeImage: async (bytes, signal) => {
-      const settings = getSettings()
-      const dispatcher = await createOcrDispatcher(settings)
-      return recognizeAdaptiveOcr(
         {
-          imageBytes: bytes,
-          maxScale: settings.ocrScale,
-          language: settings.ocrLang,
-          preprocessingProfile: 'document'
-        },
-        {
-          recognize: (preparedImageBytes) => dispatcher.recognize({
-            imageBytes: preparedImageBytes,
-            language: settings.ocrLang,
-            timeoutMs: OCR_TIMEOUT_MS,
-            signal
-          }, resolveOcrEnginePreference(settings))
+          onDelta,
+          signal,
+          context: {
+            jobId: request.jobId,
+            generation: request.generation,
+            glossaryVersion: request.glossaryVersion ?? 'none',
+            glossaryContext: request.glossaryContext ?? '',
+            ...(request.contextSummary ? { contextSummary: request.contextSummary } : {})
+          },
+          bypassCache: request.bypassCache === true
         }
       )
-    },
-    loadAssetBytes: async () => null,
-    maxFileBytes: () => getSettings().documentTranslationMaxFileBytes,
-    maxPages: () => getSettings().documentTranslationMaxPages,
-    maxOcrImages: () => getSettings().documentTranslationMaxOcrImages,
-    glossary: () => undefined,
-    readTranslationCache: (key) => cacheStore.read(key),
-    writeTranslationCache: (key, value) => cacheStore.write(key, value),
-    saveHistory: (snapshot) => historyStore.save(snapshot),
-    updateHistoryExportStatus: (jobId, generation, status) =>
-      historyStore.updateExportStatus(jobId, generation, status),
-    getParserVersion: () => 'document-parser-v1',
-    getTranslationConcurrency: () => getSettings().webTranslationConcurrency,
-    getOcrConcurrency: () => 2,
-    getModelFingerprint: () => {
-      const settings = getSettings()
-      return createHash('sha256').update(JSON.stringify([
-        settings.preferredTranslationProvider,
-        settings.aiEnabled,
-        settings.aiProtocol,
-        settings.aiBaseUrl,
-        settings.aiModel
-      ])).digest('hex')
-    },
-    loadFontBytes: () => loadDocumentPdfFontBytes({
-      isPackaged: app.isPackaged,
-      appPath: app.getAppPath(),
-      resourcesPath: process.resourcesPath
-    }),
-    exportPdf: (model, dependencies, exportOptions) => {
-      // OCR 原文必须直接写回 PDF 文字对象；Chromium 打印会丢弃完全透明的 DOM 文字层。
-      if (exportOptions.sourceOnly) {
-        return exportDocumentToPdf(model, dependencies, {
-          // OCR 原文默认写入透明文字层；只有调用方明确传 false 时才关闭。
-          includeOcrTextLayer: exportOptions.textLayer !== false,
-          ...(exportOptions.layout ? { layout: exportOptions.layout } : {}),
-          ...(exportOptions.sourceModel ? { sourceModel: exportOptions.sourceModel } : {}),
-          ...(exportOptions.signal ? { signal: exportOptions.signal } : {}),
-          ...(exportOptions.onProgress ? { onProgress: exportOptions.onProgress } : {})
-        })
-      }
-      const window = documentWorkspace?.getWindow()
-      if (!window) throw new Error('document-window-unavailable')
-      return printDocumentPreviewToPdf(
-        window.webContents,
-        model,
-        exportOptions.partialExport,
-        exportOptions.textLayer,
-        exportOptions.layout,
-        exportOptions.signal,
-        exportOptions.onProgress
-      )
+      return output.translation
     },
     showSaveDialog: async (suggestedName) => {
       const window = documentWorkspace?.getWindow()
@@ -897,7 +1359,14 @@ function createDocumentWorkspaceTaskService(): DocumentWorkspaceTaskService {
     rename: async (source, target) => {
       await rename(source, target)
     },
-    unlink
+    unlink,
+    getAssetBytes: async () => null,
+    getSourceBytes: (path) => sourceAccess.getSourceBytes(path),
+    readTranslationCache: (key) => cacheStore.read(key),
+    writeTranslationCache: (key, value) => cacheStore.write(key, value),
+    saveHistory: (snapshot) => historyStore.save(snapshot),
+    updateHistoryExportStatus: (jobId, generation, status) =>
+      historyStore.updateExportStatus(jobId, generation, status)
   })
 }
 
@@ -977,9 +1446,10 @@ async function validateApprovedDocumentPath(path: string): Promise<DocumentFileS
 /**
  * 通过主进程请求 Edge 在线语音并隔离请求取消状态。
  * @param requestId Renderer 请求标识。
- * @param text 待朗读译文。
- * @param language 目标语言代码。
+ * @param text 待朗读文本。
+ * @param language 朗读语言代码。
  * @param ipa 可选 IPA 音标；提供时由 Edge 按音素精确合成。
+ * @param chunk 可选的播放目标与片段序号，用于诊断。
  * @returns 临时音频或脱敏错误。
  * @author zhenghq
  */
@@ -987,33 +1457,26 @@ async function synthesizeEdgeSpeech(
   requestId: string,
   text: string,
   language: string,
-  ipa = ''
+  ipa = '',
+  chunk?: EdgeSpeechChunkContext
 ): Promise<EdgeSpeechResult> {
   const normalizedText = String(text ?? '').trim()
   if (!normalizedText) return { ok: false, error: t('error.edgeSpeechEmptyText') }
-  console.log('[edge-speech] IPC 请求开始', {
-    requestId,
-    language,
-    textLength: normalizedText.length
-  })
+  const diagnostics = { requestId, language, textLength: normalizedText.length, ...chunk }
+  console.log('[edge-speech] IPC 请求开始', diagnostics)
   const controller = new AbortController()
   edgeSpeechRequests.set(requestId, controller)
   try {
-    const result = await edgeSpeechClient.synthesize(
-      normalizedText,
-      String(language ?? ''),
-      controller.signal,
-      String(ipa ?? '')
-    )
+    const result = await edgeSpeechClient.synthesize(normalizedText, language, controller.signal, ipa, requestId)
     console.log('[edge-speech] IPC 请求完成', {
-      requestId,
+      ...diagnostics,
       ok: result.ok,
       audioBytes: result.audio?.byteLength ?? 0,
       error: result.error
     })
     return result
   } catch {
-    console.error('[edge-speech] IPC 请求异常', { requestId })
+    console.error('[edge-speech] IPC 请求异常', diagnostics)
     return { ok: false, error: t('error.edgeSpeechUnavailable') }
   } finally {
     edgeSpeechRequests.delete(requestId)
@@ -1037,12 +1500,6 @@ function cancelEdgeSpeech(requestId: string): void {
  * @returns 合法请求 ID；非法时返回空字符串。
  * @author zhenghq
  */
-function normalizePronunciationRequestId(value: unknown): string {
-  if (typeof value !== 'string') return ''
-  const normalized = value.trim()
-  return normalized.length > 0 && normalized.length <= 128 ? normalized : ''
-}
-
 /**
  * 采集设置窗口当前的可见性布尔值，供 activate 来源诊断打点使用。
  * @returns 设置窗口存在、未销毁且可见时返回 true，否则返回 false。
@@ -1058,11 +1515,12 @@ function isSettingsWindowVisibleForProbe(): boolean {
  * “译”按钮与翻译弹窗。若不加区分就打开设置窗口，会在用户划词时突然抢走
  * 前台应用焦点，导致原生选区失效、随后取词失败。
  * @param probe activate 回调在进入异步边界前采集的同步指纹。
- * @returns 交互状态、内部窗口、OCR 暂停和激活租约均为空闲时返回 true。
+ * @returns 应立即恢复窗口时返回 true；内部激活或请求已延后时返回 false。
  * @author zhenghq
  */
 function shouldTreatActivateAsDockLaunch(probe: ActivateSourceProbe): boolean {
-  const decision = canTreatActivateAsDockLaunch({
+  /** 读取当前交互与保护期；无参数，返回不含旧事件可见标记的快照。@author zhenghq */
+  const readContext = (): DockActivationContext => ({
     interactionState: selectionInteraction.snapshot().state,
     selectionButtonVisible: isSelectionButtonVisible(),
     popupVisible: isPopupVisible(),
@@ -1071,6 +1529,7 @@ function shouldTreatActivateAsDockLaunch(probe: ActivateSourceProbe): boolean {
     listenerPausedForOcr: selectionListenerController.isPausedForOcr(),
     selectionActivationSuppressUntil
   })
+  const decision = canTreatActivateAsDockLaunch({ ...readContext(), hasVisibleWindows: probe.hasVisibleWindows })
   // 来源取证必须先于判定日志输出：同步栈已经由调用方在事件回调入口采集，
   // 这里只做校验与序列化；任何诊断异常都不得中断 activate 原有流程。
   try {
@@ -1099,7 +1558,11 @@ function shouldTreatActivateAsDockLaunch(probe: ActivateSourceProbe): boolean {
   } else {
     console.log(`[main] 忽略内部 activate: ${decision.reason ?? 'unknown'}`)
   }
-  return decision.allowed
+  return decision.allowed && !deferredDockWindowActivation.defer(probe.hasVisibleWindows, {
+    readContext, readEpoch: () => settingsBringToFrontEpoch, readToken: () => selectionInteraction.snapshot().token,
+    isAppActive: isMacAppActiveByEvents, hasFocusedWindow: () => Boolean(BrowserWindow.getFocusedWindow()?.isVisible()),
+    activate: activateExistingPageOrOpenSettings
+  })
 }
 
 /**
@@ -1130,59 +1593,301 @@ function handlePopupInternalWindowTransition(): void {
   lowerSettingsPanelRaiseLevel()
 }
 
-/** 当前翻译弹窗隐藏期间持有的设置页焦点恢复函数；未启用保护时为 null。 */
+/** 当前翻译弹窗隐藏期间持有的设置页焦点租约释放函数；未启用保护时为 null。 */
 let restoreSettingsWindowFocusAfterPopupHide: (() => void) | null = null
+/** 翻译弹窗隐藏后尚未释放的设置页焦点租约；避免延迟复核路径丢失。 */
+let restoreSettingsWindowFocusAfterPopupFrontRecheck: {
+  /** 该恢复函数所属的弹窗关闭轮次。 */
+  token: number
+  /** 真正释放该轮次设置页焦点租约的函数。 */
+  restore: () => void
+} | null = null
+/** 当前划词生命周期持有的设置页焦点租约释放函数；同一轮流程只取得一次。 */
+let restoreSelectionFocusLease: (() => void) | null = null
+/** 设置页进入后台后持有的长期焦点租约；只有显式入口可以恢复其可聚焦性。 */
+let restoreSettingsWindowFocusAfterSettingsBlur: (() => void) | null = null
+/**
+ * 设置页是否因外部划词被暂时隐藏。
+ *
+ * macOS 的普通 BrowserWindow 即使已失焦，仍可能在翻译弹窗显隐、复制前交还
+ * key window 或迟到 activate 时被系统重新选为 key window。隐藏窗口可以从源头
+ * 移除这个候选，但必须记住状态，等用户通过托盘、菜单、Dock 或弹窗内按钮等
+ * 显式入口打开设置页时再恢复，避免设置页被永久隐藏。
+ */
+let settingsWindowHiddenForSelection = false
 
 /**
- * 在翻译弹窗真实隐藏前暂时撤销设置页的 key window 候选资格。
+ * 外部划词开始时暂时隐藏后台设置页，消除 macOS 重新选中它的竞态源。
  *
- * 仅覆盖 win.hide() 前后的同步窗口期，避免 macOS 把同应用后台设置页提升到最前；
- * 不参与取词生命周期，也不使用定时器或异步恢复。
+ * 只在 macOS 且设置页可见、未聚焦、未最小化时执行。正在使用的设置页不能被
+ * 划词流程隐藏；该函数的调用方已通过 isSelectionGestureInsideOwnWindows()
+ * 排除了自有窗口内手势，这里再做窗口状态复核，防止事件时序误伤。
  * @returns 无返回值。
  * @author zhenghq
  */
-function suspendSettingsWindowFocusBeforePopupHide(): void {
-  restoreSettingsWindowFocusAfterPopupHide?.()
-  restoreSettingsWindowFocusAfterPopupHide = suspendSettingsWindowFocusForPopupHide(
+function suspendSettingsWindowForExternalSelection(): void {
+  if (!isMac || !settingsWin || settingsWin.isDestroyed()) return
+  if (!settingsWin.isVisible() || settingsWin.isFocused() || settingsWin.isMinimized()) return
+  // 先登记再隐藏：hide 事件会同步清理焦点租约，若顺序相反，事件回调可能看不到
+  // “本轮隐藏是划词触发的”这一语义。显式入口会统一解除该标记。
+  settingsWindowHiddenForSelection = true
+  // 隐藏本身就是一次新的前台意图：必须同步递增代际，使已经越过 await 的启动
+  // 首开或 Dock 激活收尾立即失效，不能等到后续 suppressSelectionActivationWindowGap()。
+  settingsBringToFrontEpoch += 1
+  settingsWin.hide()
+  logCandidateProbe('settings-hidden-for-selection', false)
+}
+
+/**
+ * 解除外部划词对设置页的临时隐藏，并清理残留的后台保护状态。
+ *
+ * 只由 openSettings() 等显式用户入口调用。窗口实例保留，后续复用路径会正常
+ * show()/moveTop()/focus()；不能在这里提前 show()，否则 Dock/托盘入口的异步
+ * 建窗流程可能再次产生后台窗口闪现。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function resumeSettingsWindowAfterExternalSelection(): void {
+  if (!settingsWindowHiddenForSelection) return
+  settingsWindowHiddenForSelection = false
+  // 恢复意图必须取得新的置前代际，避免划词前尚未完成的旧异步置前在窗口重新
+  // 显示后迟到执行。真正的可聚焦性恢复仍由 bringSettingsWindowToFrontSafely()
+  // 在确认显式入口有效后完成。
+  settingsBringToFrontEpoch += 1
+  logCandidateProbe('settings-resume-explicit-entry', isSettingsWindowVisibleForProbe())
+}
+
+/**
+ * 在设置页失焦时立即撤销其 key window 候选资格。
+ *
+ * 划词开始时应用通常已经失活，此时再申请焦点保护会因安全门禁直接跳过；
+ * 必须趁设置页刚失焦、应用仍处于激活状态时完成撤销，避免后续按钮或弹窗
+ * 显隐触发 macOS 重新选择后台设置页。该租约长期持有，仅由用户显式打开设置页
+ * 或设置页真实 pointerdown 恢复，隐藏和销毁只释放引用。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function suspendSettingsWindowFocusAfterSettingsBlur(): void {
+  if (restoreSettingsWindowFocusAfterSettingsBlur) return
+  const lease = suspendSettingsWindowFocusForPopupHide(
     process.platform,
-    settingsWin
+    settingsWin,
+    {
+      appActive: isMacAppActiveByEvents(),
+      source: 'window-blur',
+      onDiagnostic: logSettingsFocusSuspendDiagnostic
+    }
+  )
+  // 安全门禁跳过时返回的是空操作，不能把它当作长期租约缓存，否则设置页之后
+  // 真正进入后台时不会再次尝试撤销候选资格。
+  if (!lease.acquired) return
+  restoreSettingsWindowFocusAfterSettingsBlur = lease
+}
+
+/**
+ * 记录设置页焦点保护是否实际写入系统窗口能力。
+ * @param event 本次挂起的来源、应用激活状态与实际执行结果。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function logSettingsFocusSuspendDiagnostic(event: {
+  source: 'popup-hide' | 'selection' | 'window-blur'
+  appActive: boolean
+  applied: boolean
+  reason: string
+}): void {
+  console.log(
+    `[main] settings-focus-suspend source=${event.source} appActive=${event.appActive} applied=${event.applied} reason=${event.reason}`
   )
 }
 
 /**
- * 在翻译弹窗真实隐藏后恢复设置页的 key window 候选资格。
+ * 释放设置页后台焦点租约引用，但不在后台恢复其可聚焦性。
  * @returns 无返回值。
  * @author zhenghq
  */
-function restoreSettingsWindowFocusAfterPopupHideCallback(): void {
-  restoreSettingsWindowFocusAfterPopupHide?.()
-  restoreSettingsWindowFocusAfterPopupHide = null
+function releaseSettingsWindowFocusAfterSettingsBlur(): void {
+  const restore = restoreSettingsWindowFocusAfterSettingsBlur
+  restoreSettingsWindowFocusAfterSettingsBlur = null
+  restore?.()
 }
 
 /**
- * 处理翻译弹窗关闭开始。
+ * 取得覆盖完整划词生命周期的设置页焦点租约。
  *
- * 先回收设置页临时层级并挂起后台设置页的 key window 候选资格，再让弹窗进入
- * 异步前台交还；两个动作都必须在关闭入口同步完成，不能等待 handBack。
+ * 连续划词、按钮预取和结果弹窗会交错执行，重复调用必须复用同一份租约，
+ * 不能先恢复再挂起，否则 macOS 会在两次调用之间重新选择设置页为 key window。
  * @returns 无返回值。
  * @author zhenghq
  */
-function handlePopupCloseStart(): void {
+function beginSelectionFocusLease(): void {
+  if (restoreSelectionFocusLease) return
+  // 启动时设置页可能只以 show({focus:false}) 上屏，从未获得焦点，因此也不会
+  // 派发 blur。首次划词时必须为这种后台窗口补一次保护。即使 blur 长期租约已经
+  // 存在，也要取得划词生命周期引用：隐藏设置页会释放长期引用，而划词可能仍在
+  // 进行，必须继续持有同一共享租约，避免窗口重新获得 key window 候选资格。
+  const lease = suspendSettingsWindowFocusForPopupHide(
+    process.platform,
+    settingsWin,
+    {
+      appActive: isMacAppActiveByEvents(),
+      source: 'selection',
+      onDiagnostic: logSettingsFocusSuspendDiagnostic
+    }
+  )
+  // 设置页可能恰好仍在聚焦或尚不可见；这类空操作不能占住本轮划词租约槽位，
+  // 否则后续按钮点击等入口不会重试，后台设置页仍可能被 macOS 重新选中。
+  if (!lease.acquired) return
+  restoreSelectionFocusLease = lease
+}
+
+/**
+ * 释放当前划词生命周期持有的设置页焦点租约。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function releaseSelectionFocusLease(): void {
+  const restore = restoreSelectionFocusLease
+  restoreSelectionFocusLease = null
+  restore?.()
+}
+
+/**
+ * 仅在划词交互、选区按钮和翻译弹窗均已收尾时释放划词焦点租约。
+ *
+ * 弹窗关闭回调可能晚于下一轮划词开始；若此时无条件恢复设置页，macOS 会立即
+ * 把它提升到用户正在划词的应用之前。因此必须同时校验所有可见交互状态。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function releaseSelectionFocusLeaseIfIdle(): void {
+  if (
+    selectionInteraction.snapshot().state !== 'idle' ||
+    isPopupVisible() ||
+    isSelectionButtonVisible()
+  ) {
+    return
+  }
+  releaseSelectionFocusLease()
+}
+
+/** 关闭开始同步取消翻译、回收临时层级并保护设置页焦点，不能等待异步 handBack。 @param token 关闭轮次。 @returns 无返回值。 @author zhenghq */
+function handlePopupCloseStart(token: number): void {
+  translationRequestLifecycle.cancel()
   handlePopupInternalWindowTransition()
-  suspendSettingsWindowFocusBeforePopupHide()
+  suspendSettingsWindowFocusForPopupClose(token)
+}
+/**
+ * 为一次弹窗关闭取得设置页焦点保护租约。
+ * @param token 弹窗关闭轮次。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function suspendSettingsWindowFocusForPopupClose(token: number): void {
+  const lease = suspendSettingsWindowFocusForPopupHide(
+    process.platform,
+    settingsWin,
+    { appActive: isMacAppActiveByEvents() }
+  )
+  // 通用弹窗关闭在应用失活时会被安全门禁跳过。空操作仍必须放入本轮 token 槽，
+  // 让关闭流程能够正常清理；但它不能冒充底层保护引用，避免后续释放时误操作。
+  restoreSettingsWindowFocusAfterPopupHide = lease.acquired ? lease : null
+  restoreSettingsWindowFocusAfterPopupFrontRecheck = {
+    token,
+    restore: lease
+  }
+}
+
+/**
+ * 在弹窗真实隐藏后、前台复核前完成不涉及设置页焦点的通用收尾。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function finishPopupInternalWindowTransitionBeforeFocusRestore(token: number): void {
+  if (restoreSettingsWindowFocusAfterPopupFrontRecheck?.token !== token) return
+  restoreSettingsWindowFocusAfterPopupHide = null
+  handlePopupInternalWindowTransition()
+}
+
+/**
+ * 弹窗隐藏后的前台复核完成时释放设置页焦点保护租约。
+ *
+ * 复核可能因源应用已在前台而直接结束，也可能在再次恢复时异常；无论走哪条
+ * 分支，都必须释放关闭开始时取得的焦点保护租约，避免设置页永久不可聚焦。
+ * @param token 本次关闭的弹窗生命周期 token。
+ * @param restored 复核触发的再次交还是否确认成功；无需再次交还时为 true。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function releaseSettingsWindowFocusLeaseAfterFrontRecheck(token: number, restored: boolean): void {
+  const slot = restoreSettingsWindowFocusAfterPopupFrontRecheck
+  if (!slot || slot.token !== token) return
+  slot.restore()
+  if (restoreSettingsWindowFocusAfterPopupFrontRecheck === slot) {
+    restoreSettingsWindowFocusAfterPopupFrontRecheck = null
+  }
+  if (!restored) {
+    console.log('[main] 弹窗关闭后复核交还未确认，已释放设置页焦点保护')
+  }
+  releaseSelectionFocusLeaseIfIdle()
+}
+
+/**
+ * 在翻译弹窗真实隐藏后释放设置页焦点保护租约。
+ * @param token 本次关闭的弹窗生命周期 token。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function releaseSettingsWindowFocusAfterPopupHide(token: number): void {
+  const slot = restoreSettingsWindowFocusAfterPopupFrontRecheck
+  if (!slot || slot.token !== token) return
+  restoreSettingsWindowFocusAfterPopupHide?.()
+  slot.restore()
+  restoreSettingsWindowFocusAfterPopupHide = null
+  if (restoreSettingsWindowFocusAfterPopupFrontRecheck === slot) {
+    restoreSettingsWindowFocusAfterPopupFrontRecheck = null
+  }
+  releaseSelectionFocusLeaseIfIdle()
 }
 
 /**
  * 处理翻译弹窗真实隐藏完成。
  *
- * 先恢复设置页焦点能力，再续期内部 activate 抑制并回收层级，覆盖 hide() 后
+ * 先释放设置页焦点保护租约，再续期内部 activate 抑制并回收层级，覆盖 hide() 后
  * 可能迟到的系统激活事件。
+ * @param token 本次关闭的弹窗生命周期 token。
  * @returns 无返回值。
  * @author zhenghq
  */
-function handlePopupCloseEnd(): void {
-  restoreSettingsWindowFocusAfterPopupHideCallback()
+function handlePopupCloseEnd(token: number): void {
+  releaseSettingsWindowFocusAfterPopupHide(token)
   handlePopupInternalWindowTransition()
+}
+
+/**
+ * 处理上一轮弹窗关闭被新一轮显示取消。
+ *
+ * 旧轮次不能再执行异步隐藏或影响当前轮次，但它已经取得的设置页焦点租约仍须
+ * 释放，否则窗口会永久不可聚焦。释放时必须校验 token，不能误伤新轮次。
+ * @param token 被新显示取消的旧关闭轮次。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function handlePopupCloseCancelled(token: number): void {
+  const slot = restoreSettingsWindowFocusAfterPopupFrontRecheck
+  if (slot?.token === token) {
+    // 新显示取消旧关闭时，旧轮次已经取得的焦点租约必须真正释放，否则设置页
+    // 会永久失去 key window 候选资格。释放只结束引用，不会在后台恢复可聚焦性。
+    restoreSettingsWindowFocusAfterPopupHide?.()
+    slot.restore()
+    restoreSettingsWindowFocusAfterPopupHide = null
+    if (restoreSettingsWindowFocusAfterPopupFrontRecheck === slot) {
+      restoreSettingsWindowFocusAfterPopupFrontRecheck = null
+    }
+  }
+  // 关闭轮次 token 不能直接决定划词生命周期租约的归属：上一轮关闭可能在新一轮
+  // 划词已经开始后才被取消。共享租约只能在交互、按钮和弹窗全部空闲时释放。
+  releaseSelectionFocusLeaseIfIdle()
 }
 
 /**
@@ -1200,6 +1905,105 @@ function isSelectionWindowRaiseGuardActive(): boolean {
 }
 
 /**
+ * 判断一次设置页显式置前是否仍然有效。
+ *
+ * 显式入口在新建窗口、等待首帧和刷新 Dock 期间会经过多个异步边界。用户可能
+ * 已切换应用并开始新一轮划词；此时旧的置前意图必须失效，不能再恢复设置页
+ * 可聚焦性或调用 show()/moveTop()/focus()，否则 macOS 会把后台设置页提到最前。
+ * @param bringToFrontEpoch 本次显式置前开始时的代际。
+ * @param explicitPopupSource 是否来自翻译弹窗内真实点击。
+ * @param initialLaunchSource 是否来自应用启动后的首次设置页打开。
+ * @param dockActivationEpoch 本次 Dock 请求的激活代际；非 Dock 来源时缺省。
+ * @param traySource 是否来自 macOS 菜单栏的明确点击。
+ * @returns 仍可安全执行显式置前时返回 true。
+ * @author zhenghq
+ */
+function canCompleteSettingsBringToFront(
+  bringToFrontEpoch: number,
+  explicitPopupSource: boolean,
+  initialLaunchSource = false,
+  dockActivationEpoch?: number,
+  traySource = false
+): boolean {
+  // 统一门禁集中处理划词隐藏、启动首开、Dock 激活事件延迟以及真正失活等条件，
+  // 避免不同异步出口各自维护一套略有差异的判断而产生首次点击被吞的问题。
+  return shouldCompleteSettingsBringToFront({
+    settingsWindowHiddenForSelection,
+    explicitPopupSource,
+    initialLaunchSource,
+    traySource,
+    selectionGuardActive: isSelectionWindowRaiseGuardActive(),
+    selectionInteractionIdle: selectionInteraction.snapshot().state === 'idle',
+    // Windows/Linux 不派发 macOS 的应用激活事件，不能把初始 false 当成失活；
+    // 只有 macOS 才需要该信号作为异步置前的最终门禁。
+    appActive: isMac ? isMacAppActiveByEvents() : true,
+    bringToFrontEpoch,
+    currentBringToFrontEpoch: settingsBringToFrontEpoch,
+    dockActivationEpoch,
+    currentDockActivationEpoch: settingsDockActivationEpoch
+  })
+}
+
+/**
+ * 仅在置前意图仍有效时恢复设置页可聚焦性并执行窗口级置前。
+ *
+ * 恢复 setFocusable(true) 本身会触发 macOS 重新选择 key window，因此不能放在
+ * openSettings() 等异步流程入口提前执行。只有目标窗口确实准备显示或置前时才
+ * 调用本函数；若划词已经抢占前台或置前代际已失效，则保持后台设置页不可聚焦。
+ * @param win 待置前的设置窗口。
+ * @param options.focus 是否让窗口取得键盘焦点。
+ * @param options.restore 是否先恢复最小化窗口。
+ * @param options.moveTop 是否调整窗口 z-order。
+ * @param options.raiseLevel 是否临时提升窗口层级。
+ * @param options.bringToFrontEpoch 本次置前开始时的代际。
+ * @param options.explicitPopupSource 是否为弹窗内真实点击。
+ * @param options.initialLaunchSource 是否为应用启动后的首次设置页打开。
+ * @param options.dockActivationEpoch 本次 Dock 请求的激活代际。
+ * @param options.traySource 是否为 macOS 菜单栏显式打开设置。
+ * @returns 实际执行置前时返回 true；意图已失效时返回 false。
+ * @author zhenghq
+ */
+function bringSettingsWindowToFrontSafely(
+  win: BrowserWindow,
+  options: {
+    focus?: boolean
+    restore?: boolean
+    moveTop?: boolean
+    raiseLevel?: boolean
+    bringToFrontEpoch: number
+    explicitPopupSource: boolean
+    initialLaunchSource?: boolean
+    dockActivationEpoch?: number
+    traySource?: boolean
+  }
+): boolean {
+  if (
+    win.isDestroyed() ||
+    !canCompleteSettingsBringToFront(
+      options.bringToFrontEpoch,
+      options.explicitPopupSource,
+      options.initialLaunchSource,
+      options.dockActivationEpoch,
+      options.traySource
+    )
+  ) {
+    return false
+  }
+  // 恢复可聚焦性只能发生在真正准备置前的同步分支内，避免后台等待期间由
+  // macOS 自动选中设置页。弹窗内点击同样必须先恢复，窗口才能接收键盘输入。
+  forceRestoreSettingsWindowFocus(process.platform, win)
+  releaseSettingsWindowFocusAfterSettingsBlur()
+  releaseSelectionFocusLease()
+  // 菜单栏点击用 show() 激活普通窗口，不设短保护期内无法及时回收的置顶层级。
+  showOwnWindowForInteraction(win, {
+    ...options,
+    showVisible: options.traySource,
+    raiseLevel: !options.traySource && options.raiseLevel
+  })
+  return true
+}
+
+/**
  * 释放当前交互 token。
  * @param token 需要释放的交互 token。
  * @returns 无返回值。
@@ -1212,6 +2016,11 @@ function releaseSelectionInteraction(token: number): void {
   // 否则它会被误判为 Dock 点击并把已打开的设置页拉到最前。
   if (released) {
     suppressSelectionActivationWindowGap()
+    // 弹窗仍可见时，后续关闭流程还要经历 hide() 与前台复核，划词租约必须继续
+    // 覆盖这段时间；等弹窗真正隐藏且按钮也已消失后，关闭回调再统一释放。
+    if (!isPopupVisible()) {
+      releaseSelectionFocusLease()
+    }
   }
 }
 
@@ -1226,47 +2035,50 @@ function invalidateSelectionFlowWithFocusCleanup(): number | null {
 }
 
 /**
- * 激活已有网页阅读器页面；没有尚未关闭的页面时打开设置窗口。
+ * 恢复 Dock 激活时应显示的已有窗口，并只聚焦最近使用的一个。
  * 调用方已经通过 shouldTreatActivateAsDockLaunch() 排除内部窗口激活；
  * 能走到这里的是用户点击 Dock 图标，属于显式入口。
  * @returns 无返回值。
  * @author zhenghq
  */
 function activateExistingPageOrOpenSettings(): void {
-  // 记录显式入口：该函数此前完全静默，无法判断设置页置前是否由 activate 走到这里。
   logCandidateProbe('settings-activate-entry', isSettingsWindowVisibleForProbe())
-  // activate 判定存在短暂状态空档：检查时可能刚好全空闲，但事件派发时用户
-  // 已经开始划词。此时若继续置前阅读器或设置页，就会把它们顶到划词应用之上。
   if (isSelectionWindowRaiseGuardActive()) return
-  // activate 判定存在短暂状态空档，可能把内部动作误放行。focusExistingWindow()
-  // 对已可见且未最小化的阅读器只返回 true、不重新 show()+focus()，因此即便
-  // 误放行也不会把后台阅读器顶到划词应用之上；不可见或最小化时仍会正常恢复，
-  // 保证真实 Dock 启动可用。被其它应用遮挡时的强制置前改由显式快捷键入口负责。
-  if (webReader?.focusExistingWindow()) return
-  // 设置页分支必须与阅读器分支对称：已可见且未最小化的设置页不得再执行
-  // show()+moveTop()+focus()。真机日志显示 6 次迟到 activate 误放行后都走到
-  // settings-reuse-raise，把已可见设置页重新顶到划词应用之上。activate 判定
-  // 存在状态空档，无法与真实 Dock 点击区分，因此这里对已可见窗口只保留其现有
-  // 层级，不再主动置前；被其它应用遮挡时的强制置前改由托盘/弹窗内显式入口负责。
-  if (settingsWin && !settingsWin.isDestroyed() && settingsWin.isVisible() && !settingsWin.isMinimized()) {
+  const ownedWindows = collectOwnedWindowCandidates(settingsWin, webReader?.getWindow() ?? null, documentWorkspace?.getWindow() ?? null)
+  // 先锁定目标：恢复窗口会派发焦点并覆盖选择结果。
+  const target = ownedWindowFocusRecency.resolveMostRecent(ownedWindows)?.window
+  resumeSettingsWindowAfterExternalSelection()
+  documentWorkspace?.restoreAfterExternalSelection(process.platform)
+  for (const { window: win } of ownedWindows) {
+    if (win && !win.isDestroyed() && (!win.isVisible() || win.isMinimized())) {
+      showOwnWindowForInteraction(win, { focus: false, moveTop: false, raiseLevel: false })
+    }
+  }
+  // 设置页目标须走 openSettings 的 Dock 安全置前链路，避免绕过焦点租约与代际门禁。
+  if (target && target !== settingsWin) {
+    showOwnWindowForInteraction(target)
     return
   }
-  // activate 已经由 shouldTreatActivateAsDockLaunch() 过滤，能走到这里说明是
-  // 用户点击 Dock 图标，属于显式入口。必须复用并置前已有设置页；此前传 false
-  // 会让窗口保持后台层级，日志显示“按 Dock 启动处理”但界面毫无反应。
-  void openSettings({ bringToFront: true })
+  const dockActivationEpoch = ++settingsDockActivationEpoch
+  void openSettings({
+    bringToFront: true,
+    explicitEntry: true,
+    source: 'dock',
+    dockActivationEpoch
+  })
     .then(async () => {
       const target = settingsWin
       if (!target || target.isDestroyed() || !target.isVisible()) return
-      // Dock 激活事件可能在第一次 show/focus 之后才完成系统窗口重排，复用分支
-      // 缺少新建分支的最终置前；让出一轮事件循环再补一次，避免设置页随即失焦。
       await yieldToEventLoop()
       if (settingsWin !== target || target.isDestroyed() || !target.isVisible()) return
-      // 等待期间用户可能已经开始下一次划词；此时补置前同样会抢走划词前台。
+      if (dockActivationEpoch !== settingsDockActivationEpoch) return
       if (isSelectionWindowRaiseGuardActive()) return
-      // activate 路径复用已可见设置页时不得提升到 screen-saver：普通窗口的
-      // moveTop() 已足以把设置页放到最前，最高层级提升只会放大误判后果。
-      showOwnWindowForInteraction(target, { raiseLevel: false })
+      bringSettingsWindowToFrontSafely(target, {
+        raiseLevel: false,
+        bringToFrontEpoch: settingsBringToFrontEpoch,
+        explicitPopupSource: false,
+        dockActivationEpoch
+      })
     })
     .catch((error: unknown) => {
       console.error('[settings] Dock 激活打开设置窗口失败:', error)
@@ -1277,7 +2089,14 @@ function activateExistingPageOrOpenSettings(): void {
 // 尽早初始化：包装 console 输出，按天滚动落盘并保留最近 1 天，供设置窗口实时查看。
 // 必须放在其余模块日志输出之前，确保启动期日志也被采集。
 // @author zhenghq
+/** 返回本次启动的便携状态；无参数，返回不含凭证的运行时信息。@author zhenghq */
+ipcMain.handle('app:get-portable-info', () => portableRuntimeInfo)
 const appLogger = createAppLogger({ logDir: app.getPath('logs') })
+const translationHistory = createTranslationHistoryController({
+  getDirectory: () => app.getPath('userData'),
+  getOcrEngine: () => lastOcrEngine,
+  reportWarning: (message) => appLogger.append('warn', [message], 'main')
+})
 
 /**
  * 向存活的设置窗口推送增量日志；窗口未打开时不做任何推送。
@@ -1302,10 +2121,23 @@ if (!gotLock) {
   app.on('second-instance', () => {
     void initialization.then((initialized) => {
       if (!initialized) return
-      void openSettings()
+      // 第二次启动是用户主动打开应用的显式入口。
+      void openSettings({ explicitEntry: true })
     })
   })
   if (isMac) {
+    // 应用失活代表用户已明确切换到其它应用。此时必须同步失效在途置前请求，
+    // 并强制撤销 screen-saver 层级；只清空登记会让窗口永久置顶。
+    app.on('did-resign-active', () => {
+      settingsDockActivationEpoch += 1
+      settingsBringToFrontEpoch += 1
+      deferredDockWindowActivation.cancel()
+      forceLowerRaisedInteractionWindows()
+    })
+    app.on('browser-window-focus', (_event, window) => {
+      const kind = resolveOwnedWindowKind(window, settingsWin, webReader, documentWorkspace)
+      if (kind) ownedWindowFocusRecency.touch(kind)
+    })
     // macOS 通过 Finder 重新打开运行中的应用时通常只激活已有进程，不会创建第二实例。
     app.on('activate', (_event, hasVisibleWindows) => {
       // 调用栈必须在进入任何异步边界之前采集：延迟到 then/await 之后再取栈，
@@ -1376,6 +2208,14 @@ async function applyMacOSDockVisibility(showDockIcon: boolean): Promise<void> {
     scheduleMacOSDockVisibilityAfterSelectionGuard()
     return
   }
+  // 应用已失活时整个呈现切换都必须原子跳过：setActivationPolicy()、dock.hide()
+  // 与 dock.show() 都会让 macOS 重排本应用全部窗口，仅拦 dock.show() 仍会把
+  // 后台设置页闪到用户正在使用的应用之前。这里也不能登记 applied 状态，后续
+  // 托盘、菜单或 Dock 等显式入口重新刷新时仍需完成真正的呈现切换。
+  if (!isMacAppActiveByEvents()) {
+    logCandidateProbe('dock-presentation-skipped-inactive', isSettingsWindowVisibleForProbe())
+    return
+  }
   const presentation = resolveMacOSDockPresentation({
     showDockIcon,
     settingsOpen: Boolean(settingsWin && !settingsWin.isDestroyed()),
@@ -1417,7 +2257,7 @@ async function applyMacOSDockVisibility(showDockIcon: boolean): Promise<void> {
 
 /**
  * 根据设置同步系统开机自启动状态。
- * macOS/Windows 写入系统登录项，Linux 写入 XDG 自启动桌面入口，开发模式与其他平台跳过。
+ * 安装版 macOS/Windows 写入系统登录项，Linux 写入桌面入口；便携及开发模式跳过，绝不删除安装版登录项。
  * @param enabled 是否开启开机自启动。
  * @returns 无返回值。
  * @author zhenghq
@@ -1425,7 +2265,8 @@ async function applyMacOSDockVisibility(showDockIcon: boolean): Promise<void> {
 function applyAutoLaunch(enabled: boolean): void {
   const strategy = resolveAutoLaunchStrategy({
     platform: process.platform,
-    packaged: app.isPackaged
+    packaged: app.isPackaged,
+    portable: portableRuntimeInfo.enabled
   })
   if (strategy === 'skipped' || strategy === 'unsupported') {
     console.log(`[autoLaunch] 当前环境不写入自启动配置: ${strategy}`)
@@ -1491,6 +2332,13 @@ function scheduleMacOSDockShowAfterSelectionGuard(): void {
       scheduleMacOSDockShowAfterSelectionGuard()
       return
     }
+    // 保护期结束不等于用户仍在操作本应用。用户若已切到 IntelliJ/Chrome，
+    // 延迟重放 dock.show() 仍会激活本应用并把后台设置页闪到最前；此时放弃
+    // 自动重放，后续显式入口会重新应用 Dock 呈现。
+    if (!isMacAppActiveByEvents()) {
+      logCandidateProbe('dock-show-delayed-skipped-inactive', isSettingsWindowVisibleForProbe())
+      return
+    }
     logCandidateProbe('dock-show-delayed', isSettingsWindowVisibleForProbe())
     const showPromise = app.dock?.show()
     if (showPromise) {
@@ -1543,6 +2391,9 @@ async function configureMacOSMenuBarApplication(
 ): Promise<void> {
   if (!isMac) return
   dockIconEnabled = showDockIcon
+  // npm run dev 直接运行 Electron.app，系统默认展示 electron.icns。这里必须在
+  // 任何窗口创建和 Dock 可见性刷新之前主动覆盖，否则启动首屏会短暂显示框架图标。
+  app.dock?.setIcon(loadMacOSDockIcon())
   if (!showDockIcon || !settingsWillOpen) await applyMacOSDockVisibility(showDockIcon)
   Menu.setApplicationMenu(null)
 }
@@ -1569,22 +2420,13 @@ async function confirmMacOSInstalledApplicationLaunch(): Promise<boolean> {
 }
 
 /**
- * 空闲预热截图运行时：提前创建并加载 OCR 覆盖窗口、在 Windows 上提前绑定 koffi/GDI。
- * 首次 new BrowserWindow + 加载 selection.html 在 Windows 上常见数百毫秒，
- * koffi 首次 require 还可能被杀毒扫描拖慢；把这部分成本从快捷键热路径挪到启动空闲期。
- * 任何失败只打日志，不影响应用启动，首次真实截图会再次尝试。
+ * 空闲时仅预热 Windows 原生 GDI 与回退 helper，不创建隐藏截图窗口。
  * @returns 无返回值。
  * @author zhenghq
  */
 function prewarmScreenshotRuntime(): void {
-  if (isWindows7CompatibilityRuntime()) return
+  if (process.platform !== 'win32' || isWindows7CompatibilityRuntime()) return
   setTimeout(() => {
-    try {
-      // 预创建保持隐藏；openOcrSelection 会复用同一实例。
-      getOcrSelectionWindow()
-    } catch (error) {
-      console.log('[ocr] 覆盖窗口预创建失败', error instanceof Error ? error.message : error)
-    }
     try {
       const warmed = warmUpWindowsGdiCapture(process.platform)
       if (warmed) console.log('[ocr] GDI 采集预热完成')
@@ -1611,6 +2453,12 @@ async function onReady(): Promise<boolean> {
   }
 
   loadSettings()
+  macosScreenCapture = process.platform === 'darwin'
+    ? createMacosScreenCaptureClient({
+        resourcesPath: process.resourcesPath,
+        cwd: process.cwd()
+      })
+    : null
   mainI18n = createMainI18nRuntime({
     getUiLocale: () => getSettings().uiLocale,
     localeSources: {
@@ -1631,243 +2479,384 @@ async function onReady(): Promise<boolean> {
   )
   applyAutoLaunch(getSettings().autoLaunch)
   createTray()
-  dingTalkConfiguration = new DingTalkConfigurationService({
-    getSettings,
-    saveSettings,
-    credentialStore: new DingTalkCredentialStore(
-      join(app.getPath('userData'), 'credentials.json'),
-      safeStorage
-    ),
-    onSettingsChanged: (settings) => {
-      refreshTrayMenu()
-      broadcast('settings:changed', settings)
-    },
-    resetTranslationRuntime: resetDingTalkTranslationRuntime
-  })
-  dingTalkConfiguration.initialize()
-  aiConfiguration = new AiConfigurationService({
-    getSettings,
-    saveSettings,
-    credentialStore: new AiCredentialStore(
-      join(app.getPath('userData'), 'ai-credentials.json'),
-      safeStorage
-    ),
-    onSettingsChanged: (settings) => {
-      refreshTrayMenu()
-      broadcast('settings:changed', settings)
-    },
-    resetTranslationRuntime: resetAiTranslationRuntime
-  })
-  aiConfiguration.initialize()
-  deepLxConfiguration = new DeepLxConfigurationService({
-    getSettings,
-    saveSettings,
-    onSettingsChanged: (settings) => {
-      refreshTrayMenu()
-      broadcast('settings:changed', settings)
-    },
-    resetTranslationRuntime: resetDeepLxTranslationRuntime
-  })
-  aiModelDiscovery = new AiModelDiscoveryService({ fetch: translationFetch })
-  aiCheckService = new AiCheckService({ fetch: translationFetch })
-  deepLxCheckService = new DeepLxCheckService({ fetch: translationFetch })
-  await applyTranslationProxy(getSettings())
-  configureTranslationFetch(translationFetch)
-  webReader = new WebReaderManager({
-    preloadPath: PRELOAD_PATH,
-    loadRenderer: loadRendererHtml,
-    getSettings,
-    createImageSource: (view, signal) => createWebReaderImageSource(view, signal),
-    recognizeImage: async (bytes, candidate) => {
-      const settings = getSettings()
-      const dispatcher = await createOcrDispatcher(settings)
-      const ocr = await recognizeAdaptiveOcr(
-        {
-          imageBytes: bytes,
-          maxScale: settings.ocrScale,
-          language: settings.ocrLang
-        },
-        {
-          recognize: (preparedImageBytes) =>
-            dispatcher.recognize({
-              imageBytes: preparedImageBytes,
-              language: settings.ocrLang,
-              timeoutMs: OCR_TIMEOUT_MS
-              // 现代平台继续使用 settings.ocrEnginePreference；Win7 由 resolveOcrEnginePreference 强制 Tesseract。
-            }, resolveOcrEnginePreference(settings))
-        }
-      )
-      const text = cleanOcrText(ocr.text ?? '')
-      // 复用统一质量评价：噪声或明显语言不匹配的识别结果按空文本处理，
-      // 交由图片管道计入跳过，不进入翻译通道。
-      const quality = evaluateOcrQuality(ocr, settings.ocrLang)
-      if (!quality.valid || quality.languageMismatch) return { text: '', score: 0 }
-      return { text, score: quality.averageConfidence ?? Math.min(1, quality.textScore / 10) }
-    },
-    showSaveDialog: async (suggestedName) => {
-      const window = webReader?.getWindow() ?? undefined
-      const result = window
-        ? await dialog.showSaveDialog(window, {
-          title: t('webReader.exportPdf'),
-          defaultPath: suggestedName,
-          filters: [{ name: 'PDF', extensions: ['pdf'] }]
-        })
-        : await dialog.showSaveDialog({
-          title: t('webReader.exportPdf'),
-          defaultPath: suggestedName,
-          filters: [{ name: 'PDF', extensions: ['pdf'] }]
-        })
-      return {
-        canceled: result.canceled,
-        ...(result.filePath ? { filePath: result.filePath } : {})
-      }
-    },
-    writeFile: async (path, bytes) => {
-      await writeFile(path, bytes)
-    },
-    onWindowStateChanged: (open) => {
-      webReaderWindowOpen = open
-      void refreshMacOSDockVisibility()
-    },
-    onInternalWindowFocusLost: () => {
-      const focusedWindow = BrowserWindow.getFocusedWindow()
-      // 阅读器显式置前会临时提升到 screen-saver；一旦失焦就立即归还普通层级，
-      // 不能只依赖 400ms 定时器。统一回收器会忽略未被提升过的设置页。
-      lowerSettingsPanelRaiseLevel()
-      // 阅读器 blur 可能只是把焦点交给设置页或另一个自有窗口，这仍属于应用内部
-      // 切换，不能解除保护。只有焦点为空或已离开全部自有窗口时才恢复弹窗失焦语义。
-      if (focusedWindow && (focusedWindow === settingsWin || webReader?.ownsWindow(focusedWindow))) return
-      endPopupSettingsOpenGuard()
-    },
-    hasVisibleSettingsWindow: () => Boolean(
-      settingsWin && !settingsWin.isDestroyed() && settingsWin.isVisible()
-    ),
-    bringToFrontToOwnWindow: (window) => {
-      // 阅读器显式置前与设置页共用窗口级入口：普通窗口下必须 show()/focus()
-      // 激活目标窗口自身，禁止调用 app.focus() 把同应用其它窗口一起带到最前。
-      showOwnWindowForInteraction(window, { raiseLevel: true })
-    },
-    translate: async (text, sourceLang, targetLang) => {
-      const settings = { ...getSettings(), sourceLang, targetLang }
-      const dingTalkCredentials = settings.dingTalkEnabled
-        ? getDingTalkConfiguration().getCredentialsSnapshot()
-        : null
-      const aiApiKey = settings.aiEnabled ? getAiConfiguration().getApiKey() : null
-      const output = await translate(
-        text,
-        settings,
-        dingTalkCredentials,
-        aiApiKey
-      )
-      recordWebPageUsage(output.provider)
-      return { translation: output.translation, provider: output.provider, channel: output.channel }
-    }
-  })
-  documentWorkspace = new DocumentWorkspaceManager({
-    preloadPath: PRELOAD_PATH,
-    loadRenderer: loadRendererHtml,
-    getDocumentPlatformCapability,
-    onWindowStateChanged: (open) => {
-      documentWorkspaceOpen = open
-      if (!open) resetDocumentWorkspaceSession()
-      void refreshMacOSDockVisibility()
-    },
-    onInternalWindowFocusLost: () => {
-      const focusedWindow = BrowserWindow.getFocusedWindow()
-      // 文档窗口失焦可能只是把焦点交给设置页、阅读器或另一个自有窗口；
-      // 只有焦点为空或已离开全部自有窗口时才解除弹窗内部切换保护。
-      if (focusedWindow && (
-        focusedWindow === settingsWin ||
-        webReader?.ownsWindow(focusedWindow) ||
-        documentWorkspace?.ownsWindow(focusedWindow)
-      )) return
-      endPopupSettingsOpenGuard()
-    },
-    hasVisibleSettingsWindow: () => Boolean(
-      settingsWin && !settingsWin.isDestroyed() && settingsWin.isVisible()
-    ),
-    bringToFrontToOwnWindow: (window) => {
-      showOwnWindowForInteraction(window, { raiseLevel: true })
-    },
-    loadBounds: () => loadDocumentWindowState(
-      join(app.getPath('userData'), DOCUMENT_WINDOW_STATE_FILE)
-    ),
-    saveBounds: (bounds) => saveDocumentWindowState(
-      join(app.getPath('userData'), DOCUMENT_WINDOW_STATE_FILE),
-      bounds
-    )
-  })
-  if (isWindows7CompatibilityRuntime()) {
-    // Win7 包不加载 electron-updater，只用 GitHub Release API 检查是否有新版 Win7 安装包。
-    const { UpdateManager } = await import('./updateManager')
-    const { Win7UpdateDriver } = await import('./win7UpdateDriver')
-    updateManager = new UpdateManager({
-      driver: new Win7UpdateDriver({
-        currentVersion: app.getVersion(),
-        fetch: translationFetch
-      }),
-      currentVersion: app.getVersion(),
-      enabled: app.isPackaged,
-      // manual 模式发现新版后由 UpdateManager 设置 updateAction: 'open-release'。
-      installMode: 'manual',
-      releaseUrl: 'https://github.com/zhq734/translation/releases/latest',
-      isOnline: () => net.isOnline(),
-      getTranslator: () => mainI18n?.translator ?? createTranslator('zh-CN'),
-      openExternal: async (url) => {
-        await shell.openExternal(url)
-      },
-      onStatusChanged: (status) => {
-        broadcast('updater:status', status)
-      }
-    })
-  } else {
-    const { createApplicationUpdateManager } = await import('./updater')
-    updateManager = await createApplicationUpdateManager(
-      (status) => {
-        broadcast('updater:status', status)
-      },
-      // electron-updater 的日志（含离线时的 ERR_INTERNET_DISCONNECTED）统一汇入
-      // 主进程日志层，不再由 electron-updater 直接输出到 console 刷屏。
-      // @author zhenghq
-      { warn: (message) => appLogger.append('warn', [message], 'electron-updater') }
-    )
-  }
-  console.log(
-    '[main] 启动完成 autoTrigger =',
-    getSettings().triggerMode === 'auto',
-    'triggerMode =',
-    getSettings().triggerMode,
-    'hotkey =',
-    getSettings().hotkey,
-    'proxyMode =',
-    getSettings().proxyMode
-  )
-  createPopup({
+  configurePopup({
     preloadPath: PRELOAD_PATH,
     onWindowShown: suppressSelectionActivationWindowGap,
     onPopupHidden: () => pronunciationRequests.cancelAll(),
     onPopupCloseStart: handlePopupCloseStart,
-    onPopupCloseEnd: handlePopupCloseEnd
+    onPopupCloseEndBeforeHideRestore: finishPopupInternalWindowTransitionBeforeFocusRestore,
+    onFrontRecheckComplete: releaseSettingsWindowFocusLeaseAfterFrontRecheck,
+    onPopupCloseEnd: handlePopupCloseEnd,
+    onPopupCloseCancelled: handlePopupCloseCancelled
   })
-  createSelectionButton(PRELOAD_PATH, suppressSelectionActivationWindowGap)
+  configureSelectionButton(PRELOAD_PATH, suppressSelectionActivationWindowGap)
   registerGlobalShortcuts(getSettings())
   applySelectionListener()
   registerIpc()
+  stopElectronMemoryMonitor = monitorElectronMemory(() => app.getAppMetrics(), releaseIdleOcrSelectionWindow)
   // 应用启动是明确的用户入口：设置页必须主动放到最前，不能被其它应用遮挡。
   // 该置前只通过统一窗口级入口影响设置窗口自身，不会拉起翻译弹窗等其它窗口。
-  if (openSettingsOnInitialLaunch) await openSettings({ bringToFront: true })
-
-  // 避免自动更新网络请求与应用首次启动初始化争用资源。
-  setTimeout(() => void checkForApplicationUpdates(), UPDATE_CHECK_DELAY_MS)
-
-  // 提前创建 Toast 窗口，避免首次复制/保存时临时创建窗口和加载页面造成提示延迟。
-  getScreenshotToastWindow()
-  // 启动后检测权限：若已开启始终自动翻译但未授权，主动引导。
-  setTimeout(() => void warnIfNoAccessibility(), 1500)
-  // 避免安装/升级通知网络请求与启动初始化争用资源；失败静默且不阻塞。
-  setTimeout(() => void maybeSendInstallUpgradeNotification(), 1_500)
-  prewarmScreenshotRuntime()
+  if (openSettingsOnInitialLaunch) await openSettings({ bringToFront: true, source: 'initial-launch' })
+  startDeferredStartupServices()
   return true
+}
+
+/**
+ * 初始化配置、代理、更新管理器与截图预热等重后台服务。
+ * 该函数幂等：首屏期间提前到达的 IPC 只会触发并等待同一份初始化结果。
+ * @returns 重后台服务全部就绪后完成的 Promise。
+ * @author zhenghq
+ */
+async function initializeDeferredStartupServices(): Promise<void> {
+  if (deferredStartupServices) return deferredStartupServices
+  const initialization: Promise<void> = (async (): Promise<void> => {
+    try {
+      dingTalkConfiguration = new DingTalkConfigurationService({
+        getSettings,
+        saveSettings,
+        credentialStore: new DingTalkCredentialStore(
+          join(app.getPath('userData'), 'credentials.json'),
+          safeStorage
+        ),
+        onSettingsChanged: (settings) => {
+          refreshTrayMenu()
+          broadcast('settings:changed', settings)
+        },
+        resetTranslationRuntime: resetDingTalkTranslationRuntime
+      })
+      dingTalkConfiguration.initialize()
+      aiConfiguration = new AiConfigurationService({
+        getSettings,
+        saveSettings,
+        credentialStore: new AiCredentialStore(
+          join(app.getPath('userData'), 'ai-credentials.json'),
+          safeStorage
+        ),
+        onSettingsChanged: (settings) => {
+          refreshTrayMenu()
+          broadcast('settings:changed', settings)
+        },
+        resetTranslationRuntime: resetAiTranslationRuntime
+      })
+      aiConfiguration.initialize()
+      deepgramConfiguration = new DeepgramConfigurationService({
+        getSettings,
+        saveSettings,
+        credentialStore: new DeepgramCredentialStore(
+          join(app.getPath('userData'), 'deepgram-credentials.json'),
+          safeStorage
+        ),
+        onSettingsChanged: (settings) => {
+          refreshTrayMenu()
+          broadcast('settings:changed', settings)
+        },
+        resetRealtimeSubtitleRuntime: () => {
+          realtimeSubtitleController?.dispose()
+          realtimeSubtitleController = null
+          subtitleWindow?.dispose()
+          subtitleWindow = null
+          initializeRealtimeSubtitle()
+        }
+      })
+      deepgramConfiguration.initialize()
+      whisperConfiguration = new WhisperConfigurationService({
+        getSettings,
+        saveSettings,
+        credentialStore: new WhisperCredentialStore(
+          join(app.getPath('userData'), 'whisper-credentials.json'),
+          safeStorage
+        ),
+        onSettingsChanged: (settings) => {
+          refreshTrayMenu()
+          broadcast('settings:changed', settings)
+        },
+        resetRealtimeSubtitleRuntime: () => {
+          realtimeSubtitleController?.dispose()
+          realtimeSubtitleController = null
+          subtitleWindow?.dispose()
+          subtitleWindow = null
+          initializeRealtimeSubtitle()
+        }
+      })
+      whisperConfiguration.initialize()
+      dashScopeConfiguration = new DashScopeConfigurationService({
+        getSettings,
+        saveSettings,
+        credentialStore: new DashScopeCredentialStore(
+          join(app.getPath('userData'), 'dashscope-credentials.json'),
+          safeStorage
+        ),
+        onSettingsChanged: (settings) => {
+          refreshTrayMenu()
+          broadcast('settings:changed', settings)
+        },
+        resetRealtimeSubtitleRuntime: () => {
+          realtimeSubtitleController?.dispose()
+          realtimeSubtitleController = null
+          subtitleWindow?.dispose()
+          subtitleWindow = null
+          initializeRealtimeSubtitle()
+        }
+      })
+      dashScopeConfiguration.initialize()
+      openAIRealtimeConfiguration = new OpenAIRealtimeConfigurationService({
+        getSettings,
+        saveSettings,
+        credentialStore: new OpenAIRealtimeCredentialStore(
+          join(app.getPath('userData'), 'openai-realtime-credentials.json'),
+          safeStorage
+        ),
+        onSettingsChanged: (settings) => {
+          refreshTrayMenu()
+          broadcast('settings:changed', settings)
+        },
+        resetRealtimeSubtitleRuntime: () => {
+          realtimeSubtitleController?.dispose()
+          realtimeSubtitleController = null
+          subtitleWindow?.dispose()
+          subtitleWindow = null
+          initializeRealtimeSubtitle()
+        }
+      })
+      openAIRealtimeConfiguration.initialize()
+      geminiLiveConfiguration = new GeminiLiveConfigurationService({
+        getSettings,
+        saveSettings,
+        credentialStore: new GeminiLiveCredentialStore(
+          join(app.getPath('userData'), 'gemini-live-credentials.json'),
+          safeStorage
+        ),
+        onSettingsChanged: (settings) => {
+          refreshTrayMenu()
+          broadcast('settings:changed', settings)
+        },
+        resetRealtimeSubtitleRuntime: () => {
+          realtimeSubtitleController?.dispose()
+          realtimeSubtitleController = null
+          subtitleWindow?.dispose()
+          subtitleWindow = null
+          initializeRealtimeSubtitle()
+        }
+      })
+      geminiLiveConfiguration.initialize()
+      deepLxConfiguration = new DeepLxConfigurationService({
+        getSettings,
+        saveSettings,
+        onSettingsChanged: (settings) => {
+          refreshTrayMenu()
+          broadcast('settings:changed', settings)
+        },
+        resetTranslationRuntime: resetDeepLxTranslationRuntime
+      })
+      aiModelDiscovery = new AiModelDiscoveryService({ fetch: translationFetch })
+      aiCheckService = new AiCheckService({ fetch: translationFetch })
+      deepLxCheckService = new DeepLxCheckService({ fetch: translationFetch })
+      initializeRealtimeSubtitle()
+      await applyTranslationProxy(getSettings())
+      configureTranslationFetch(translationFetch)
+      webReader = new WebReaderManager({
+        preloadPath: PRELOAD_PATH,
+        loadRenderer: loadRendererHtml,
+        getSettings,
+        createImageSource: (view, signal) => createWebReaderImageSource(view, signal),
+        recognizeImage: async (bytes, candidate) => {
+          const settings = getSettings()
+          const dispatcher = await createOcrDispatcher(settings)
+          const ocr = await recognizeAdaptiveOcr(
+            {
+              imageBytes: bytes,
+              maxScale: settings.ocrScale,
+              language: settings.ocrLang
+            },
+            {
+              recognize: (preparedImageBytes) =>
+                dispatcher.recognize({
+                  imageBytes: preparedImageBytes,
+                  language: settings.ocrLang,
+                  timeoutMs: OCR_TIMEOUT_MS
+                  // 现代平台继续使用 settings.ocrEnginePreference；Win7 由 resolveOcrEnginePreference 强制 Tesseract。
+                }, resolveOcrEnginePreference(settings))
+            }
+          )
+          const text = cleanOcrText(ocr.text ?? '')
+          // 复用统一质量评价：噪声或明显语言不匹配的识别结果按空文本处理，
+          // 交由图片管道计入跳过，不进入翻译通道。
+          const quality = evaluateOcrQuality(ocr, settings.ocrLang)
+          if (!quality.valid || quality.languageMismatch) return { text: '', score: 0 }
+          return { text, score: quality.averageConfidence ?? Math.min(1, quality.textScore / 10) }
+        },
+        showSaveDialog: async (suggestedName) => {
+          const window = webReader?.getWindow() ?? undefined
+          const result = window
+            ? await dialog.showSaveDialog(window, {
+              title: t('webReader.exportPdf'),
+              defaultPath: suggestedName,
+              filters: [{ name: 'PDF', extensions: ['pdf'] }]
+            })
+            : await dialog.showSaveDialog({
+              title: t('webReader.exportPdf'),
+              defaultPath: suggestedName,
+              filters: [{ name: 'PDF', extensions: ['pdf'] }]
+            })
+          return {
+            canceled: result.canceled,
+            ...(result.filePath ? { filePath: result.filePath } : {})
+          }
+        },
+        writeFile: async (path, bytes) => {
+          await writeFile(path, bytes)
+        },
+        onWindowStateChanged: (open) => {
+          webReaderWindowOpen = open
+          void refreshMacOSDockVisibility()
+        },
+        onInternalWindowFocusLost: () => {
+          const focusedWindow = BrowserWindow.getFocusedWindow()
+          // 阅读器显式置前会临时提升到 screen-saver；一旦失焦就立即归还普通层级，
+          // 不能只依赖 400ms 定时器。统一回收器会忽略未被提升过的设置页。
+          lowerSettingsPanelRaiseLevel()
+          // 阅读器 blur 可能只是把焦点交给设置页或另一个自有窗口，这仍属于应用内部
+          // 切换，不能解除保护。只有焦点为空或已离开全部自有窗口时才恢复弹窗失焦语义。
+          if (focusedWindow && (focusedWindow === settingsWin || webReader?.ownsWindow(focusedWindow))) return
+          endPopupSettingsOpenGuard()
+        },
+        hasVisibleSettingsWindow: () => Boolean(
+          settingsWin && !settingsWin.isDestroyed() && settingsWin.isVisible()
+        ),
+        bringToFrontToOwnWindow: (window) => {
+          // 阅读器显式置前与设置页共用窗口级入口：普通窗口下必须 show()/focus()
+          // 激活目标窗口自身，禁止调用 app.focus() 把同应用其它窗口一起带到最前。
+          showOwnWindowForInteraction(window, { raiseLevel: true })
+        },
+        translate: async (text, sourceLang, targetLang) => {
+          const settings = legacyTranslationSettings({ ...getSettings(), sourceLang, targetLang })
+          const dingTalkCredentials = settings.dingTalkEnabled
+            ? getDingTalkConfiguration().getCredentialsSnapshot()
+            : null
+          const aiApiKey = settings.aiEnabled ? getAiConfiguration().getApiKey() : null
+          const output = await translate(
+            text,
+            settings,
+            dingTalkCredentials,
+            aiApiKey
+          )
+          if (output.translation.trim()) recordWebPageUsage(output.provider, targetLang)
+          return { translation: output.translation, provider: output.provider, channel: output.channel }
+        }
+      })
+      documentWorkspace = new DocumentWorkspaceManager({
+        preloadPath: PRELOAD_PATH,
+        loadRenderer: loadRendererHtml,
+        getDocumentPlatformCapability,
+        onWindowStateChanged: (open) => {
+          documentWorkspaceOpen = open
+          if (!open) resetDocumentWorkspaceSession()
+          void refreshMacOSDockVisibility()
+        },
+        onInternalWindowFocusLost: () => {
+          const focusedWindow = BrowserWindow.getFocusedWindow()
+          // 文档工作台是普通窗口；一旦失焦必须立即撤销可能残留的临时最高层级，
+          // 否则用户切换到其它应用后仍会被工作台遮挡。
+          lowerSettingsPanelRaiseLevel()
+          // 文档窗口失焦可能只是把焦点交给设置页、阅读器或另一个自有窗口；
+          // 只有焦点为空或已离开全部自有窗口时才解除弹窗内部切换保护。
+          if (focusedWindow && (
+            focusedWindow === settingsWin ||
+            webReader?.ownsWindow(focusedWindow) ||
+            documentWorkspace?.ownsWindow(focusedWindow)
+          )) return
+          endPopupSettingsOpenGuard()
+        },
+        hasVisibleSettingsWindow: () => Boolean(
+          settingsWin && !settingsWin.isDestroyed() && settingsWin.isVisible()
+        ),
+        bringToFrontToOwnWindow: (window) => {
+          // 文档工作台是普通可交互窗口，不需要越过当前前台应用的系统级层级。
+          // 显式入口只提升窗口自身 z-order 并聚焦，用户仍可正常切换到其它应用。
+          showOwnWindowForInteraction(window)
+        },
+        loadBounds: () => loadDocumentWindowState(
+          join(app.getPath('userData'), DOCUMENT_WINDOW_STATE_FILE)
+        ),
+        saveBounds: (bounds) => saveDocumentWindowState(
+          join(app.getPath('userData'), DOCUMENT_WINDOW_STATE_FILE),
+          bounds
+        )
+      })
+      screenshotPinManager = createScreenshotPinWindowManager({
+        preloadPath: PRELOAD_PATH,
+        loadPage: (win) => loadRendererHtml(win, 'pin.html'),
+        buildFileName: buildScreenshotSaveFileName,
+        translate: t,
+        showToast: (message, displayTimeMs, kind) => showScreenshotToast(message, displayTimeMs, kind)
+      })
+      /** 广播更新状态；参数为状态，无返回值。@author zhenghq */
+      const onStatusChanged = (status: UpdateStatus): void => broadcast('updater:status', status)
+      if (isWindows7CompatibilityRuntime()) {
+        // Win7 包不加载 electron-updater，只用 GitHub Release API 检查是否有新版 Win7 安装包。
+        const { UpdateManager } = await import('./updateManager')
+        const { Win7UpdateDriver } = await import('./win7UpdateDriver')
+        updateManager = new UpdateManager({
+          driver: new Win7UpdateDriver({
+            currentVersion: app.getVersion(),
+            fetch: translationFetch
+          }),
+          currentVersion: app.getVersion(),
+          enabled: app.isPackaged,
+          // manual 模式发现新版后由 UpdateManager 设置 updateAction: 'open-release'。
+          installMode: 'manual',
+          releaseUrl: 'https://github.com/zhq734/translation/releases/latest',
+          isOnline: () => net.isOnline(),
+          getTranslator: () => mainI18n?.translator ?? createTranslator('zh-CN'),
+          openExternal: (url) => shell.openExternal(url),
+          onStatusChanged
+        })
+      } else if (portableRuntimeInfo.enabled) {
+        const { createPortableUpdateManager } = await import('./portableUpdater')
+        updateManager = await createPortableUpdateManager(onStatusChanged)
+      } else {
+        const { createApplicationUpdateManager } = await import('./updater')
+        updateManager = await createApplicationUpdateManager(
+          onStatusChanged,
+          // electron-updater 的日志（含离线时的 ERR_INTERNET_DISCONNECTED）统一汇入
+          // 主进程日志层，不再由 electron-updater 直接输出到 console 刷屏。
+          // @author zhenghq
+          { warn: (message) => appLogger.append('warn', [message], 'electron-updater') }
+        )
+      }
+      if (!updateManagerInitialization) createUpdateManagerGate()
+      resolveUpdateManagerInitialization?.()
+      console.log(
+        '[main] 启动完成 autoTrigger =',
+        getSettings().triggerMode === 'auto',
+        'triggerMode =',
+        getSettings().triggerMode,
+        'hotkey =',
+        getSettings().hotkey,
+        'proxyMode =',
+        getSettings().proxyMode
+      )
+      if (updateManager) broadcast('updater:status', updateManager.getStatus())
+      broadcast('settings:changed', getSettings())
+      const snapshot = getRealtimeSubtitleController()?.snapshot() ??
+        unsupportedRealtimeSubtitleSnapshot ??
+        createUnsupportedRealtimeSubtitleSnapshot('unsupported-platform')
+      broadcast('subtitle:update', snapshot)
+      // 避免自动更新网络请求与应用首次启动初始化争用资源。
+      setTimeout(() => void checkForApplicationUpdates(), UPDATE_CHECK_DELAY_MS)
+      // 启动后检测权限：若已开启始终自动翻译但未授权，主动引导。
+      setTimeout(() => void warnIfNoAccessibility(), 1500)
+      // 避免安装/升级通知网络请求与启动初始化争用资源；失败静默且不阻塞。
+      setTimeout(() => void maybeSendInstallUpgradeNotification(), 1_500)
+      prewarmScreenshotRuntime()
+    } catch (error) {
+      if (!updateManagerInitialization) createUpdateManagerGate()
+      rejectUpdateManagerInitialization?.(error)
+      throw error
+    }
+  })()
+  deferredStartupServices = initialization
+  return initialization
 }
 
 /**
@@ -1906,18 +2895,59 @@ function registerGlobalShortcuts(settings: Settings): void {
  * @author zhenghq
  */
 function onGlobalShortcut(accelerator: string): void {
+  if (!applicationServicesGate.isReady()) {
+    void whenApplicationServicesReady(() => onGlobalShortcut(accelerator)).catch((error: unknown) => {
+      appLogger.append('warn', [
+        `[startup] shortcut action dropped: ${error instanceof Error ? error.message : String(error)}`
+      ], 'main')
+    })
+    return
+  }
   const settings = getSettings()
   if (accelerator === settings.hotkey) {
     onHotkey()
   } else if (accelerator === settings.ocrHotkey) {
     onOcrHotkey()
+  } else if (accelerator === settings.ocrQuickHotkey) {
+    onOcrQuickHotkey()
   } else if (accelerator === settings.manualTranslationHotkey) {
     void openManualTranslation()
   } else if (accelerator === settings.webReaderHotkey) {
     openWebReaderFromShortcut()
   } else if (accelerator === settings.documentTranslationHotkey) {
     openDocumentWorkspaceFromShortcut()
+  } else if (accelerator === settings.realtimeSubtitleHotkey) {
+    toggleRealtimeSubtitleFromShortcut()
   }
+}
+
+/**
+ * 通过全局快捷键切换实时字幕，并在后台服务未就绪时等待后重放。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function toggleRealtimeSubtitleFromShortcut(): void {
+  if (!applicationServicesGate.isReady()) {
+    void whenApplicationServicesReady(() => toggleRealtimeSubtitleFromShortcut()).catch((error: unknown) => {
+      appLogger.append('warn', [
+        `[startup] subtitle shortcut dropped: ${error instanceof Error ? error.message : String(error)}`
+      ], 'main')
+    })
+    return
+  }
+  const controller = getRealtimeSubtitleController()
+  if (controller) {
+    try {
+      controller.toggle()
+    } catch (error) {
+      console.error('[subtitle] 快捷键切换失败:', error instanceof Error ? error.message : error)
+    }
+    return
+  }
+  dialog.showErrorBox(
+    t('settings.realtimeSubtitle.title'),
+    t('settings.realtimeSubtitle.error.unsupportedPlatform')
+  )
 }
 
 /**
@@ -1926,9 +2956,13 @@ function onGlobalShortcut(accelerator: string): void {
  * @author zhenghq
  */
 function onHotkey(): void {
+  // 快捷键取词和拖拽/双击一样可能发生在设置页已切到后台之后。若不先隐藏
+  // 设置页，后续读取弹窗显隐和复制前交还 key window 仍可能让系统重选它。
+  suspendSettingsWindowForExternalSelection()
+  documentWorkspace?.suspendForExternalSelection(process.platform)
   latestSelectionGesture += 1
-  markHotkeyTrigger()
   selectionCapture.markEntry('hotkey')
+  beginSelectionFocusLease()
   invalidateSelectionFlowWithFocusCleanup()
   const interactionToken = selectionInteraction.beginTranslation()
   hideSelectionButton()
@@ -1979,7 +3013,7 @@ function onHotkey(): void {
       if (!selectionInteraction.isCurrent(interactionToken)) return
       if (popupCloseVersion !== getPopupCloseVersion()) return
       selectionCapture.setWindowContext(lastSelectionWindowContext)
-      void queueSelectionTranslation(undefined, interactionToken, false, popupCloseVersion)
+      void queueSelectionTranslation(undefined, interactionToken, false, popupCloseVersion, 'hotkey')
     })
     return
   }
@@ -1991,13 +3025,13 @@ function onHotkey(): void {
         // 旧定时器必须先确认本次交互仍持有所有权，再启动取词；否则会绕过
         // queueSelectionTranslation() 的延迟 token 校验，干扰新的取词流程。
         if (!selectionInteraction.isCurrent(interactionToken)) return
-        void queueSelectionTranslation(undefined, interactionToken, true, popupCloseVersion)
+        void queueSelectionTranslation(undefined, interactionToken, true, popupCloseVersion, 'hotkey')
       },
       captureDelay
     )
     return
   }
-  void queueSelectionTranslation(undefined, interactionToken, false, popupCloseVersion)
+  void queueSelectionTranslation(undefined, interactionToken, false, popupCloseVersion, 'hotkey')
 }
 
 /**
@@ -2008,6 +3042,28 @@ function onHotkey(): void {
 function onOcrHotkey(): void {
   latestSelectionGesture += 1
   hideSelectionButton()
+  requestOcrSelection(false)
+}
+
+/**
+ * 响应快捷 OCR 快捷键并打开自动翻译框选窗口。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function onOcrQuickHotkey(): void {
+  latestSelectionGesture += 1
+  hideSelectionButton()
+  requestOcrSelection(true)
+}
+
+/**
+ * 记录本次 OCR 框选模式并打开覆盖窗口。
+ * @param autoTranslate 是否在首次有效框选松开后自动识别并翻译。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function requestOcrSelection(autoTranslate: boolean): void {
+  nextOcrSelectionAutoTranslate = autoTranslate
   void openOcrSelection()
 }
 
@@ -2102,6 +3158,26 @@ function isPointInsideVisibleSettingsWindow(point: { x: number; y: number }): bo
 }
 
 /**
+ * 判断可见设置窗口能否作为本次指针点击的真实目标。
+ *
+ * 后台设置窗口可能仍保持可见并与 Chrome/IntelliJ 的划词区域重叠，仅按矩形
+ * 命中会在外部划词时误调用 setFocusable(true)，让 macOS 立即把设置页提到最前。
+ * 只有应用激活事件确认本应用在最前，且设置页确实是当前 key window 时，
+ * 全局钩子才能把本次按下视为设置页点击。应用刚切换、焦点尚未同步的首次点击
+ * 由设置页 renderer 的 pointerdown 回执兜底，不依赖全局矩形。
+ * @param point 待判断的屏幕坐标。
+ * @returns 本次按下可安全视为设置页真实点击时返回 true。
+ * @author zhenghq
+ */
+function canTreatVisibleSettingsWindowAsPointerTarget(point: { x: number; y: number }): boolean {
+  if (!isPointInsideVisibleSettingsWindow(point)) return false
+  if (process.platform !== 'darwin') return true
+  return isMacAppActiveByEvents() && Boolean(
+    settingsWin && !settingsWin.isDestroyed() && settingsWin.isFocused()
+  )
+}
+
+/**
  * 判断屏幕坐标是否落在当前可见的网页阅读器窗口内部。
  *
  * 阅读器的 focus 事件可能晚于全局 mousedown 到达，此时 `isFocused()` 仍为 false，
@@ -2153,22 +3229,32 @@ function describeSuppressedOwnWindowHit(point: { x: number; y: number }): string
 /**
  * 安排一次选区处理动作；按钮模式显示图标，支持快速预取的平台后台只读取词。
  * @param anchor 选区按钮或翻译弹窗使用的屏幕锚点。
+ * @param selectionPoint 本次划选的真实鼠标起点，用于区分同窗口内的多个选区。
  * @returns 无返回值。
  * @author zhenghq
  */
-function scheduleSelectionAction(anchor: { x: number; y: number }): void {
-  // 划词属于内部交互：先续期 activate 抑制租约并回收设置页临时置顶层级，
-  // 避免鼠标抬起后的内部 activate 或残留 screen-saver 层级把设置页顶到最前。
-  suppressSelectionActivationWindowGap()
+function scheduleSelectionAction(anchor: { x: number; y: number }, selectionPoint: { x: number; y: number }): void {
+  // 外部划词开始前把后台设置页移出窗口服务器候选集合；仅设置不可聚焦或回收
+  // 最高层级仍会让弹窗显隐、复制前交还和迟到 activate 重新选中普通窗口。
+  suspendSettingsWindowForExternalSelection()
+  documentWorkspace?.suspendForExternalSelection(process.platform)
+  // 划词属于内部交互：先在旧保护状态内实际回收设置页临时置顶层级，再续期
+  // activate 抑制租约。反序会让回收器看到新保护期而只清空登记，窗口仍保持
+  // screen-saver 层级，随后任何内部 activate 都可能把设置页顶到最前。
   lowerSettingsPanelRaiseLevel()
+  suppressSelectionActivationWindowGap()
+  // 真机日志此前只能看到 initial-launch-final 的 isAlwaysOnTop=true，无法确认
+  // 划词开始时层级是否真的已回收。这里同步记录降级后的真实窗口状态，便于排查
+  // 普通窗口仍被 screen-saver 层级或残留焦点带到前台的问题。
+  logSettingsPanelBringToFront('selection-start-lowered')
   const gestureId = ++latestSelectionGesture
+  beginSelectionFocusLease()
   invalidateSelectionFlowWithFocusCleanup()
   selectionCapture.invalidate()
   hideSelectionButton()
   lastSelectionAnchor = anchor
   const action = decideSelectionAction(isPopupVisible(), getSettings().triggerMode)
   if (action === 'ignore') return
-
   // 记录本次划词时用户正在使用的源应用与源窗口：结果弹窗在 macOS 上会以
   // show() 激活本应用，隐藏时必须把前台交还给这个应用/窗口，否则下一次取词的
   // Command+C 会打在本应用或微信错误窗口上而超时。必须在显示“译”按钮 /
@@ -2186,6 +3272,7 @@ function scheduleSelectionAction(anchor: { x: number; y: number }): void {
       windowNumber: recorded.snapshot.windowNumber,
       bounds: recorded.snapshot.bounds,
       titleFingerprint: recorded.snapshot.titleFingerprint,
+      selectionPoint: { x: selectionPoint.x, y: selectionPoint.y },
       windowLocate: recorded.snapshot.windowLocate,
       // 入口层若已执行精确交还，复制链路不得再次激活同一窗口。
       windowActivationSettled: false
@@ -2222,6 +3309,14 @@ function scheduleSelectionAction(anchor: { x: number; y: number }): void {
  * @author zhenghq
  */
 function handleSelectionGesture(gesture: SelectionGesture): void {
+  if (!applicationServicesGate.isReady()) {
+    void whenApplicationServicesReady(() => handleSelectionGesture(gesture)).catch((error: unknown) => {
+      appLogger.append('warn', [
+        `[startup] selection gesture dropped: ${error instanceof Error ? error.message : String(error)}`
+      ], 'main')
+    })
+    return
+  }
   const ocrActive = selectionInteraction.snapshot().state === 'ocr-selecting' || isOcrSelectionVisible()
   const focusedOwnWindow = isSelectionGestureInsideOwnWindows(gesture, getFocusedOwnWindowBounds())
   const popupHit = isPointInsidePopup(gesture.start) || isPointInsidePopup(gesture.end)
@@ -2244,7 +3339,7 @@ function handleSelectionGesture(gesture: SelectionGesture): void {
     if (!settings.doubleClickSelectionButtonEnabled) return
   }
 
-  scheduleSelectionAction(gesture.anchor)
+  scheduleSelectionAction(gesture.anchor, gesture.start)
 }
 
 /**
@@ -2266,6 +3361,14 @@ function handleSelectionPointerDown(point: { x: number; y: number }, button = 1)
   // 进入分类或内部窗口兜底，弹窗可能被提前隐藏，后续 IPC 失去宿主窗口，
   // 表现为第二次点击直接关闭。弹窗自身命中必须在分类前短路。
   if (popupHit && primaryButton) return 'ignore'
+  // 后台收尾不再自动恢复 setFocusable(true)，直接点击仍可见的设置页就是显式
+  // 恢复入口。必须早于分类与外部点击兜底，否则设置页可能保持不可聚焦，或被
+  // 误判为弹窗外部点击。弹窗自身命中已在上方优先返回，不影响内部窗口切换。
+  if (primaryButton && canTreatVisibleSettingsWindowAsPointerTarget(point)) {
+    forceRestoreSettingsWindowFocus(process.platform, settingsWin)
+    releaseSelectionFocusLease()
+    return 'ignore'
+  }
   // 设置窗口的 focus 事件可能晚于全局 mousedown 到达，此时 isFocused() 仍为 false，
   // 点击设置页会被误分类为弹窗外部点击并关闭翻译弹窗。处于设置打开保护期时，
   // 直接按可见矩形把这次按下识别为应用内点击。这里不能叠加应用激活事件门禁：
@@ -2323,6 +3426,7 @@ function handleSelectionPointerDown(point: { x: number; y: number }, button = 1)
   invalidateSelectionFlowWithFocusCleanup()
   selectionCapture.invalidate()
   hideSelectionButton()
+  releaseSelectionFocusLeaseIfIdle()
   return primaryButton ? 'track' : 'ignore'
 }
 
@@ -2336,6 +3440,7 @@ function handleCopyShortcut(): void {
   invalidateSelectionFlowWithFocusCleanup()
   selectionCapture.invalidate()
   hideSelectionButton()
+  releaseSelectionFocusLeaseIfIdle()
 }
 
 /**
@@ -2348,6 +3453,7 @@ function handlePasteShortcut(): void {
   invalidateSelectionFlowWithFocusCleanup()
   selectionCapture.invalidate()
   hideSelectionButton()
+  releaseSelectionFocusLeaseIfIdle()
 }
 
 /**
@@ -2401,6 +3507,7 @@ function showSelectionReadingPopup(anchor?: { x: number; y: number }): number {
  * @param interactionToken 已经取得所有权的交互 token；省略时创建新的翻译流程。
  * @param directCapture 是否跳过原生直读并直接执行复制取词。
  * @param popupCloseVersion 读取弹窗显示时的关闭版本；变化后丢弃异步结果。
+ * @param usageOrigin 快捷键发起时显式指定，避免后续划词翻译误计为快捷键。
  * @returns 取词与翻译流程安排完成后的 Promise。
  * @author zhenghq
  */
@@ -2408,11 +3515,11 @@ async function queueSelectionTranslation(
   anchor?: { x: number; y: number },
   interactionToken?: number,
   directCapture = false,
-  popupCloseVersion?: number
+  popupCloseVersion?: number,
+  usageOrigin?: 'hotkey'
 ): Promise<void> {
   if (selectionInteraction.snapshot().state === 'ocr-selecting') return
-  if (popupCloseVersion !== undefined &&
-      popupCloseVersion !== getPopupCloseVersion()) return
+  if (popupCloseVersion !== undefined && popupCloseVersion !== getPopupCloseVersion()) return
   const token = interactionToken ?? selectionInteraction.beginTranslation()
   // 按钮/自动入口可能在窗口快照尚未完成时启动：有界等待最新任务，并把快照
   // 重新写入协调器。协调器会在 enqueue 时复制上下文，晚到的异步写入不能
@@ -2420,6 +3527,7 @@ async function queueSelectionTranslation(
   if (selectionWindowSnapshotGestureId === latestSelectionGesture) {
     await waitForSelectionWindowSnapshot(selectionWindowSnapshotTask)
   }
+  if (!selectionInteraction.isCurrent(token)) return
   selectionCapture.setWindowContext(lastSelectionWindowContext)
   // 自动模式取词不经过 showSelectionReadingPopup()：上一个常驻翻译弹窗、设置页
   // 或网页阅读器等任意自有窗口都可能仍持有 macOS key window，此时注入的
@@ -2442,8 +3550,7 @@ async function queueSelectionTranslation(
     // 避免复制键仍落在自有弹窗上。等待期间交互可能被取消或关闭，必须复核后再继续。
     await waitFor(POPUP_FOREGROUND_RESTORE_SETTLE_MS)
     if (!selectionInteraction.isCurrent(token)) return
-    if (popupCloseVersion !== undefined &&
-        popupCloseVersion !== getPopupCloseVersion()) {
+    if (popupCloseVersion !== undefined && popupCloseVersion !== getPopupCloseVersion()) {
       // 等待期间弹窗被关闭：本次取词已失效，按既有取消语义释放交互 token，
       // 避免读取弹窗已关闭却仍残留 capturing 状态。
       releaseSelectionInteraction(token)
@@ -2455,13 +3562,12 @@ async function queueSelectionTranslation(
     : selectionCapture.capture(anchor)
   void capture.then((result) => {
     if (!selectionInteraction.isCurrent(token)) return
-    if (popupCloseVersion !== undefined &&
-        popupCloseVersion !== getPopupCloseVersion()) {
+    if (popupCloseVersion !== undefined && popupCloseVersion !== getPopupCloseVersion()) {
       releaseSelectionInteraction(token)
       return
     }
     if (result) {
-      handleSelectionCaptureResult(result, token)
+      handleSelectionCaptureResult(result, token, false, usageOrigin)
       return
     }
     // 取词被取消或覆盖时结果为 null：读取状态弹窗没有后续结果可以收尾，
@@ -2488,6 +3594,7 @@ async function translateSelectionButton(): Promise<void> {
   setPendingMacOSCommandWasDown(false)
   // 点击“译”按钮同样属于划词内部流程，续期租约覆盖弹窗显隐带来的 activate。
   suppressSelectionActivationWindowGap()
+  beginSelectionFocusLease()
   selectionCapture.markEntry('button')
   const interactionToken = selectionInteraction.beginButtonCapture()
   if (interactionToken === null) return
@@ -2495,6 +3602,7 @@ async function translateSelectionButton(): Promise<void> {
   // 快速点击按钮时窗口快照可能仍在读取；等待任务按自身硬超时结束，随后复用
   // 已记录的窗口上下文，确保 AX 直读与复制前窗口激活使用同一目标窗口。
   await waitForSelectionWindowSnapshot(selectionWindowSnapshotTask)
+  if (!selectionInteraction.isCurrent(interactionToken)) return
   selectionCapture.setWindowContext(lastSelectionWindowContext)
   latestSelectionGesture += 1
   hideSelectionButton()
@@ -2540,8 +3648,7 @@ async function translateSelectionButton(): Promise<void> {
     if (!selectionInteraction.isCurrent(interactionToken) ||
         popupCloseVersion !== getPopupCloseVersion()) return
     const result = consumption.result ?? await selectionCapture.captureFromButton(anchor)
-    if (!selectionInteraction.isCurrent(interactionToken) ||
-        popupCloseVersion !== getPopupCloseVersion()) return
+    if (!selectionInteraction.isCurrent(interactionToken) || popupCloseVersion !== getPopupCloseVersion()) return
     selectionCapture.invalidate()
     if (result) handleSelectionCaptureResult(result, interactionToken, true)
     else hidePopup(true, 'capture-null')
@@ -2557,14 +3664,16 @@ async function translateSelectionButton(): Promise<void> {
  * 处理取词结果，统一展示权限错误、空选区提示或启动翻译。
  * @param result 选中文字捕获结果。
  * @param interactionToken 当前取词流程 token；省略时仅处理结果而不管理交互状态。
- * @param trackMacCopyTimeout 是否追踪 macOS 按钮复制兜底的连续超时。
+ * @param trackMacCopyTimeout 是否追踪 macOS 按钮复制兜底的超时。
+ * @param usageOrigin 可选的快捷键统计来源。
  * @returns 无返回值。
  * @author zhenghq
  */
 function handleSelectionCaptureResult(
   result: SelectionCaptureResult,
   interactionToken?: number,
-  trackMacCopyTimeout = false
+  trackMacCopyTimeout = false,
+  usageOrigin?: 'hotkey'
 ): void {
   const shouldAutoRepairHiServices = trackMacCopyTimeout && recordCaptureOutcome(result)
   if (result.error) {
@@ -2599,16 +3708,35 @@ function handleSelectionCaptureResult(
   if (interactionToken !== undefined) {
     selectionInteraction.transition(interactionToken, 'translating')
   }
-  void translateText(result.text, result.anchor, undefined, 'selection', interactionToken)
+  void translateText(result.text, result.anchor, undefined, 'selection', interactionToken, undefined, usageOrigin)
 }
-
+/** 清空当前划词或截图翻译及在途请求，不关翻译窗或删历史；无参数，返回旧请求序号屏障。@author zhenghq */
+function clearSelectionTranslation(): number {
+  latestSelectionGesture += 1
+  invalidateSelectionFlowWithFocusCleanup()
+  hideSelectionButton()
+  selectionCapture.invalidate()
+  if (latestTranslationOrigin === 'selection' || latestTranslationOrigin === 'ocr') {
+    ++latestTranslationRequest
+    translationRequestLifecycle.cancel()
+  }
+  lastSelectedText = ''
+  lastSelectionAnchor = undefined
+  if (latestTranslationOrigin === 'ocr') {
+    lastOcrText = ''
+    lastOcrAnchor = undefined
+  }
+  return latestTranslationRequest
+}
 /**
  * 翻译指定文本，并使用请求序号和关闭版本阻止旧结果覆盖新结果或重新打开已关闭弹窗。
  * @param text 待翻译文本。
  * @param anchor 首次展示弹窗时使用的选区锚点。
  * @param preferences 可选的语言偏好。
- * @param origin 翻译来源。
+ * @param origin 当前展示来源；仅划词使用用户通道排序，其他来源沿用兼容策略。
  * @param interactionToken 当前选区交互 token；省略时不释放选区交互状态。
+ * @param historyOrigin 写入统一历史时使用的来源；默认与展示来源一致。
+ * @param usageOrigin 使用量统计来源；快捷键单独计数，其余默认随历史来源。
  * @returns 翻译流程完成后的 Promise。
  * @author zhenghq
  */
@@ -2617,25 +3745,30 @@ async function translateText(
   anchor?: { x: number; y: number },
   preferences?: { sourceLang: string; targetLang: string },
   origin: TranslationOrigin = 'selection',
-  interactionToken?: number
+  interactionToken?: number,
+  historyOrigin: TranslationOrigin = origin,
+  usageOrigin: TranslationOrigin | 'hotkey' = historyOrigin
 ): Promise<void> {
+  if (!applicationServicesGate.isReady()) {
+    return whenApplicationServicesReady(() => translateText(text, anchor, preferences, origin, interactionToken, historyOrigin, usageOrigin))
+  }
   const settings = getSettings()
   const sourcePreference = preferences?.sourceLang ?? settings.sourceLang
   const targetPreference = preferences?.targetLang ?? settings.targetLang
   const pair = resolveLanguagePair(text, sourcePreference, targetPreference)
   const requestSettings: Settings = {
-    ...settings,
+    ...(origin === 'selection' ? settings : legacyTranslationSettings(settings, origin === 'manual')),
     sourceLang: pair.sourceLang,
     targetLang: pair.targetLang
   }
   const requestId = ++latestTranslationRequest
+  const abortController = translationRequestLifecycle.begin()
+  latestTranslationOrigin = origin
   const closeVersion = getPopupCloseVersion()
-
   if (origin === 'selection') {
     lastSelectedText = text
     if (anchor) lastSelectionAnchor = anchor
   }
-
   showPopup(
     {
       ok: true,
@@ -2657,7 +3790,6 @@ async function translateText(
     // 竞争并产生迟到的 blur；等最终翻译结果到达后再激活，避免弹窗一闪即关。
     origin !== 'selection'
   )
-
   try {
     const dingTalkCredentials = settings.dingTalkEnabled
       ? getDingTalkConfiguration().getCredentialsSnapshot()
@@ -2665,11 +3797,9 @@ async function translateText(
     const aiApiKey = settings.aiEnabled ? getAiConfiguration().getApiKey() : null
     let deltaSequence = 0
     const output = await translateStream(
-      text,
-      requestSettings,
-      dingTalkCredentials,
-      aiApiKey,
+      text, requestSettings, dingTalkCredentials, aiApiKey,
       {
+        signal: abortController.signal,
         onDelta: (delta) => {
           if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
           const payload: TranslateDeltaPayload = {
@@ -2685,12 +3815,15 @@ async function translateText(
       }
     )
     if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
-    recordTranslationUsage(origin, output.provider)
+    if (output.translation.trim()) recordTranslationUsage(usageOrigin, output.provider, pair.targetLang)
+    const historyEntry = await translationHistory.record(text, output, pair, historyOrigin)
+    if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
     showPopup(
       {
         ok: true,
         origin,
         requestId,
+        historyId: historyEntry?.id,
         original: text,
         translation: output.translation,
         detectedLang: output.detectedLang,
@@ -2700,12 +3833,12 @@ async function translateText(
         targetPreference,
         provider: output.provider,
         channel: output.channel,
+        channelId: output.channelId,
         ocrText: origin === 'ocr' ? text : undefined,
         ocrRawText: origin === 'ocr' ? text : undefined,
         ocrEngine: origin === 'ocr' ? lastOcrEngine : undefined
       },
-      settings.autoHideMs,
-      anchor
+      settings.autoHideMs, anchor
     )
   } catch (e) {
     if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
@@ -2717,6 +3850,7 @@ async function translateText(
       { origin, requestId, original: text }
     )
   } finally {
+    translationRequestLifecycle.finish(abortController)
     if (interactionToken !== undefined) releaseSelectionInteraction(interactionToken)
   }
 }
@@ -2775,6 +3909,9 @@ function handleTranslateError(
  * @author zhenghq
  */
 async function openManualTranslation(): Promise<void> {
+  if (!applicationServicesGate.isReady()) {
+    return whenApplicationServicesReady(() => openManualTranslation())
+  }
   // 托盘入口触发时本应用未必已在前台：弹窗 show() 会激活应用，
   // 若没有源应用记录，关闭弹窗时系统会把设置页提升为 key window 顶到最前。
   await rememberFrontmostAppIfInactiveAsync()
@@ -2783,34 +3920,15 @@ async function openManualTranslation(): Promise<void> {
 }
 
 /**
- * 计算覆盖所有显示器的 OCR 框选窗口边界。
- * @returns 覆盖全部显示器的矩形。
- * @author zhenghq
- */
-function getOcrSelectionWindowBounds(): CaptureBounds {
-  const displays = screen.getAllDisplays()
-  return displays.reduce((area, display) => {
-    const bounds = display.bounds
-    const x1 = Math.min(area.x, bounds.x)
-    const y1 = Math.min(area.y, bounds.y)
-    const x2 = Math.max(area.x + area.width, bounds.x + bounds.width)
-    const y2 = Math.max(area.y + area.height, bounds.y + bounds.height)
-    return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 }
-  }, { ...screen.getPrimaryDisplay().bounds })
-}
-
-/**
- * 创建或返回 OCR 框选透明覆盖窗口。
+ * 创建或返回 OCR 框选窗口；首开只分配目标显示器的窗口表面。
+ * @param bounds 当前显示器的边界。
  * @returns OCR 框选窗口。
  * @author zhenghq
  */
-function getOcrSelectionWindow(): BrowserWindow {
+function getOcrSelectionWindow(bounds: CaptureBounds): BrowserWindow {
   if (ocrSelectionWin && !ocrSelectionWin.isDestroyed()) return ocrSelectionWin
   ocrSelectionWin = new BrowserWindow({
-    // 创建时就铺满全部显示器：Electron 默认以 800×600 创建窗口，若等到显示前才
-    // setBounds 撑到全屏，Windows 会把这次尺寸变化渲染成「由小放大」的动作，
-    // 空快照画布合成出的黑块也随之放大闪过。创建即全屏后窗口从第一帧就是最终尺寸。
-    ...getOcrSelectionWindowBounds(),
+    ...bounds,
     show: false,
     frame: false,
     transparent: true,
@@ -2846,12 +3964,13 @@ function getOcrSelectionWindow(): BrowserWindow {
   // （翻译流程正是先隐藏覆盖窗口、再裁剪快照），因此 hide MUST NOT 释放当前会话快照，
   // 否则 Windows 上同步派发的 hide 事件会让紧随其后的裁剪取不到图，报「截图已失效」。
   // 快照的释放只属于 closed、取消、完成、新会话与采集失败等真正的会话终止点。
-  ocrSelectionWin.on('hide', () => {
+  const win = ocrSelectionWin
+  win.on('hide', () => {
     handleOcrSelectionWindowHide({
       resolveReady: resolveOcrSelectionReady,
       clearActiveRequests: () => activeScreenshotOcrRequests.clear(),
       restoreSelectionListener: restoreSelectionListenerAfterOcr
-    })
+    }, ocrSelectionWindowShownSessions.get(win), ocrSelectionSessionSeq, win.isVisible())
   })
   ocrSelectionWin.on('closed', () => {
     ocrSelectionWin = null
@@ -2866,12 +3985,13 @@ function getOcrSelectionWindow(): BrowserWindow {
     })
   })
   ocrSelectionWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  if (process.env['ELECTRON_RENDERER_URL']) {
-    ocrSelectionWin.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/selection.html`)
-  } else {
-    ocrSelectionWin.loadFile(join(__dirname, '../renderer/selection.html'))
-  }
-  return ocrSelectionWin
+  const load = process.env['ELECTRON_RENDERER_URL']
+    ? win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/selection.html`)
+    : win.loadFile(join(__dirname, '../renderer/selection.html'))
+  ocrSelectionWindowReadyPromises.set(win, load)
+  // ready 门禁负责把失败交给当前会话；这里防止窗口提前关闭时出现未处理拒绝。
+  void load.catch(() => undefined)
+  return win
 }
 
 /**
@@ -2924,47 +4044,12 @@ function isOcrSelectionVisible(): boolean {
  */
 function whenOcrSelectionWindowReady(win: BrowserWindow): Promise<void> {
   if (win.isDestroyed()) return Promise.reject(new Error('ocr-overlay-destroyed'))
-  if (!win.webContents.isLoading()) return Promise.resolve()
-  const existing = ocrSelectionWindowReadyPromises.get(win)
-  if (existing) return existing
-
-  const ready = new Promise<void>((resolve, reject) => {
-    let settled = false
-    const cleanup = (): void => {
-      win.webContents.removeListener('did-finish-load', onFinish)
-      win.webContents.removeListener('did-fail-load', onFail)
-      win.removeListener('closed', onClosed)
-      ocrSelectionWindowReadyPromises.delete(win)
-    }
-    const succeed = (): void => {
-      if (settled) return
-      settled = true
-      cleanup()
-      resolve()
-    }
-    const fail = (error: Error): void => {
-      if (settled) return
-      settled = true
-      cleanup()
-      reject(error)
-    }
-    const onFinish = (): void => succeed()
-    const onFail = (_event: Electron.Event, errorCode: number, errorDescription: string): void => {
-      fail(new Error(`ocr-overlay-load-failed:${errorCode}:${errorDescription}`))
-    }
-    const onClosed = (): void => fail(new Error('ocr-overlay-closed'))
-
-    win.webContents.once('did-finish-load', onFinish)
-    win.webContents.once('did-fail-load', onFail)
-    win.once('closed', onClosed)
-  })
-  ocrSelectionWindowReadyPromises.set(win, ready)
-  return ready
+  return ocrSelectionWindowReadyPromises.get(win) ?? Promise.reject(new Error('ocr-overlay-load-not-started'))
 }
 
 /**
  * 创建或返回独立的截图动作提示窗口。
- * 提示窗口与截图覆盖层解耦：截图窗口关闭后提示仍独立存活，到时间后自行隐藏。
+ * 提示窗口与截图覆盖层解耦：提示到期后销毁窗口并释放渲染器。
  * @returns 截图提示窗口。
  * @author zhenghq
  */
@@ -3008,12 +4093,14 @@ function getScreenshotToastWindow(): BrowserWindow {
     selectionListenerController.resume('screenshot-toast')
   })
   screenshotToastWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  if (process.env['ELECTRON_RENDERER_URL']) {
-    screenshotToastWin.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/toast.html`)
-  } else {
-    screenshotToastWin.loadFile(join(__dirname, '../renderer/toast.html'))
-  }
-  return screenshotToastWin
+  const win = screenshotToastWin
+  const load = process.env['ELECTRON_RENDERER_URL']
+    ? win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/toast.html`)
+    : win.loadFile(join(__dirname, '../renderer/toast.html'))
+  void load.catch(() => {
+    if (!win.isDestroyed()) win.destroy()
+  })
+  return win
 }
 
 /**
@@ -3032,8 +4119,21 @@ function showScreenshotToast(
 ): void {
   // 在异步 Toast 渲染和尺寸测量前立即暂停，避免截图窗口关闭时“译”图标闪现。
   selectionListenerController.pause('screenshot-toast')
-  const win = getScreenshotToastWindow()
+  let win: BrowserWindow
+  try {
+    win = getScreenshotToastWindow()
+  } catch (error) {
+    selectionListenerController.resume('screenshot-toast')
+    console.warn('[ocr] 截图提示创建失败', error)
+    return
+  }
+  if (screenshotToastHideTimer) clearTimeout(screenshotToastHideTimer)
+  const pendingTimer = setTimeout(() => {
+    if (!win.isDestroyed()) win.destroy()
+  }, 5000)
+  screenshotToastHideTimer = pendingTimer
   const show = (): void => {
+    if (win.isDestroyed() || screenshotToastHideTimer !== pendingTimer) return
     win.webContents.send('screenshot-toast:show', { message, kind, displayTimeMs })
   }
   if (win.webContents.isLoading()) {
@@ -3071,11 +4171,7 @@ function handleScreenshotToastShowWindow(value: unknown): void {
   win.setBounds({ x, y, width, height })
   win.showInactive()
   screenshotToastHideTimer = setTimeout(() => {
-    if (screenshotToastWin && !screenshotToastWin.isDestroyed()) {
-      screenshotToastWin.hide()
-    }
-    screenshotToastHideTimer = null
-    selectionListenerController.resume('screenshot-toast')
+    if (!win.isDestroyed()) win.destroy()
   }, displayTimeMs)
 }
 
@@ -3104,6 +4200,44 @@ function restoreSelectionListenerAfterOcr(interactionToken?: number): void {
   const token = ocrInteractionToken
   ocrInteractionToken = null
   if (token !== null) releaseSelectionInteraction(token)
+  scheduleOcrSelectionRelease()
+}
+
+/**
+ * 确认截图窗口不再承载抓帧、选区、裁剪或复制保存流程。
+ * @returns 窗口可安全销毁时为 true。
+ * @author zhenghq
+ */
+function canReleaseOcrSelectionWindow(): boolean {
+  return ocrInteractionToken === null && latestOcrSnapshot === null && !ocrPreviewCaptureInFlight &&
+    activeScreenshotOcrRequests.size === 0 && !isOcrSelectionVisible()
+}
+
+/**
+ * 回收闲置覆盖窗口，不影响尚未消费的整屏快照。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function releaseIdleOcrSelectionWindow(): void {
+  if (canReleaseOcrSelectionWindow() && ocrSelectionWin && !ocrSelectionWin.isDestroyed()) {
+    ocrSelectionWin.destroy()
+  }
+}
+
+/**
+ * 为连续截图预留短暂复用期，然后回收隐藏的覆盖窗口。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function scheduleOcrSelectionRelease(): void {
+  if (ocrSelectionIdleTimer) clearTimeout(ocrSelectionIdleTimer)
+  ocrSelectionIdleTimer = null
+  if (!ocrSelectionWin || !canReleaseOcrSelectionWindow()) return
+  ocrSelectionIdleTimer = setTimeout(() => {
+    ocrSelectionIdleTimer = null
+    releaseIdleOcrSelectionWindow()
+  }, OCR_SELECTION_IDLE_MS)
+  ocrSelectionIdleTimer.unref()
 }
 
 /**
@@ -3120,6 +4254,7 @@ function hideOcrSelectionWindow(): boolean {
     ocrSelectionWin.setSimpleFullScreen(false)
   }
   ocrSelectionWin?.hide()
+  scheduleOcrSelectionRelease()
   return wasVisible
 }
 
@@ -3136,7 +4271,7 @@ function isCurrentOcrCapture(token: number): boolean {
 }
 
 /**
- * 向已经 ready 的 OCR 覆盖窗口发送事件；页面未 ready 时直接跳过，避免各事件分别积压回调。
+ * 向当前 OCR 会话发送事件；开始事件由调用方等待导航，显示与快照由 Renderer 回执放行。
  * @param win 覆盖窗口。
  * @param channel IPC 频道名。
  * @param payload 事件负载。
@@ -3146,8 +4281,7 @@ function isCurrentOcrCapture(token: number): boolean {
 function sendToOcrSelectionWindow(win: BrowserWindow, channel: string, payload: unknown): void {
   if (win.isDestroyed()) return
   const sessionId = (payload as { sessionId?: unknown })?.sessionId
-  // 页面加载期间不能补发旧会话事件；正常调用路径已由 ready 门禁保护。
-  if (win.webContents.isLoading()) return
+  // loadURL/loadFile 完成后加载标志仍可能为 true，不能因此丢弃首个 begin。
   if (typeof sessionId === 'number' && sessionId !== ocrSelectionSessionSeq) return
   win.webContents.send(channel, payload)
 }
@@ -3216,6 +4350,10 @@ function failOcrSelectionCapture(interactionToken: number, error: unknown, ancho
  * @author zhenghq
  */
 async function openOcrSelection(): Promise<void> {
+  // 每个入口只消费一次自动翻译意图，避免后续高级截图误继承快捷模式。
+  const autoTranslate = nextOcrSelectionAutoTranslate
+  nextOcrSelectionAutoTranslate = false
+  if (ocrPreviewCaptureInFlight) return
   // OCR 框选已经进行时拒绝重复入口，避免旧截图请求与新 token 互相恢复监听。
   if (selectionInteraction.snapshot().state === 'ocr-selecting') return
   // 覆盖窗口显示后应用会成为前台应用，这里先记录截图前的状态，供收尾时决定是否归还前台。
@@ -3243,25 +4381,24 @@ async function openOcrSelection(): Promise<void> {
   // 新会话必须作废上一轮识别结果，避免跨会话复用旧选区文本。
   ocrSessionResultCache.clear()
 
-  const win = getOcrSelectionWindow()
-  // 覆盖窗口使用外层无边框尺寸与显示器边界对齐；这里必须使用屏幕坐标下的 setBounds，
-  // 否则 macOS 会把内容区域再次换算，导致快照画面整体向下偏移。
-  // 窗口创建时已按全部显示器的联合边界铺满：目标显示器与当前边界一致时跳过 setBounds，
-  // 避免多显示器切换时产生一次多余的窗口尺寸变化（Windows 上表现为放大动作）。
-  const currentBounds = win.getBounds()
-  if (currentBounds.x !== display.bounds.x || currentBounds.y !== display.bounds.y ||
-      currentBounds.width !== display.bounds.width || currentBounds.height !== display.bounds.height) {
-    win.setBounds(display.bounds)
-  }
-  // 这里刻意不进入 macOS 简单全屏（setSimpleFullScreen）。简单全屏会切换应用呈现模式，
-  // 系统随之隐藏顶部菜单栏与底部 Dock 栏，于是紧随其后的 screencapture 快照本身就缺少
-  // 这两个区域，用户看到的就是「截图时 Dock 栏和菜单栏消失」。
-  // 覆盖窗口在创建时已开启 enableLargerThanScreen，setBounds(display.bounds) 可精确落到
-  // (0, 0) 且 content area 与窗口边界一致，配合 screen-saver 层级即可盖住菜单栏与 Dock。
   let timeoutTimer: NodeJS.Timeout | null = null
   let timedOut = false
   try {
-    await whenOcrSelectionWindowReady(win)
+    const win = getOcrSelectionWindow(display.bounds)
+    // 复用窗口切换显示器时才重新对齐；使用外层坐标，避免 macOS 再次换算内容坐标。
+    const currentBounds = win.getBounds()
+    if (currentBounds.x !== display.bounds.x || currentBounds.y !== display.bounds.y ||
+        currentBounds.width !== display.bounds.width || currentBounds.height !== display.bounds.height) {
+      win.setBounds(display.bounds)
+    }
+    try {
+      await whenOcrSelectionWindowReady(win)
+    } catch (error) {
+      // 首屏失败的窗口不能复用，否则下一次截图会继续读到同一个已拒绝的 Promise。
+      failOcrSelectionCapture(interactionToken, error, anchor)
+      if (!win.isDestroyed()) win.destroy()
+      return
+    }
     if (!isCurrentOcrCapture(interactionToken)) {
       restoreSelectionListenerAfterOcr(interactionToken)
       return
@@ -3277,19 +4414,15 @@ async function openOcrSelection(): Promise<void> {
     const rendererReadyPromise = waitForOcrSelectionReady(win, ocrSessionId)
     sendToOcrSelectionWindow(win, 'ocr-selection:begin', {
       sessionId: ocrSessionId,
-      bounds: display.bounds
+      bounds: display.bounds,
+      cursorPoint: { x: anchor.x - display.bounds.x, y: anchor.y - display.bounds.y },
+      autoTranslate
     })
     // Windows GDI BitBlt 与 macOS screencapture 都会读取当前屏幕合成结果；覆盖窗口若先显示，
     // 应用自身的半透明遮罩会进入快照，导致三个 OCR 引擎共享同一张无有效文字的输入图。
     // 两个平台都保持隐藏到采集完成；Linux 暂时保留先显示再采集的原有交互时序。
     const showBeforeCapture = !['win32', 'darwin'].includes(process.platform)
     let hotkeyToShowMs = 0
-    if (showBeforeCapture) {
-      win.show()
-      win.focus()
-      hotkeyToShowMs = Date.now() - hotkeyAt
-    }
-
     timeoutTimer = setTimeout(() => {
       timedOut = true
       failOcrSelectionCapture(
@@ -3306,15 +4439,31 @@ async function openOcrSelection(): Promise<void> {
       // Linux 保留「先清理旧会话、显示窗口，再采集」的原有交互时序。
       const readyBeforeShow = await rendererReadyPromise
       if (!readyBeforeShow || !isCurrentOcrCapture(interactionToken)) {
+        clearTimeout(timeoutTimer)
         restoreSelectionListenerAfterOcr(interactionToken)
         return
       }
+      ocrSelectionWindowShownSessions.set(win, ocrSessionId)
+      win.show()
+      win.focus()
+      hotkeyToShowMs = Date.now() - hotkeyAt
     }
-    const capturePromise = captureOcrPreviewSnapshot(display.bounds)
+    // 覆盖层尚未显示时冻结系统窗口；快捷 OCR 不枚举、不改变原自动提交语义。
+    const windowCandidatesPromise = autoTranslate ? Promise.resolve([]) : collectScreenshotWindowCandidates({
+      platform: process.platform,
+      bounds: display.bounds,
+      windowsOptions: screenshotWindowsOptions(screen, display, win.getNativeWindowHandle())
+    })
+    ocrPreviewCaptureInFlight = true
+    const capturePromise = captureOcrPreviewSnapshot(display.bounds).finally(() => {
+      ocrPreviewCaptureInFlight = false
+      scheduleOcrSelectionRelease()
+    })
     const prepareMs = Date.now() - hotkeyAt
-    const [rendererReady, preview] = await Promise.all([
+    const [rendererReady, preview, windowCandidates] = await Promise.all([
       showBeforeCapture ? Promise.resolve(true) : rendererReadyPromise,
-      capturePromise
+      capturePromise,
+      windowCandidatesPromise
     ])
     const rendererReadyMs = Date.now() - hotkeyAt
     if (timeoutTimer) clearTimeout(timeoutTimer)
@@ -3323,16 +4472,16 @@ async function openOcrSelection(): Promise<void> {
       restoreSelectionListenerAfterOcr(interactionToken)
       return
     }
-    // 采集期间若交互 token 被新流程取代或用户已取消，旧快照必须丢弃，并收回自己曾登记的暂停记账。
-    if (!isCurrentOcrCapture(interactionToken)) {
-      restoreSelectionListenerAfterOcr(interactionToken)
-      return
-    }
     if (!showBeforeCapture) {
       // 采集已经完成后再显示覆盖层，保证 Windows/macOS 不会把本窗口遮罩采进 OCR 快照。
       // 显示前收齐前台应用快照：此刻本应用还不是最前，读到的仍是截图前的应用。
       // 记录写进 macForeground 的共享状态：覆盖窗口收起后由翻译弹窗继续持有并最终交还。
-      if (previousAppPromise) rememberFrontmostApp(await previousAppPromise)
+      if (previousAppPromise) {
+        const previousApp = await previousAppPromise
+        if (!isCurrentOcrCapture(interactionToken) || win.isDestroyed()) return
+        rememberFrontmostApp(previousApp)
+      }
+      ocrSelectionWindowShownSessions.set(win, ocrSessionId)
       win.show()
       win.focus()
       hotkeyToShowMs = Date.now() - hotkeyAt
@@ -3340,16 +4489,17 @@ async function openOcrSelection(): Promise<void> {
     // show() 只是把显示请求投递给系统，紧接着同步执行预览负载构建会阻塞消息循环，
     // 窗口反而要等构建结束才上屏。先让出一次事件循环让窗口完成合成，再构建预览负载。
     await yieldToEventLoop()
-    // Windows GDI 直采路径在这里只做一次结构化克隆（4K 约 40ms），不做任何编码；
-    // 回退路径才需要 base64。屏幕像素此刻已经读取完成，覆盖窗口再构建负载不会被采进快照，
-    // 所以放到显示之后执行，用户可以先看到遮罩开始框选。
-    const { preview: previewPayload, previewEncodeMs } = preview.buildPreviewPayload()
+    // 让出事件循环期间可能收到取消或窗口关闭；不能把迟到的快照重新挂回主进程。
+    if (!isCurrentOcrCapture(interactionToken) || win.isDestroyed()) return
+    const previewData = autoTranslate ? null : preview.buildPreviewPayload()
+    const previewPayload = previewData?.preview
     latestOcrSnapshot = preview.snapshot
     const sendStartedAt = Date.now()
     sendToOcrSelectionWindow(win, 'ocr-selection:snapshot', {
       sessionId: ocrSessionId,
       bounds: preview.snapshot.bounds,
-      ...previewPayload
+      windowCandidates,
+      ...(autoTranslate ? {} : previewPayload)
     })
     console.log('[ocr] 预览就绪', {
       source: preview.snapshot.source,
@@ -3357,9 +4507,10 @@ async function openOcrSelection(): Promise<void> {
       prepareMs,
       rendererReadyMs,
       captureMs: preview.captureMs,
-      previewEncodeMs,
+      previewEncodeMs: previewData?.previewEncodeMs ?? 0,
       ipcSendMs: Date.now() - sendStartedAt
     })
+    recordUsage('capture')
   } catch (error) {
     if (timeoutTimer) clearTimeout(timeoutTimer)
     if (timedOut) return
@@ -3806,22 +4957,17 @@ async function createOcrDispatcher(settings: Settings): Promise<OcrDispatcher> {
     })
   }
   // 仅在现代包中按需加载 OCR 原生依赖，Win7 包完全不触碰这些模块。
-  const [{ OcrDispatcher }, { createSystemOcrEngine }, { PaddleOcrEngine }, { resolveBundledOcrModelAssets }, { TesseractOcrEngine }] = await Promise.all([
+  const [{ OcrDispatcher }, { createSystemOcrEngine }, { TesseractOcrEngine }] = await Promise.all([
     import('./ocrDispatcher'),
     import('./systemOcr'),
-    import('./paddleOcr'),
-    import('./ocrModelAssets'),
     import('./tesseractOcr')
   ])
-  const paddleModelAssets = resolveBundledOcrModelAssets(app.getAppPath())
   return new OcrDispatcher({
     platform: process.platform,
     enginePreferenceState: ocrEnginePreferenceState,
     engines: {
       system: createSystemOcrEngine(),
-      paddle: paddleModelAssets.ready
-        ? new PaddleOcrEngine({ models: paddleModelAssets.models })
-        : null,
+      paddle: createOptionalPaddleEngine(prepareOptionalComponent, app.isPackaged),
       tesseract: settings.ocrTesseractEnabled
         ? new TesseractOcrEngine({ tessDataPath: join(app.getPath('userData'), 'tessdata') })
         : null
@@ -3848,23 +4994,21 @@ async function getOcrStatus(): Promise<OcrStatus> {
       message: t('windows7.ocrTesseractOnly')
     }
   }
-  const [{ createSystemOcrEngine }, { PaddleOcrEngine }, { resolveBundledOcrModelAssets }, { TesseractOcrEngine }] = await Promise.all([
+  const [{ createSystemOcrEngine }, { resolveBundledOcrModelAssets }, { TesseractOcrEngine }] = await Promise.all([
     import('./systemOcr'),
-    import('./paddleOcr'),
     import('./ocrModelAssets'),
     import('./tesseractOcr')
   ])
-  const paddleModelAssets = resolveBundledOcrModelAssets(app.getAppPath())
+  const installedModels = await getOptionalComponents().installed('paddle-models')
+  const paddleModelAssets = resolveBundledOcrModelAssets(app.getAppPath(), installedModels ?? undefined)
   const systemEngine = createSystemOcrEngine()
-  const paddleEngine = paddleModelAssets.ready
-    ? new PaddleOcrEngine({ models: paddleModelAssets.models })
-    : null
+  const runtimeReady = await prepareOptionalComponent('paddle-runtime', false)
   const tesseractEngine = new TesseractOcrEngine({
     tessDataPath: join(app.getPath('userData'), 'tessdata')
   })
   const [systemAvailable, paddleAvailable, tesseractAvailable] = await Promise.all([
     Promise.resolve(systemEngine?.isAvailable() ?? false).catch(() => false),
-    Promise.resolve(paddleEngine?.isAvailable() ?? false).catch(() => false),
+    Promise.resolve(Boolean(runtimeReady && paddleModelAssets.ready)),
     Promise.resolve(tesseractEngine.isAvailable()).catch(() => false)
   ])
   return {
@@ -3874,7 +5018,7 @@ async function getOcrStatus(): Promise<OcrStatus> {
     modelName: paddleModelAssets.metadata.name,
     modelVersion: paddleModelAssets.metadata.version,
     license: paddleModelAssets.metadata.license,
-    distribution: paddleModelAssets.ready ? 'bundled' : 'unavailable',
+    distribution: installedModels || !paddleModelAssets.ready ? 'on-demand' : 'bundled',
     message: paddleModelAssets.ready
       ? (paddleAvailable
           ? t('ocr.assetsReady', { name: paddleModelAssets.metadata.name })
@@ -3885,7 +5029,7 @@ async function getOcrStatus(): Promise<OcrStatus> {
 
 /**
  * 根据 OCR 翻译结果更新弹窗。
- * @param result OCR 翻译结果。
+ * @param result OCR 翻译结果，包含本次请求运行时返回的实际通道标识。
  * @param settings 当前设置。
  * @param requestId 请求序号。
  * @param anchor 弹窗锚点。
@@ -3924,6 +5068,8 @@ function showOcrTranslationResult(
     return
   }
   const pair = resolveLanguagePair(result.ocrText, sourcePreference, targetPreference)
+  if (result.translation?.trim()) recordTranslationUsage('ocr', result.provider, pair.targetLang)
+  void translationHistory.record(result.ocrText, result, pair, 'ocr')
   showPopup({
     ok: true,
     origin: 'ocr',
@@ -3935,12 +5081,51 @@ function showOcrTranslationResult(
     targetLang: pair.targetLang,
     sourcePreference,
     targetPreference,
-    provider: result.provider as never,
+    provider: result.provider,
     channel: result.channel,
+    channelId: result.channelId,
     ocrText: result.ocrText,
     ocrRawText: result.ocrRawText,
     ocrEngine: result.ocrEngine
   }, settings.autoHideMs, anchor)
+}
+
+/**
+ * 在 OCR 识别完成后先更新弹窗原文，译文区域继续显示翻译中。
+ * @param recognized 已完成清洗与质量门禁的 OCR 识别结果。
+ * @param settings 当前设置。
+ * @param requestId 当前请求序号，用于让后续译文更新同一弹窗。
+ * @param anchor 弹窗锚点。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function showRecognizedOcrText(
+  recognized: {
+    ocrText: string
+    ocrRawText: string
+    ocrEngine: OcrRecognizeResult['engine']
+  },
+  settings: Settings,
+  requestId: number,
+  anchor: { x: number; y: number }
+): void {
+  lastOcrEngine = recognized.ocrEngine
+  lastOcrText = recognized.ocrText
+  lastOcrAnchor = anchor
+  showPopup({
+    ok: true,
+    origin: 'ocr',
+    requestId,
+    loading: true,
+    loadingMessage: t('selection.loadingTranslating'),
+    original: recognized.ocrText,
+    ocrText: recognized.ocrText,
+    ocrRawText: recognized.ocrRawText,
+    ocrEngine: recognized.ocrEngine,
+    sourcePreference: settings.sourceLang,
+    targetPreference: settings.targetLang,
+    targetLang: settings.targetLang
+  }, 0, anchor)
 }
 
 /**
@@ -3951,39 +5136,53 @@ function showOcrTranslationResult(
  * 清洗、质量门禁与翻译通道选择语义完全一致。
  * @param ocr OCR 识别结果。
  * @param settings 当前设置。
- * @returns OCR 翻译结果。
+ * @param onRecognized 有效原文就绪时的可选回调。
+ * @param onDelta 翻译安全增量就绪时的可选回调。
+ * @returns OCR 翻译结果及本次运行时实际通道标识。
  * @author zhenghq
  */
 async function translateRecognizedOcrResult(
   ocr: OcrRecognizeResult,
-  settings: Settings
+  settings: Settings,
+  onRecognized?: (recognized: Awaited<ReturnType<typeof translateOcrResult>>) => void,
+  onDelta?: (delta: string) => void
 ): Promise<Awaited<ReturnType<typeof translateOcrResult>>> {
-  return translateOcrResult(ocr, settings, {
-    translate: async (text, requestSettings) => {
-      const dingTalkCredentials = settings.dingTalkEnabled
-        ? getDingTalkConfiguration().getCredentialsSnapshot()
-        : null
+  if (!applicationServicesGate.isReady()) {
+    return whenApplicationServicesReady(() => translateRecognizedOcrResult(
+      ocr,
+      settings,
+      onRecognized,
+      onDelta
+    ))
+  }
+  const result = await translateOcrResult(ocr, settings, {
+    onRecognized,
+    onDelta,
+    translate: async (text, requestSettings, _dingTalkCredentials, _aiApiKey, streamDelta, signal) => {
+      const dingTalkCredentials = settings.dingTalkEnabled ? getDingTalkConfiguration().getCredentialsSnapshot() : null
       const aiApiKey = settings.aiEnabled ? getAiConfiguration().getApiKey() : null
-      return translate(
-        text,
-        requestSettings ?? settings,
-        dingTalkCredentials,
-        aiApiKey
-      )
+      return translateStream(text, legacyTranslationSettings(requestSettings ?? settings), dingTalkCredentials, aiApiKey, {
+        onDelta: streamDelta ?? (() => undefined), signal
+      })
     }
   })
+  return result
 }
 
 /**
  * 对 PNG 图片字节执行 OCR 识别与翻译，并复用现有多通道翻译管道。
  * @param imageBytes PNG 图片字节。
  * @param settings 当前设置。
+ * @param onRecognized 有效原文就绪时的可选回调。
+ * @param onDelta 翻译安全增量就绪时的可选回调。
  * @returns OCR 翻译结果。
  * @author zhenghq
  */
 async function processOcrImageBytes(
   imageBytes: Buffer,
-  settings: Settings
+  settings: Settings,
+  onRecognized?: (recognized: Awaited<ReturnType<typeof translateOcrResult>>) => void,
+  onDelta?: (delta: string) => void
 ): Promise<Awaited<ReturnType<typeof translateOcrResult>>> {
   const dispatcher = await createOcrDispatcher(settings)
   const ocr = await recognizeAdaptiveOcr(
@@ -4001,7 +5200,7 @@ async function processOcrImageBytes(
         }, resolveOcrEnginePreference(settings))
     }
   )
-  return translateRecognizedOcrResult(ocr, settings)
+  return translateRecognizedOcrResult(ocr, settings, onRecognized, onDelta)
 }
 
 /**
@@ -4023,12 +5222,27 @@ async function logOcrCaptureDiagnostic(imageBytes: Buffer, bounds: CaptureBounds
 }
 
 /**
- * 使用 macOS 原生 screencapture 采集框选区域，避免 Electron desktopCapturer 截到自身遮罩缓存。
+ * 使用 macOS ScreenCaptureKit 采集框选区域，避免 Electron desktopCapturer 截到自身遮罩缓存；
+ * helper 不可用时保留 screencapture 作为兼容降级。
  * @param bounds 全局屏幕坐标下的框选区域。
- * @returns PNG 图片字节。
+ * @returns PNG 图片字节与实际采集来源标识。
  * @author zhenghq
  */
-async function captureMacRegionAsPng(bounds: CaptureBounds): Promise<Buffer> {
+async function captureMacRegionAsPng(
+  bounds: CaptureBounds
+): Promise<{ png: Buffer; source: string }> {
+  if (macosScreenCapture) {
+    try {
+      return {
+        png: await macosScreenCapture.capture(bounds),
+        source: 'macos-screen-capture-kit'
+      }
+    } catch (error) {
+      console.log('[ocr] ScreenCaptureKit 截图失败，回退 screencapture', {
+        message: error instanceof Error ? error.message : String(error)
+      })
+    }
+  }
   const path = join(
     tmpdir(),
     `selection-translator-ocr-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.png`
@@ -4041,7 +5255,7 @@ async function captureMacRegionAsPng(bounds: CaptureBounds): Promise<Buffer> {
   ].join(',')
   try {
     await execFileP('screencapture', ['-x', '-R', rect, path], { timeout: 5000 })
-    return await readFile(path)
+    return { png: await readFile(path), source: 'macos-screencapture' }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     if (/permission|privacy|denied|not authorized/i.test(message)) {
@@ -4146,10 +5360,10 @@ interface OcrSnapshot {
   source: string
 }
 
-/** OCR 预览负载：编码图或 Windows 原始像素，二者互斥。 */
+/** OCR 预览负载：PNG 字节或 Windows 原始像素，二者互斥。 */
 type OcrPreviewPayload =
-  | { imageDataUrl: string; pixels?: undefined }
-  | { pixels: WindowsPixelCapture; imageDataUrl?: undefined }
+  | { png: Uint8Array; pixels?: undefined }
+  | { pixels: WindowsPixelCapture; png?: undefined }
 
 /** OCR 预览采集结果：快照本体与分阶段耗时，预览负载构建延迟到窗口显示之后再执行。 */
 interface OcrPreviewCapture {
@@ -4163,7 +5377,7 @@ interface OcrPreviewCapture {
    * 微信式截图不做任何重编码：抓屏得到的位图原样贴到覆盖层上屏。
    * Windows GDI 直采路径直接返回 BGRA 原始像素，既省掉编码耗时，
    * 也不存在降采样或 JPEG 压缩带来的画质损失；实测 4K 主进程序列化约 40ms。
-   * 回退路径只有 PNG 字节，仍编码为 data URL（体积小、耗时可接受）。
+   * 其它路径直接传输无损 PNG 字节。
    * 屏幕像素一旦读取完成，覆盖窗口再显示就不会被采进快照，因此负载构建可以安全地
    * 推迟到窗口显示之后执行，让用户先看到遮罩并开始框选。
    * @returns 预览负载与本次构建耗时（毫秒）。
@@ -4173,9 +5387,8 @@ interface OcrPreviewCapture {
 
 /**
  * 打开 OCR 选择器后采集一张屏幕快照，后续用户只在这张快照上调整区域。
- * Windows 优先把 GDI 的 BGRA 直接交给 nativeImage，由 Chromium 原生编码器生成预览，
- * 不再对整屏调用 JS 版 encodePng；koffi 绑定失败时回退 helper exe / PowerShell 的 PNG 产物。
- * macOS / Linux 复用各自既有 PNG 采集来源。
+ * Windows 优先保留 GDI 原始 BGRA；原生绑定失败时回退 helper 或 PowerShell 的 PNG。
+ * macOS 使用 ScreenCaptureKit 采集 PNG，Linux 使用 Electron desktopCapturer。
  * @param bounds 需要快照的显示器区域。
  * @returns 内存快照、延迟编码回调与采集耗时。
  * @author zhenghq
@@ -4221,61 +5434,53 @@ async function captureOcrPreviewSnapshot(bounds: CaptureBounds): Promise<OcrPrev
         const encodeStartedAt = Date.now()
         // GDI 直采成功时直接下传原始 BGRA 像素：不编码、不降采样，画质与抓屏完全一致，
         // 也没有 PNG/JPEG 编码阻塞主进程的问题（微信截图即此思路）。
-        // 只有回退路径拿不到像素时才退化为 PNG data URL，此时不做重编码、体积也可控。
+        // 回退路径直接传输 PNG，不做重编码。
         if (captured.kind === 'pixels') {
           return {
             preview: { pixels: captured.pixels },
             previewEncodeMs: Date.now() - encodeStartedAt
           }
         }
-        const previewDataUrl = `data:image/png;base64,${captured.png.toString('base64')}`
         return {
-          preview: { imageDataUrl: previewDataUrl },
+          preview: { png: captured.png },
           previewEncodeMs: Date.now() - encodeStartedAt
         }
       }
     }
   }
-  if (process.platform === 'darwin') {
-    const png = await captureMacRegionAsPng(bounds)
-    const captureMs = Date.now() - captureStartedAt
-    return {
-      snapshot: { image: nativeImage.createFromBuffer(png), bounds, source: 'macos-screencapture-preview' },
-      captureMs,
-      // macOS 采集产物本身就是 PNG，base64 只是字符串转换；仍然延后到显示之后，
-      // 避免整屏 base64（约 10-30MB 字符串）拖慢覆盖窗口出现。
-      buildPreviewPayload: () => {
-        const encodeStartedAt = Date.now()
-        const previewDataUrl = `data:image/png;base64,${png.toString('base64')}`
-        return {
-          preview: { imageDataUrl: previewDataUrl },
-          previewEncodeMs: Date.now() - encodeStartedAt
-        }
+  const captured = process.platform === 'darwin'
+    ? await captureMacRegionAsPng(bounds)
+    : {
+        ...await captureRegionAsPng(bounds, { ocrScale: 1 }, {
+          getSources: (options) => desktopCapturer.getSources(options as SourcesOptions),
+          getDisplayNearestPoint: (point) => screen.getDisplayNearestPoint(point),
+          getPrimaryDisplay: () => screen.getPrimaryDisplay(),
+          platform: process.platform
+        }),
+        source: 'electron-desktopCapturer'
       }
-    }
-  }
-  const image = await captureRegionAsPng(bounds, { ocrScale: 1 }, {
-    getSources: (options) => desktopCapturer.getSources(options as SourcesOptions),
-    getDisplayNearestPoint: (point) => screen.getDisplayNearestPoint(point),
-    getPrimaryDisplay: () => screen.getPrimaryDisplay(),
-    platform: process.platform
-  })
   const captureMs = Date.now() - captureStartedAt
+  let png: Buffer | null = captured.png
+  let image: NativeImage | null = null
   return {
     snapshot: {
-      image: nativeImage.createFromBuffer(image.png),
+      /**
+       * 首次裁剪时解码原图，随后释放主进程持有的压缩副本。
+       * @returns 全分辨率原图。
+       * @author zhenghq
+       */
+      get image(): NativeImage {
+        if (!image) {
+          image = nativeImage.createFromBuffer(png!)
+          png = null
+        }
+        return image
+      },
       bounds,
-      source: 'electron-desktopCapturer-preview'
+      source: `${captured.source}-preview`
     },
     captureMs,
-    buildPreviewPayload: () => {
-      const encodeStartedAt = Date.now()
-      const previewDataUrl = `data:image/png;base64,${image.png.toString('base64')}`
-      return {
-        preview: { imageDataUrl: previewDataUrl },
-        previewEncodeMs: Date.now() - encodeStartedAt
-      }
-    }
+    buildPreviewPayload: () => ({ preview: { png: png! }, previewEncodeMs: 0 })
   }
 }
 
@@ -4310,7 +5515,8 @@ function cropSnapshotSelectionPng(
 }
 
 /**
- * 采集 OCR 框选区域 PNG。macOS 优先使用系统 screencapture，其余平台使用 Electron desktopCapturer。
+ * 采集 OCR 框选区域 PNG。macOS 优先使用 ScreenCaptureKit，Windows 优先使用 GDI，
+ * 其余平台使用 Electron desktopCapturer。
  * @param bounds 全局屏幕坐标下的框选区域。
  * @param settings 当前设置。
  * @returns PNG 图片字节。
@@ -4318,9 +5524,9 @@ function cropSnapshotSelectionPng(
  */
 async function captureOcrSelectionPng(bounds: CaptureBounds, settings: Settings): Promise<Buffer> {
   if (process.platform === 'darwin') {
-    const png = await captureMacRegionAsPng(bounds)
-    await logOcrCaptureDiagnostic(png, bounds, 'macos-screencapture')
-    return png
+    const captured = await captureMacRegionAsPng(bounds)
+    await logOcrCaptureDiagnostic(captured.png, bounds, captured.source)
+    return captured.png
   }
   if (process.platform === 'win32') {
     // Windows 优先 GDI 原生采集；失败回退 helper exe / PowerShell，避免 DXGI 行错位彩条。
@@ -4355,52 +5561,9 @@ async function cropOcrSnapshotSelection(bounds: CaptureBounds): Promise<Buffer> 
   }
   // 只裁选区再编码：整屏 decodePng / encodePng 在 2K/4K 上各要数百毫秒，属于纯浪费。
   const png = cropSnapshotSelectionPng(snapshot, bounds)
-  await logOcrCaptureDiagnostic(png, bounds, `${snapshot.source}-crop`)
   latestOcrSnapshot = null
+  await logOcrCaptureDiagnostic(png, bounds, `${snapshot.source}-crop`)
   return png
-}
-
-/**
- * 校验截图动作请求负载：动作、请求 ID 与选区矩形必须齐全有效。
- * @param value Renderer 提交的未知请求负载。
- * @returns 校验后的截图动作请求；非法时返回 null。
- * @author zhenghq
- */
-function normalizeScreenshotActionRequest(value: unknown): ScreenshotOcrActionRequest | null {
-  if (!value || typeof value !== 'object') return null
-  const raw = value as Partial<ScreenshotOcrActionRequest>
-  const actions = ['recognize', 'translate', 'copy-image', 'save-image'] as const
-  if (!actions.includes(raw.action as (typeof actions)[number])) return null
-  if (typeof raw.requestId !== 'string' || !raw.requestId.trim()) return null
-  if (!Number.isInteger(raw.sessionId) || (raw.sessionId as number) <= 0) return null
-  if (!raw.bounds || typeof raw.bounds !== 'object') return null
-  return raw as ScreenshotOcrActionRequest
-}
-
-/**
- * 校验原始分辨率原图导出请求：会话序号与选区矩形必须齐全有效。
- * @param value Renderer 提交的未知请求负载。
- * @returns 校验后的原图导出请求；非法时返回 null。
- * @author zhenghq
- */
-function normalizeScreenshotExportImageRequest(
-  value: unknown
-): ScreenshotExportImageRequest | null {
-  if (!value || typeof value !== 'object') return null
-  const raw = value as Partial<ScreenshotExportImageRequest>
-  if (!Number.isInteger(raw.sessionId) || (raw.sessionId as number) <= 0) return null
-  if (!raw.bounds || typeof raw.bounds !== 'object') return null
-  return raw as ScreenshotExportImageRequest
-}
-
-/**
- * 判断请求是否属于当前截图会话，避免旧窗口消息重新激活截图动作。
- * @param request 已校验的截图请求。
- * @returns 是否属于当前会话。
- * @author zhenghq
- */
-function isCurrentScreenshotRequest(request: ScreenshotOcrActionRequest): boolean {
-  return request.sessionId === ocrSelectionSessionSeq
 }
 
 /**
@@ -4455,6 +5618,20 @@ function isScreenshotOcrRequestActive(requestId: string, sessionId: number): boo
   return activeScreenshotOcrRequests.get(requestId) === sessionId &&
     sessionId === ocrSelectionSessionSeq &&
     Boolean(ocrSelectionWin && !ocrSelectionWin.isDestroyed())
+}
+
+/**
+ * 校验截图覆盖窗口 IPC 来源。
+ * @param event IPC 事件。
+ * @returns 来源为当前 OCR 覆盖窗口时返回 true。
+ * @author zhenghq
+ */
+function isOcrSelectionSender(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean {
+  return Boolean(
+    ocrSelectionWin &&
+    !ocrSelectionWin.isDestroyed() &&
+    BrowserWindow.fromWebContents(event.sender) === ocrSelectionWin
+  )
 }
 
 /**
@@ -4522,7 +5699,7 @@ function sendScreenshotActionResult(result: {
  */
 async function recognizeOcrSelectionAction(value: unknown): Promise<void> {
   const request = normalizeScreenshotActionRequest(value)
-  if (!request || !isCurrentScreenshotRequest(request)) return
+  if (!request || !isCurrentScreenshotRequest(request, ocrSelectionSessionSeq)) return
   const settings = getSettings()
   try {
     // 先归一化到全局屏幕坐标，缓存键与翻译动作使用同一坐标系；
@@ -4584,11 +5761,10 @@ async function recognizeOcrSelectionAction(value: unknown): Promise<void> {
  */
 async function translateOcrSelectionAction(value: unknown): Promise<void> {
   const request = normalizeScreenshotActionRequest(value)
-  if (!request || !isCurrentScreenshotRequest(request)) return
+  if (!request || !isCurrentScreenshotRequest(request, ocrSelectionSessionSeq)) return
   activeScreenshotOcrRequests.clear()
   await submitOcrSelection(request.bounds)
 }
-
 /**
  * 处理截图“复制图片”动作：将当前选区 PNG 写入系统图片剪贴板，成功后退出截图。
  * @param value Renderer 提交的截图动作请求负载。
@@ -4597,7 +5773,7 @@ async function translateOcrSelectionAction(value: unknown): Promise<void> {
  */
 async function copyOcrSelectionImageAction(value: unknown): Promise<void> {
   const request = normalizeScreenshotActionRequest(value)
-  if (!request || !isCurrentScreenshotRequest(request)) return
+  if (!request || !isCurrentScreenshotRequest(request, ocrSelectionSessionSeq)) return
   try {
     // 复制图片使用原分辨率与 Chromium 原生裁剪，跳过 OCR 放大预处理以保持主线程响应。
     const png = cropCurrentOcrSelectionPngFast(request.bounds)
@@ -4629,17 +5805,6 @@ async function copyOcrSelectionImageAction(value: unknown): Promise<void> {
 }
 
 /**
- * 生成截图保存的默认 PNG 文件名（带时间戳）。
- * @returns 默认文件名。
- * @author zhenghq
- */
-function buildScreenshotSaveFileName(): string {
-  const now = new Date()
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  return `${t('screenshot.defaultFileNamePrefix')}-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.png`
-}
-
-/**
  * 处理截图“保存到本地”动作：先弹出系统保存对话框，用户确认路径后再裁剪当前选区并写入 PNG，
  * 避免大图编码阻塞保存地址框的显示；取消对话框不视为错误并保持窗口打开，保存成功后退出截图。
  * @param value Renderer 提交的截图动作请求负载。
@@ -4648,7 +5813,7 @@ function buildScreenshotSaveFileName(): string {
  */
 async function saveOcrSelectionImageAction(value: unknown): Promise<void> {
   const request = normalizeScreenshotActionRequest(value)
-  if (!request || !isCurrentScreenshotRequest(request)) return
+  if (!request || !isCurrentScreenshotRequest(request, ocrSelectionSessionSeq)) return
   try {
     const win = ocrSelectionWin && !ocrSelectionWin.isDestroyed() ? ocrSelectionWin : undefined
     const result = win
@@ -4724,7 +5889,7 @@ async function copyAnnotatedOcrSelectionImageAction(value: unknown): Promise<voi
     return
   }
   const request = validated.request
-  if (!isCurrentScreenshotRequest(request)) return
+  if (!isCurrentScreenshotRequest(request, ocrSelectionSessionSeq)) return
   try {
     clipboard.writeImage(nativeImage.createFromBuffer(request.png))
     sendScreenshotActionResult({
@@ -4770,7 +5935,7 @@ async function saveAnnotatedOcrSelectionImageAction(value: unknown): Promise<voi
     return
   }
   const request = validated.request
-  if (!isCurrentScreenshotRequest(request)) return
+  if (!isCurrentScreenshotRequest(request, ocrSelectionSessionSeq)) return
   try {
     const win = ocrSelectionWin && !ocrSelectionWin.isDestroyed() ? ocrSelectionWin : undefined
     const result = win
@@ -4838,8 +6003,10 @@ async function submitOcrSelection(value: unknown): Promise<void> {
   }
   const settings = getSettings()
   const requestId = ++latestTranslationRequest
+  latestTranslationOrigin = 'ocr'
   const anchor = { x: bounds.x + bounds.width, y: bounds.y + bounds.height }
   const closeVersion = getPopupCloseVersion()
+  let deltaSequence = 0
   // 缓存键里的会话序号必须与识别动作写入时一致；提交时该序号仍是当前会话。
   const sessionId = ocrSelectionSessionSeq
   // 会话识别结果必须在显示 loading 之前取出：一来命中时可以给出准确的提示文案，
@@ -4858,6 +6025,22 @@ async function submitOcrSelection(value: unknown): Promise<void> {
       targetPreference: settings.targetLang,
       targetLang: settings.targetLang
     }, 0, anchor)
+  }
+  const showRecognizedOcrPopup = (recognized: Awaited<ReturnType<typeof translateOcrResult>>): void => {
+    if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
+    showRecognizedOcrText(recognized, settings, requestId, anchor)
+  }
+  const sendOcrDelta = (delta: string): void => {
+    if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
+    const payload: TranslateDeltaPayload = {
+      origin: 'ocr',
+      requestId,
+      delta,
+      sequence: deltaSequence,
+      final: false
+    }
+    deltaSequence += 1
+    sendPopupDelta(payload)
   }
   // macOS 上覆盖窗口是应用内最后一个 key window：一旦隐藏，系统会把应用内下一个窗口
   // （通常是设置页）提升为 key window 并顶到其它应用之上。
@@ -4880,7 +6063,12 @@ async function submitOcrSelection(value: unknown): Promise<void> {
       // 未命中路径在裁剪完成后为 Windows 显示 loading 弹窗；命中路径跳过了裁剪，
       // 这里补上同样的反馈，避免翻译期间界面上没有任何进度提示。
       if (!isMac) showLoadingPopup(t('selection.loadingTranslating'))
-      const cachedResult = await translateRecognizedOcrResult(cached, settings)
+      const cachedResult = await translateRecognizedOcrResult(
+        cached,
+        settings,
+        showRecognizedOcrPopup,
+        sendOcrDelta
+      )
       if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
       showOcrTranslationResult(cachedResult, settings, requestId, anchor)
       return
@@ -4888,7 +6076,12 @@ async function submitOcrSelection(value: unknown): Promise<void> {
     const imageBytes = await cropOcrSnapshotSelection(bounds)
     restoreSelectionListener()
     if (!isMac) showLoadingPopup()
-    const result = await processOcrImageBytes(imageBytes, settings)
+    const result = await processOcrImageBytes(
+      imageBytes,
+      settings,
+      showRecognizedOcrPopup,
+      sendOcrDelta
+    )
     if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
     showOcrTranslationResult(result, settings, requestId, anchor)
   } catch (error) {
@@ -4921,12 +6114,17 @@ async function submitOcrSelection(value: unknown): Promise<void> {
  * @author zhenghq
  */
 async function translateClipboardImage(): Promise<void> {
+  if (!applicationServicesGate.isReady()) {
+    return whenApplicationServicesReady(() => translateClipboardImage())
+  }
   // 与手动翻译一致：显示弹窗前先记录源应用，供弹窗隐藏时交还前台。
   await rememberFrontmostAppIfInactiveAsync()
   const settings = getSettings()
   const anchor = screen.getCursorScreenPoint()
   const requestId = ++latestTranslationRequest
+  latestTranslationOrigin = 'ocr'
   const closeVersion = getPopupCloseVersion()
+  let deltaSequence = 0
   const clipboardImage = readClipboardImage(clipboard)
   if (clipboardImage.kind !== 'image' || !clipboardImage.png) {
     showPopup({
@@ -4955,7 +6153,27 @@ async function translateClipboardImage(): Promise<void> {
   }, 0, anchor)
 
   try {
-    const result = await processOcrImageBytes(clipboardImage.png, settings)
+    const sendOcrDelta = (delta: string): void => {
+      if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
+      const payload: TranslateDeltaPayload = {
+        origin: 'ocr',
+        requestId,
+        delta,
+        sequence: deltaSequence,
+        final: false
+      }
+      deltaSequence += 1
+      sendPopupDelta(payload)
+    }
+    const result = await processOcrImageBytes(
+      clipboardImage.png,
+      settings,
+      (recognized) => {
+        if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
+        showRecognizedOcrText(recognized, settings, requestId, anchor)
+      },
+      sendOcrDelta
+    )
     if (requestId !== latestTranslationRequest || closeVersion !== getPopupCloseVersion()) return
     showOcrTranslationResult(result, settings, requestId, anchor)
   } catch (error) {
@@ -4998,6 +6216,7 @@ async function translateManualRequest(request: unknown): Promise<void> {
 
   if (validationError) {
     const requestId = ++latestTranslationRequest
+    latestTranslationOrigin = 'manual'
     showPopup({
       ok: false,
       origin: 'manual',
@@ -5011,7 +6230,26 @@ async function translateManualRequest(request: unknown): Promise<void> {
     return
   }
 
-  await translateText(text as string, undefined, { sourceLang, targetLang }, 'manual')
+  await requestManualTranslation(text as string, sourceLang, targetLang)
+}
+
+/**
+ * 在重后台服务就绪后提交手动翻译，确保语言与翻译通道已经可用。
+ * @param text 已通过校验的原文。
+ * @param sourceLang 源语言偏好。
+ * @param targetLang 目标语言偏好。
+ * @returns 翻译流程完成后的 Promise。
+ * @author zhenghq
+ */
+async function requestManualTranslation(
+  text: string,
+  sourceLang: string,
+  targetLang: string
+): Promise<void> {
+  if (!applicationServicesGate.isReady()) {
+    return whenApplicationServicesReady(() => requestManualTranslation(text, sourceLang, targetLang))
+  }
+  await translateText(text, undefined, { sourceLang, targetLang }, 'manual')
 }
 
 /**
@@ -5020,15 +6258,134 @@ async function translateManualRequest(request: unknown): Promise<void> {
  * @author zhenghq
  */
 function applySelectionListener(): void {
+  const triggerMode = getSettings().triggerMode
   latestSelectionGesture += 1
   lowerSettingsPanelRaiseLevel()
   invalidateSelectionFlowWithFocusCleanup()
   selectionCapture.invalidate()
   hideSelectionButton()
+  releaseSelectionFocusLeaseIfIdle()
   selectionListenerController.setMode(getSettings().triggerMode)
-  if (getSettings().triggerMode !== 'hotkey' && !selectionListenerController.isRunning()) {
+  if (triggerMode === 'hotkey') {
+    cancelAccessibilityAuthorizationRecovery()
+  } else {
+    void beginAccessibilityAuthorizationRecovery()
+  }
+  if (triggerMode !== 'hotkey' && !selectionListenerController.isRunning()) {
     console.warn('[autoTrigger] 划词监听未能启动，划词与双击将不可用，快捷键仍可使用')
   }
+}
+
+/**
+ * 停止并清理辅助功能授权完成恢复流程。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function cancelAccessibilityAuthorizationRecovery(): void {
+  const recovery = accessibilityAuthorizationRecovery
+  if (!recovery) return
+  accessibilityAuthorizationRecovery = null
+  if (recovery.timer) clearTimeout(recovery.timer)
+}
+
+/**
+ * 在 macOS 全局划词监听需要辅助功能权限时登记授权完成恢复流程。
+ *
+ * uIOhook 启动时会触发系统授权框，但授权完成后应用可能只收到一次 activate；
+ * 该 activate 会被通用的已可见窗口防闪现逻辑拦截。这里独立观察权限变化，
+ * 授权完成后主动重建监听并把设置页恢复到前台。
+ * @returns 完成首次权限检查并安排轮询后的 Promise。
+ * @author zhenghq
+ */
+async function beginAccessibilityAuthorizationRecovery(): Promise<void> {
+  if (!isMac) return
+  if (getSettings().triggerMode === 'hotkey') {
+    cancelAccessibilityAuthorizationRecovery()
+    return
+  }
+  if (accessibilityAuthorizationRecovery) return
+
+  const recovery: AccessibilityAuthorizationRecovery = {
+    startedAt: Date.now(),
+    timer: null,
+    checking: false
+  }
+  // 在权限检查前先登记，避免连续 applySelectionListener() 调用创建多个恢复轮询。
+  accessibilityAuthorizationRecovery = recovery
+  let trusted = false
+  try {
+    trusted = await checkAccessibilityPermission(false)
+  } catch (error) {
+    console.warn(
+      '[accessibility] 检查辅助功能授权状态失败:',
+      error instanceof Error ? error.message : error
+    )
+    cancelAccessibilityAuthorizationRecovery()
+    return
+  }
+  if (accessibilityAuthorizationRecovery !== recovery) return
+  if (trusted || getSettings().triggerMode === 'hotkey') {
+    cancelAccessibilityAuthorizationRecovery()
+    return
+  }
+  console.log('[accessibility] 等待用户完成辅助功能授权，完成后将自动恢复设置页')
+  void pollAccessibilityAuthorizationRecovery(recovery)
+}
+
+/**
+ * 轮询辅助功能授权状态，并在授权完成后恢复监听与设置页。
+ * @param recovery 本轮恢复状态；只处理仍为当前单例的轮询。
+ * @returns 本轮权限检查及后续定时安排完成后的 Promise。
+ * @author zhenghq
+ */
+async function pollAccessibilityAuthorizationRecovery(
+  recovery: AccessibilityAuthorizationRecovery
+): Promise<void> {
+  if (accessibilityAuthorizationRecovery !== recovery || recovery.checking) return
+  if (Date.now() - recovery.startedAt >= ACCESSIBILITY_AUTHORIZATION_RECOVERY_TIMEOUT_MS) {
+    console.warn('[accessibility] 等待辅助功能授权超时，停止自动恢复')
+    cancelAccessibilityAuthorizationRecovery()
+    return
+  }
+
+  recovery.checking = true
+  let trusted = false
+  try {
+    trusted = await checkAccessibilityPermission(false)
+  } catch (error) {
+    console.warn(
+      '[accessibility] 检查辅助功能授权状态失败:',
+      error instanceof Error ? error.message : error
+    )
+  } finally {
+    recovery.checking = false
+  }
+  if (accessibilityAuthorizationRecovery !== recovery) return
+  if (trusted) {
+    completeAccessibilityAuthorizationRecovery()
+    return
+  }
+  if (Date.now() - recovery.startedAt >= ACCESSIBILITY_AUTHORIZATION_RECOVERY_TIMEOUT_MS) {
+    console.warn('[accessibility] 等待辅助功能授权超时，停止自动恢复')
+    cancelAccessibilityAuthorizationRecovery()
+    return
+  }
+  recovery.timer = setTimeout(() => {
+    recovery.timer = null
+    void pollAccessibilityAuthorizationRecovery(recovery)
+  }, ACCESSIBILITY_AUTHORIZATION_RECOVERY_POLL_INTERVAL_MS)
+}
+
+/**
+ * 在辅助功能授权完成后重建全局监听，并通过显式入口恢复设置页焦点。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function completeAccessibilityAuthorizationRecovery(): void {
+  cancelAccessibilityAuthorizationRecovery()
+  console.log('[accessibility] 检测到辅助功能授权完成，恢复划词监听与设置页')
+  selectionListenerController.restart()
+  openSettingsFromPopup()
 }
 
 /**
@@ -5040,6 +6397,7 @@ async function warnIfNoAccessibility(): Promise<void> {
   if (getSettings().triggerMode !== 'auto') return
   const ok = await checkAccessibilityPermission()
   if (!ok) {
+    void beginAccessibilityAuthorizationRecovery()
     const settings = getSettings()
     showPopup(
       {
@@ -5103,7 +6461,7 @@ async function autoRepairMacHiServices(): Promise<void> {
   hiServicesRepairRunning = true
   resetCopyTimeoutTracker()
   try {
-    console.warn('[main] 连续取词超时，自动重启 macOS hiservices 服务')
+    console.warn('[main] 检测到取词超时，自动重启 macOS hiservices 服务')
     const repairResult = await restartMacHiServices()
     if (repairResult.ok) {
       console.log('[main] macOS hiservices 自动修复完成')
@@ -5173,12 +6531,19 @@ function whenWindowReadyToShow(win: BrowserWindow): Promise<void> {
  * @param options.restore 是否先恢复最小化窗口；缺省为 true。
  * @param options.moveTop 是否在 macOS 上用 moveTop() 把目标窗口提到 z-order 最前；缺省为 true。
  * @param options.raiseLevel 是否在 macOS 上临时把面板提升到 screen-saver 层级；缺省为 false。
+ * @param options.showVisible 是否在菜单栏显式点击后对已可见窗口也调用 show()；缺省为 false。
  * @returns 无返回值。
  * @author zhenghq
  */
 function showOwnWindowForInteraction(
   win: BrowserWindow,
-  options: { focus?: boolean; restore?: boolean; moveTop?: boolean; raiseLevel?: boolean } = {}
+  options: {
+    focus?: boolean
+    restore?: boolean
+    moveTop?: boolean
+    raiseLevel?: boolean
+    showVisible?: boolean
+  } = {}
 ): void {
   if (win.isDestroyed()) return
   const focus = options.focus ?? true
@@ -5201,7 +6566,9 @@ function showOwnWindowForInteraction(
   // 普通窗口显式置前必须使用 show() 让目标窗口成为可交互窗口；showInactive()
   // 不会取得键盘焦点，窗口会继续留在其它应用后面。翻译弹窗等非激活 panel
   // 仍由各自模块直接 showInactive()，不经过本入口。
-  win.show()
+  // 菜单栏点击不会先激活应用，已可见的后台设置页也需要 show() 才能取得焦点。
+  // 其它路径不重复 show()，避免后台刷新将设置页带到前台。
+  if (!win.isVisible() || options.showVisible) win.show()
   // moveTop() 只调整目标窗口自身的 z-order，不激活应用，也不会拉起同应用
   // 其它可见窗口，因此能补齐“显式打开窗口放到最前”的窗口级语义。
   if (isMac && moveTop) win.moveTop()
@@ -5251,7 +6618,42 @@ function lowerSettingsPanelRaiseLevel(): void {
     clearTimeout(settingsPanelRaiseLevelTimer)
     settingsPanelRaiseLevelTimer = null
   }
-  for (const win of raisedInteractionWindows) {
+  // 应用失活或划词保护期内，任何 setAlwaysOnTop() 调用都会让 macOS 重新
+  // 计算窗口层级并可能选中后台设置页。这里只清理内部登记，待后续显式入口
+  // 或已结束保护的正常收尾再处理真实窗口层级。
+  if (!isMacAppActiveByEvents() || isSelectionWindowRaiseGuardActive()) {
+    raisedInteractionWindows.clear()
+    return
+  }
+  forceLowerRaisedInteractionWindows()
+}
+
+/**
+ * 强制撤销统一入口登记的全部临时最高层级。
+ *
+ * 与普通回收不同，本函数不受应用激活状态或划词保护期限制，只用于应用已经
+ * 失活的收尾：此时必须真正把窗口降回普通层级，否则 screen-saver 层级会残留
+ * 在后台设置页上，用户切到其它应用后仍会被它遮挡。函数只修改窗口层级，不显示、
+ * 不聚焦窗口，也不会主动激活应用。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function forceLowerRaisedInteractionWindows(): void {
+  if (!isMac) return
+  if (settingsPanelRaiseLevelTimer) {
+    clearTimeout(settingsPanelRaiseLevelTimer)
+    settingsPanelRaiseLevelTimer = null
+  }
+  // 设置页 blur 可能先于 did-resign-active 清理登记集合。仅遍历集合会漏掉仍
+  // 保持 screen-saver 层级的窗口，因此同时纳入当前设置页、阅读器和文档工作台兜底。
+  // 用 Set 去重，避免已登记窗口被重复写入层级。
+  const targetWindows = new Set<BrowserWindow>(raisedInteractionWindows)
+  if (settingsWin && !settingsWin.isDestroyed()) targetWindows.add(settingsWin)
+  const readerWindow = webReader?.getWindow()
+  if (readerWindow && !readerWindow.isDestroyed()) targetWindows.add(readerWindow)
+  const workspaceWindow = documentWorkspace?.getWindow()
+  if (workspaceWindow && !workspaceWindow.isDestroyed()) targetWindows.add(workspaceWindow)
+  for (const win of targetWindows) {
     if (win.isDestroyed()) {
       raisedInteractionWindows.delete(win)
       continue
@@ -5275,81 +6677,73 @@ function scheduleSettingsPanelRaiseLevelReset(): void {
   if (settingsPanelRaiseLevelTimer) clearTimeout(settingsPanelRaiseLevelTimer)
   settingsPanelRaiseLevelTimer = setTimeout(() => {
     settingsPanelRaiseLevelTimer = null
-    for (const win of raisedInteractionWindows) {
-      if (!win.isDestroyed()) win.setAlwaysOnTop(false)
-    }
-    raisedInteractionWindows.clear()
+    // 定时回收也必须复用统一入口：保护期或应用失活时不得写窗口层级。
+    lowerSettingsPanelRaiseLevel()
   }, SETTINGS_PANEL_RAISE_LEVEL_TIMEOUT_MS)
 }
 
 /**
  * 创建或复用设置窗口。
  * @param bringToFront 是否把设置窗口置前并聚焦；仅后台建窗等非用户入口传 false。
- * @param source 打开来源；弹窗内显式点击时传 `popup`，允许越过划词自动置前保护。
+ * @param source 打开来源：弹窗 `popup`、启动首开 `initial-launch`、Dock `dock` 或菜单栏 `tray`。
+ * @param dockActivationEpoch Dock 激活请求代际；仅 Dock 来源需要传入。
  * @returns 设置窗口实例。
  * @author zhenghq
  */
 async function createSettingsWindow(
   bringToFront: boolean,
-  source?: 'popup'
+  source?: 'popup' | 'initial-launch' | 'dock' | 'tray',
+  dockActivationEpoch?: number
 ): Promise<BrowserWindow> {
   // 弹窗内点击设置入口是显式用户操作。hidePopupForInternalWindowSwitch() 会续期
   // 划词 activate 抑制，但该抑制只用于拦截划词流程的自动 activate；用户此刻主动
   // 点击设置页必须豁免，否则设置窗口会保持后台层级，看起来“没有拉到最前”。
   const explicitPopupSource = source === 'popup'
+  // 启动首开是用户启动应用的直接结果，需要豁免启动阶段的生命周期噪声；它不能
+  // 复用弹窗来源，否则会绕过划词保护期等安全门禁。
+  const initialLaunchSource = source === 'initial-launch'
+  const traySource = isMac && source === 'tray'
+  // Dock 来源携带点击时登记的代际；只有仍是最新 Dock 请求时，才能豁免
+  // did-become-active 晚到造成的短暂失活误判。
+  const dockActivationEpochAtStart = source === 'dock' ? dockActivationEpoch : undefined
   // 记录本次显式置前的代际：划词动作会在 suppressSelectionActivationWindowGap()
   // 中递增代际，使已经进入 await 等待的旧置前动作在收尾时自动失效。
   const bringToFrontEpochAtStart = settingsBringToFrontEpoch
+  const frontOptions = {
+    raiseLevel: true,
+    bringToFrontEpoch: bringToFrontEpochAtStart,
+    explicitPopupSource,
+    initialLaunchSource,
+    traySource,
+    dockActivationEpoch: dockActivationEpochAtStart
+  }
   if (settingsWin && !settingsWin.isDestroyed()) {
     const existingWindow = settingsWin
-    await refreshMacOSDockVisibility()
-    if (settingsWin !== existingWindow || existingWindow.isDestroyed()) return existingWindow
-    // 最小化的窗口 isVisible() 仍为 true，必须先恢复再聚焦，否则 Dock 激活看似无反应。
-    if (settingsWin.isMinimized()) {
-      // 划词已经开始（或本次置前已被新划词代际失效）时不得恢复并置前：
-      // restore() 会把窗口重新排到前台应用之上，连带把阅读器一起带上来。
-      if (
-        bringToFront &&
-        !explicitPopupSource &&
-        (bringToFrontEpochAtStart !== settingsBringToFrontEpoch ||
-          isSelectionWindowRaiseGuardActive())
-      ) {
-        return settingsWin
-      }
-      showOwnWindowForInteraction(settingsWin, { raiseLevel: bringToFront })
-      return settingsWin
-    }
-    if (settingsWin.isVisible()) {
-      // 内部 activate 只负责让设置页存在，不把已可见窗口强制置前。
-      if (!bringToFront) return settingsWin
-      // 用户已经开始划词时，本次置前已经过期：只保持可见，不 moveTop/focus。
-      if (
-        !explicitPopupSource &&
-        (bringToFrontEpochAtStart !== settingsBringToFrontEpoch ||
-          isSelectionWindowRaiseGuardActive())
-      ) {
-        return settingsWin
-      }
-      // 只提升设置窗口自身，不激活整个应用，避免把翻译弹窗一起带到最前。
-      // activate 路径（非弹窗内显式点击）不得把已可见设置页提升到 screen-saver：
-      // 真机日志显示迟到 activate 误放行后，正是这里对普通窗口执行
-      // show()+moveTop()+focus()+screen-saver，把设置页顶到划词应用之上。最高
-      // 层级只保留给弹窗内显式点击等真实用户入口，activate 路径改用窗口级
-      // moveTop() 表达“放到最前”，不再越过整个前台应用。
-      logCandidateProbe('settings-reuse-raise', settingsWin.isVisible())
-      showOwnWindowForInteraction(settingsWin, { raiseLevel: explicitPopupSource })
-      return settingsWin
-    }
-    // 窗口可能被用户隐藏后重新打开，只提升设置窗口自身。
+    // Dock 刷新是异步边界，进入前先让已经失效的显式置前意图直接退出；
+    // 刷新返回后还要再次复核，覆盖等待期间用户开始划词的情况。
     if (
       bringToFront &&
       !explicitPopupSource &&
-      (bringToFrontEpochAtStart !== settingsBringToFrontEpoch ||
-        isSelectionWindowRaiseGuardActive())
+      !canCompleteSettingsBringToFront(
+        bringToFrontEpochAtStart,
+        explicitPopupSource,
+        initialLaunchSource,
+        dockActivationEpochAtStart,
+        traySource
+      )
     ) {
-      return settingsWin
+      return existingWindow
     }
-    showOwnWindowForInteraction(settingsWin, { raiseLevel: bringToFront })
+    await refreshMacOSDockVisibility()
+    if (settingsWin !== existingWindow || existingWindow.isDestroyed()) return existingWindow
+    if (!bringToFront) return settingsWin
+    // 最小化窗口也可能报告可见；已上屏时仅弹窗点击需要临时提升层级。
+    const visible = settingsWin.isVisible() && !settingsWin.isMinimized()
+    if (visible) logCandidateProbe('settings-reuse-raise', visible)
+    bringSettingsWindowToFrontSafely(settingsWin, {
+      ...frontOptions,
+      raiseLevel: !visible || explicitPopupSource
+    })
     return settingsWin
   }
 
@@ -5384,13 +6778,19 @@ async function createSettingsWindow(
     // 从翻译弹窗打开设置时，必须保证设置窗口取得焦点后仍处于保护期：
     // 复用已可见窗口可能不再派发 focus，因此 IPC 入口已提前开启保护，
     // 这里再次开启用于重置状态，确保随后到达的弹窗 blur 一定被吸收。
-    beginPopupSettingsOpenGuard()
+    // 后台设置页也可能因系统窗口重排收到 focus；翻译弹窗不可见时开启 guard
+    // 会让后续全局按下把整块设置页矩形误认为应用内点击，必须加可见性门禁。
+    if (isPopupVisible()) beginPopupSettingsOpenGuard()
     const settingsBounds = settingsWin && !settingsWin.isDestroyed()
       ? settingsWin.getBounds()
       : undefined
     resetAutoTriggerPointerState(settingsBounds)
   })
   settingsWin.on('blur', () => {
+    // 设置页刚失焦时应用通常仍在激活状态，这是撤销其 key window 候选资格的
+    // 唯一可靠时机；等到划词开始再申请时应用已经失活，保护会被安全门禁跳过。
+    // 必须先完成能力撤销再回收层级，避免写层级时触发系统重排并选中设置页。
+    suspendSettingsWindowFocusAfterSettingsBlur()
     // 显式置前时临时提升的 screen-saver 层级必须在失焦后归还普通窗口语义，
     // 否则设置页会长期悬浮在其它应用之上。
     if (isMac && !createdWindow.isDestroyed()) {
@@ -5403,7 +6803,18 @@ async function createSettingsWindow(
       : undefined
     resetAutoTriggerPointerState(settingsBounds)
   })
+  settingsWin.on('show', () => {
+    // app.hide() → app.show()、迟到 activate 或内部窗口恢复都可能重新显示
+    // 已经被划词流程隐藏的设置页。只在入口调用一次 hide() 无法覆盖这些后续
+    // 路径，因此必须在 show 生命周期内再次撤销，直到用户通过托盘、菜单、Dock、
+    // 第二实例或弹窗内按钮等显式入口解除暂停。
+    if (!settingsWindowHiddenForSelection || createdWindow.isDestroyed()) return
+    createdWindow.hide()
+    logCandidateProbe('settings-show-suppressed-for-selection', false)
+  })
   settingsWin.on('hide', () => {
+    // 隐藏只结束后台失焦租约引用，不得恢复可聚焦性；窗口仍可能被再次复用。
+    releaseSettingsWindowFocusAfterSettingsBlur()
     // 隐藏后设置窗口不再接收点击，必须解除保护，避免弹窗永久忽略失焦。
     endPopupSettingsOpenGuard()
     const settingsBounds = settingsWin && !settingsWin.isDestroyed()
@@ -5413,6 +6824,9 @@ async function createSettingsWindow(
   })
   settingsWin.on('closed', () => {
     // 窗口销毁后不会再有失焦/隐藏事件，必须在此清理窗口级状态。
+    // 划词隐藏标记属于当前窗口实例；若不复位，后续新建窗口会被旧标记误隐藏。
+    if (settingsWin === createdWindow) settingsWindowHiddenForSelection = false
+    releaseSettingsWindowFocusAfterSettingsBlur()
     lowerSettingsPanelRaiseLevel()
     endPopupSettingsOpenGuard()
     resetAutoTriggerPointerState()
@@ -5425,29 +6839,27 @@ async function createSettingsWindow(
   // 再切回已保存主题。等待首帧就绪让页面带着持久化主题一次性上屏。
   await readyToShow
   if (settingsWin !== createdWindow || createdWindow.isDestroyed()) return createdWindow
-  // 首帧就绪等待期间用户可能已经开始划词。此时禁止走显式置前：macOS panel 的
-  // showInactive()/moveTop()/focus() 都会把设置页排到当前前台应用之上，进而把
-  // 同应用的阅读器一起带上来。改用不提升层级、不聚焦的 show()，panel 既不激活
-  // 应用也不会越过前台应用，只让设置窗口安静上屏；后续 Dock 刷新与最终置前同样
-  // 受保护期约束，不会再把窗口顶到最前。
+  // 首帧就绪等待期间用户可能已经开始划词。此时禁止走显式置前：普通 BrowserWindow
+  // 的 show()/showInactive()/moveTop()/focus() 都可能把设置页排到当前前台应用之上，
+  // 进而把同应用的阅读器一起带上来。这里必须完全延迟显示，等托盘、菜单、Dock 或
+  // 设置页内点击等显式入口再展示。
   if (
     !explicitPopupSource &&
-    (bringToFrontEpochAtStart !== settingsBringToFrontEpoch ||
-      isSelectionWindowRaiseGuardActive() ||
+    ((bringToFrontEpochAtStart !== settingsBringToFrontEpoch && !initialLaunchSource) ||
+      (!traySource && isSelectionWindowRaiseGuardActive()) ||
       selectionInteraction.snapshot().state !== 'idle')
   ) {
-    showOwnWindowForInteraction(settingsWin, { focus: false, moveTop: false, raiseLevel: false })
-    await refreshMacOSDockVisibility()
+    logCandidateProbe('settings-reveal-deferred', false)
     return createdWindow
   }
   // panel 的 show()/focus() 只让设置窗口自身成为 key window，不激活应用。
   // 非显式后台建窗时 bringToFront 为 false：只让窗口存在，不抢焦点、
   // 不用 moveTop 越过用户当前正在使用的应用；启动首开等显式入口才置前。
-  showOwnWindowForInteraction(settingsWin, {
-    focus: bringToFront,
-    moveTop: bringToFront,
-    raiseLevel: bringToFront
-  })
+  if (bringToFront) {
+    bringSettingsWindowToFrontSafely(settingsWin, frontOptions)
+  } else {
+    showOwnWindowForInteraction(settingsWin, { focus: false, moveTop: false, raiseLevel: false })
+  }
   // 必须等设置窗口真正显示后再刷新 Dock 呈现：新建分支的 settingsWin 在首帧前
   // 已非空但窗口不可见，若提前切到 accessory 并 dock.hide()，窗口会被系统吞掉，
   // 启动时的设置页会因此一直不出现。显示后再刷新可让保留逻辑兜住可见窗口。
@@ -5460,17 +6872,9 @@ async function createSettingsWindow(
     // 才完全生效。让出一轮事件循环后做最终置前，避免紧随其后的 moveTop 被系统覆盖。
     await yieldToEventLoop()
     if (settingsWin !== createdWindow || createdWindow.isDestroyed()) return createdWindow
-    // 等待期间用户可能已经开始划词。此时绝不能再 moveTop()/focus()，否则会把
-    // 设置页顶到用户正在划词的其它应用之上，正是本变更要消除的偶现根因。
-    if (
-      !explicitPopupSource &&
-      (bringToFrontEpochAtStart !== settingsBringToFrontEpoch ||
-        isSelectionWindowRaiseGuardActive())
-    ) {
-      return createdWindow
+    if (bringSettingsWindowToFrontSafely(settingsWin, frontOptions)) {
+      logSettingsPanelBringToFront('initial-launch-final')
     }
-    showOwnWindowForInteraction(settingsWin, { raiseLevel: true })
-    logSettingsPanelBringToFront('initial-launch-final')
   }
   return settingsWin
 }
@@ -5478,12 +6882,34 @@ async function createSettingsWindow(
 /**
  * 打开设置窗口。
  * @param options 打开选项；`bringToFront` 为 false 时复用已可见窗口不会强制置顶。
- * @param options.source 打开来源；弹窗内显式点击时传 `popup`。
- * @returns 无返回值。
+ * @param options.source 打开来源：弹窗 `popup`、启动首开 `initial-launch`、Dock `dock` 或菜单栏 `tray`。
+ * @param options.dockActivationEpoch Dock 激活请求代际；仅 Dock 来源需要传入。
+ * @param options.explicitEntry 是否来自托盘、菜单、Dock、第二实例或弹窗按钮等
+ * 用户可见入口；只有显式入口可以解除外部划词对设置页的临时隐藏。
+ * @returns 本次创建或复用的设置窗口。
  * @author zhenghq
  */
-async function openSettings(options: { bringToFront?: boolean; source?: 'popup' } = {}): Promise<void> {
-  await createSettingsWindow(options.bringToFront ?? true, options.source)
+async function openSettings(
+  options: {
+    bringToFront?: boolean
+    source?: 'popup' | 'initial-launch' | 'dock' | 'tray'
+    dockActivationEpoch?: number
+    explicitEntry?: boolean
+  } = {}
+): Promise<BrowserWindow> {
+  // openSettings() 是所有设置页显式入口的统一汇聚点：托盘、菜单、Dock、
+  // 第二实例和弹窗内按钮都会经过这里。外部划词可能暂时隐藏后台设置页，
+  // 显式入口必须在这里解除暂停；activate 自动路径没有该证明，必须保持隐藏。
+  if (options.explicitEntry) resumeSettingsWindowAfterExternalSelection()
+  // 这里只登记打开意图，不能提前恢复设置页可聚焦性。创建窗口可能等待首帧、
+  // 刷新 Dock 并让出事件循环；若用户在此期间切换应用并划词，提前恢复会让
+  // macOS 立即把后台设置页选为 key window，造成首次划词设置页闪现。
+  // 真正的恢复与置前由 createSettingsWindow() 在确认意图仍有效后统一执行。
+  return createSettingsWindow(
+    options.bringToFront ?? true,
+    options.source,
+    options.dockActivationEpoch
+  )
 }
 
 /**
@@ -5506,7 +6932,7 @@ function openSettingsFromPopup(): void {
   // 第二次打开时设置页已经可见，复用窗口的 show()/focus() 不保证再次派发
   // focus 事件；必须在隐藏弹窗后重新开启保护，覆盖复用窗口路径上的迟到 blur。
   beginPopupSettingsOpenGuard()
-  void openSettings({ bringToFront: true, source: 'popup' }).catch((error: unknown) => {
+  void openSettings({ bringToFront: true, source: 'popup', explicitEntry: true }).catch((error: unknown) => {
     endPopupSettingsOpenGuard()
     // 打开设置失败时无需打断用户当前翻译：保护已解除，后续失焦恢复既有语义；
     // 记录错误便于排查窗口创建失败（例如渲染进程加载异常）。
@@ -5525,6 +6951,14 @@ function openSettingsFromPopup(): void {
  * @author zhenghq
  */
 function openWebReaderFromPopup(url?: string): void {
+  if (!applicationServicesGate.isReady()) {
+    void whenApplicationServicesReady(() => openWebReaderFromPopup(url)).catch((error: unknown) => {
+      appLogger.append('warn', [
+        `[startup] web reader action dropped: ${error instanceof Error ? error.message : String(error)}`
+      ], 'main')
+    })
+    return
+  }
   // 与打开设置页一致：固定弹窗在打开阅读器时必须保持可见且保持 pinned，
   // 仅未固定时沿用内部窗口切换自动关闭弹窗的既有行为。
   if (!isPopupPinned()) hidePopupForInternalWindowSwitch()
@@ -5547,6 +6981,14 @@ function openWebReaderFromPopup(url?: string): void {
  * @author zhenghq
  */
 function openDocumentWorkspaceFromPopup(): void {
+  if (!applicationServicesGate.isReady()) {
+    void whenApplicationServicesReady(() => openDocumentWorkspaceFromPopup()).catch((error: unknown) => {
+      appLogger.append('warn', [
+        `[startup] document workspace action dropped: ${error instanceof Error ? error.message : String(error)}`
+      ], 'main')
+    })
+    return
+  }
   if (!ensureDocumentWorkspaceSupported()) return
   if (!isPopupPinned()) hidePopupForInternalWindowSwitch()
   beginPopupSettingsOpenGuard()
@@ -5563,6 +7005,14 @@ function openDocumentWorkspaceFromPopup(): void {
  * @author zhenghq
  */
 function openDocumentWorkspaceFromShortcut(): void {
+  if (!applicationServicesGate.isReady()) {
+    void whenApplicationServicesReady(() => openDocumentWorkspaceFromShortcut()).catch((error: unknown) => {
+      appLogger.append('warn', [
+        `[startup] document shortcut dropped: ${error instanceof Error ? error.message : String(error)}`
+      ], 'main')
+    })
+    return
+  }
   if (!ensureDocumentWorkspaceSupported()) return
   const workspace = getDocumentWorkspace()
   if (workspace.focusOrOpenExistingWindow()) return
@@ -5596,6 +7046,14 @@ function ensureDocumentWorkspaceSupported(): boolean {
  * @author zhenghq
  */
 function openWebReaderFromShortcut(): void {
+  if (!applicationServicesGate.isReady()) {
+    void whenApplicationServicesReady(() => openWebReaderFromShortcut()).catch((error: unknown) => {
+      appLogger.append('warn', [
+        `[startup] web reader shortcut dropped: ${error instanceof Error ? error.message : String(error)}`
+      ], 'main')
+    })
+    return
+  }
   const reader = getWebReader()
   if (reader.focusOrOpenExistingWindow()) return
   void reader.open().catch((error: unknown) => {
@@ -5666,6 +7124,7 @@ function openDeployDoc(): void {
  * @author zhenghq
  */
 async function checkForApplicationUpdates(): Promise<UpdateStatus> {
+  await ensureUpdateManagerInitialized()
   return getUpdateManager().checkForUpdates()
 }
 
@@ -5675,6 +7134,7 @@ async function checkForApplicationUpdates(): Promise<UpdateStatus> {
  * @author zhenghq
  */
 async function downloadApplicationUpdate(): Promise<UpdateStatus> {
+  await ensureUpdateManagerInitialized()
   return getUpdateManager().downloadUpdate()
 }
 
@@ -5684,6 +7144,7 @@ async function downloadApplicationUpdate(): Promise<UpdateStatus> {
  * @author zhenghq
  */
 async function cancelApplicationUpdateDownload(): Promise<UpdateStatus> {
+  await ensureUpdateManagerInitialized()
   return getUpdateManager().cancelDownload()
 }
 
@@ -5693,7 +7154,13 @@ async function cancelApplicationUpdateDownload(): Promise<UpdateStatus> {
  * @author zhenghq
  */
 function installApplicationUpdate(): void {
-  getUpdateManager().installUpdate()
+  void ensureUpdateManagerInitialized()
+    .then(() => getUpdateManager().installUpdate())
+    .catch((error: unknown) => {
+      appLogger.append('warn', [
+        `[updater] install failed: ${error instanceof Error ? error.message : String(error)}`
+      ], 'main')
+    })
 }
 
 /**
@@ -5702,6 +7169,7 @@ function installApplicationUpdate(): void {
  * @author zhenghq
  */
 async function openApplicationReleasePage(): Promise<void> {
+  await ensureUpdateManagerInitialized()
   await getUpdateManager().openReleasePage()
 }
 
@@ -5775,6 +7243,15 @@ function checkMicrosoft(): Promise<MicrosoftCheckStatus> {
 }
 
 /**
+ * 检测默认内置的 Bilibili Index-Translate 在线翻译链路。
+ * @returns 结构化脱敏检测状态。
+ * @author zhenghq
+ */
+function checkBilibiliIndex(): Promise<BilibiliIndexCheckStatus> {
+  return checkBilibiliIndexTranslation()
+}
+
+/**
  * 保存 AI 公共配置及可选新 API Key，并在成功后广播脱敏设置。
  * @param patch AI 配置补丁。
  * @returns 保存后的脱敏设置。
@@ -5842,38 +7319,6 @@ function broadcast(channel: string, payload: unknown): void {
  * @returns 负载合法时返回 true。
  * @author zhenghq
  */
-function isWebViewBounds(value: unknown): value is WebViewBounds {
-  if (!value || typeof value !== 'object') return false
-  const bounds = value as Record<string, unknown>
-  return ['x', 'y', 'width', 'height'].every((key) => typeof bounds[key] === 'number' && Number.isFinite(bounds[key]))
-}
-
-/**
- * 校验来自 Renderer 的网页翻译范围参数。
- * @param value 未信任的 IPC 负载。
- * @returns 负载合法时返回 true。
- * @author zhenghq
- */
-function isWebTranslationRunRequest(value: unknown): value is WebTranslationRunRequest {
-  if (value === undefined || value === null) return true
-  if (typeof value !== 'object') return false
-  const request = value as Record<string, unknown>
-  const validScope = request.scope === undefined || request.scope === 'body' || request.scope === 'all'
-  const validSource = request.sourceLang === undefined || typeof request.sourceLang === 'string'
-  const validTarget = request.targetLang === undefined || typeof request.targetLang === 'string'
-  return validScope && validSource && validTarget
-}
-
-/**
- * 校验来自 Renderer 的网页显示模式。
- * @param value 未信任的 IPC 负载。
- * @returns 模式合法时返回 true。
- * @author zhenghq
- */
-function isWebTranslationMode(value: unknown): value is WebTranslationMode {
-  return value === 'source' || value === 'target' || value === 'bilingual'
-}
-
 /**
  * 保存设置补丁并同步快捷键、托盘及所有渲染窗口。
  * @param patch 设置补丁。
@@ -5890,7 +7335,7 @@ async function applySettingsPatch(patch: Partial<Settings>): Promise<Settings> {
 
   const previous = getSettings()
   const shortcutPatch: Partial<Pick<Settings, GlobalShortcutId>> = {}
-  for (const id of ['hotkey', 'ocrHotkey', 'manualTranslationHotkey', 'webReaderHotkey', 'documentTranslationHotkey'] as GlobalShortcutId[]) {
+  for (const id of ['hotkey', 'ocrHotkey', 'ocrQuickHotkey', 'manualTranslationHotkey', 'webReaderHotkey', 'documentTranslationHotkey', 'realtimeSubtitleHotkey'] as GlobalShortcutId[]) {
     if (patch[id] !== undefined) shortcutPatch[id] = String(patch[id]).trim()
   }
   const shortcutCandidate = { ...previous, ...shortcutPatch }
@@ -5912,6 +7357,17 @@ async function applySettingsPatch(patch: Partial<Settings>): Promise<Settings> {
   // 普通 settings:set 不接受 AI 敏感字段，API Key 与 aiApiKeyConfigured 由专用 IPC 管理。
   delete (safePatch as Record<string, unknown>).aiApiKey
   delete (safePatch as Record<string, unknown>).aiApiKeyConfigured
+  // 实时字幕 ASR 的 Key 和配置标记只能经专用 IPC 修改。
+  delete (safePatch as Record<string, unknown>).realtimeSubtitleDeepgramApiKey
+  delete (safePatch as Record<string, unknown>).realtimeSubtitleDeepgramApiKeyConfigured
+  delete (safePatch as Record<string, unknown>).realtimeSubtitleWhisperApiKey
+  delete (safePatch as Record<string, unknown>).realtimeSubtitleWhisperApiKeyConfigured
+  delete (safePatch as Record<string, unknown>).realtimeSubtitleDashScopeApiKey
+  delete (safePatch as Record<string, unknown>).realtimeSubtitleDashScopeApiKeyConfigured
+  delete (safePatch as Record<string, unknown>).realtimeSubtitleOpenAIRealtimeApiKey
+  delete (safePatch as Record<string, unknown>).realtimeSubtitleOpenAIRealtimeApiKeyConfigured
+  delete (safePatch as Record<string, unknown>).realtimeSubtitleGeminiApiKey
+  delete (safePatch as Record<string, unknown>).realtimeSubtitleGeminiApiKeyConfigured
   const aiFieldChanged =
     (patch.aiEnabled !== undefined && patch.aiEnabled !== previous.aiEnabled) ||
     (patch.aiProtocol !== undefined && patch.aiProtocol !== previous.aiProtocol) ||
@@ -5921,15 +7377,42 @@ async function applySettingsPatch(patch: Partial<Settings>): Promise<Settings> {
   if (
     (patch.hotkey !== undefined && settings.hotkey !== previous.hotkey) ||
     (patch.ocrHotkey !== undefined && settings.ocrHotkey !== previous.ocrHotkey) ||
+    (patch.ocrQuickHotkey !== undefined && settings.ocrQuickHotkey !== previous.ocrQuickHotkey) ||
     (patch.manualTranslationHotkey !== undefined && settings.manualTranslationHotkey !== previous.manualTranslationHotkey) ||
     (patch.webReaderHotkey !== undefined && settings.webReaderHotkey !== previous.webReaderHotkey) ||
-    (patch.documentTranslationHotkey !== undefined && settings.documentTranslationHotkey !== previous.documentTranslationHotkey)
+    (patch.documentTranslationHotkey !== undefined && settings.documentTranslationHotkey !== previous.documentTranslationHotkey) ||
+    (patch.realtimeSubtitleHotkey !== undefined && settings.realtimeSubtitleHotkey !== previous.realtimeSubtitleHotkey)
   ) {
     registerGlobalShortcuts(settings)
+  }
+  if (patch.realtimeSubtitleAudioSource !== undefined ||
+      patch.realtimeSubtitleRecognitionLang !== undefined ||
+      patch.realtimeSubtitleAsrProvider !== undefined ||
+      patch.realtimeSubtitleWhisperBaseUrl !== undefined ||
+      patch.realtimeSubtitleWhisperModel !== undefined ||
+      patch.realtimeSubtitleWebSocketUrl !== undefined ||
+      patch.realtimeSubtitleDashScopeUrl !== undefined ||
+      patch.realtimeSubtitleDashScopeModel !== undefined ||
+      patch.realtimeSubtitleOpenAIRealtimeUrl !== undefined ||
+      patch.realtimeSubtitleOpenAIRealtimeModel !== undefined ||
+      patch.realtimeSubtitleGeminiUrl !== undefined ||
+      patch.realtimeSubtitleGeminiModel !== undefined ||
+      patch.realtimeSubtitleDisplayMode !== undefined ||
+      patch.realtimeSubtitleFontSize !== undefined ||
+      patch.realtimeSubtitleHideAfterMs !== undefined ||
+      patch.realtimeSubtitleTextColor !== undefined ||
+      patch.realtimeSubtitleClickThrough !== undefined ||
+      patch.targetLang !== undefined) {
+    realtimeSubtitleController?.applySettings(settings)
   }
   if (patch.triggerMode !== undefined && settings.triggerMode !== previous.triggerMode) {
     applySelectionListener()
     if (settings.triggerMode === 'auto') void warnIfNoAccessibility()
+  }
+  if (patch.documentTranslationCacheMaxBytes !== undefined ||
+      patch.documentTranslationCacheMaxAgeDays !== undefined) {
+    // 设置保存必须等缓存完成热更新与淘汰，避免 IPC 已返回但新限制尚未生效。
+    await documentRuntime.applyTranslationCacheConfiguration(settings)
   }
   if (patch.showDockIcon !== undefined && settings.showDockIcon !== previous.showDockIcon) {
     await applyMacOSDockVisibility(settings.showDockIcon)
@@ -5946,6 +7429,12 @@ async function applySettingsPatch(patch: Partial<Settings>): Promise<Settings> {
   if (patch.microsoftEnabled !== undefined &&
       settings.microsoftEnabled !== previous.microsoftEnabled) {
     resetMicrosoftTranslationRuntime()
+  }
+  if ((patch.biliIndexTranslateEnabled !== undefined &&
+       settings.biliIndexTranslateEnabled !== previous.biliIndexTranslateEnabled) ||
+      (patch.biliIndexTranslateModel !== undefined &&
+       settings.biliIndexTranslateModel !== previous.biliIndexTranslateModel)) {
+    resetBilibiliIndexTranslationRuntime()
   }
   if (patch.ocrEnginePreference !== undefined && settings.ocrEnginePreference !== previous.ocrEnginePreference) {
     delete ocrEnginePreferenceState.preferredEngine
@@ -5966,6 +7455,31 @@ async function applySettingsPatch(patch: Partial<Settings>): Promise<Settings> {
  * @author zhenghq
  */
 function registerIpc(): void {
+  const deferredServices = createDeferredServiceAccess({
+    ensureReady: ensureDeferredStartupServicesInitialized,
+    getDingTalkConfiguration,
+    getAiConfiguration,
+    getDeepgramConfiguration,
+    getWhisperConfiguration,
+    getDashScopeConfiguration,
+    getOpenAIRealtimeConfiguration,
+    getGeminiLiveConfiguration,
+    getDeepLxConfiguration,
+    getWebReader,
+    getDocumentWorkspace,
+    getRealtimeSubtitleController,
+    getScreenshotPinManager
+  })
+  registerSubtitleIpc({
+    isMac,
+    getReadyRealtimeSubtitleController: deferredServices.getReadyRealtimeSubtitleController,
+    getRealtimeSubtitleController,
+    getUnsupportedRealtimeSubtitleSnapshot: () => unsupportedRealtimeSubtitleSnapshot,
+    getRealtimeSubtitleCapability,
+    createIdleRealtimeSubtitleSnapshot,
+    createUnsupportedRealtimeSubtitleSnapshot,
+    getSubtitleWindow: () => subtitleWindow
+  })
   registerWindowControls({
     isAllowedWindow: (window) =>
       window === settingsWin ||
@@ -5986,648 +7500,127 @@ function registerIpc(): void {
       window.close()
     }
   })
-  ipcMain.on('popup:copy', (_event, text: unknown) => {
-    clipboard.writeText(String(text ?? ''))
+  registerPopupIpc({
+    hidePopup: () => hidePopup(true, 'renderer-ipc'),
+    resizePopup,
+    setPopupPinned,
+    isPopupWebContents,
+    setPopupLanguageInteraction,
+    setPronunciationInteraction,
+    pronunciationService,
+    pronunciationRequests,
+    isSettingsWindowSender,
+    restoreSettingsWindowFocus: () =>
+      forceRestoreSettingsWindowFocus(process.platform, settingsWin),
+    releaseSettingsWindowFocus: releaseSettingsWindowFocusAfterSettingsBlur,
+    releaseSelectionFocusLease,
+    openSettings: openSettingsFromPopup
   })
-  ipcMain.handle('clipboard:read-text', () => clipboard.readText())
-  ipcMain.on('popup:hide', () => hidePopup(true, 'renderer-ipc'))
-  ipcMain.on('popup:resize', (_event, size: unknown) => {
-    if (isPopupAutoSizeRequest(size)) resizePopup(size)
+  registerDocumentIpc({
+    approvedPaths: approvedDocumentPaths,
+    taskServices: documentWorkspaceTaskServices,
+    openWorkspace: openDocumentWorkspaceFromPopup,
+    isWorkspaceSender: isDocumentWorkspaceSender,
+    isSettingsWindowSender,
+    getSettings,
+    validateApprovedPath: validateApprovedDocumentPath,
+    createTaskService: createDocumentWorkspaceTaskService,
+    releaseTask: releaseDocumentWorkspaceTask,
+    loadRuntime: loadDocumentRuntime,
+    getTaskHistoryStore: getDocumentTaskHistoryStore,
+    getTranslationCacheStore: getDocumentTranslationCacheStore,
+    translate: t
   })
-  ipcMain.on('popup:set-pinned', (_event, pinned: unknown) => {
-    setPopupPinned(Boolean(pinned))
-  })
-  /**
-   * 查询单个英文单词的音标；主进程再次校验输入，避免 Renderer 绕过词形边界。
-   * @param _event IPC 事件对象。
-   * @param word Renderer 传入的待查询单词。
-   * @returns 脱敏音标结果。
-   * @author zhenghq
-   */
-  ipcMain.handle('pronunciation:lookup', (_event, word: unknown, requestId: unknown) => {
-    const normalized = typeof word === 'string' ? word.trim() : ''
-    if (!normalized || normalized.length > 64) {
-      return {
-        status: 'unsupported',
-        word: normalized.slice(0, 64),
-        language: 'en',
-        variants: [],
-        source: 'dictionaryapi'
-      }
-    }
-    const normalizedRequestId = normalizePronunciationRequestId(requestId)
-    if (!normalizedRequestId) return pronunciationService.lookup(normalized)
-    const controller = new AbortController()
-    return pronunciationRequests.run(
-      normalizedRequestId,
-      controller,
-      pronunciationService.lookup(normalized, controller.signal)
-    )
-  })
-  /**
-   * 下载当前已缓存音标变体的音频；变体 ID 必须由主进程查询结果生成。
-   * @param _event IPC 事件对象。
-   * @param word 当前查询词。
-   * @param variantId 已登记的变体标识。
-   * @returns 临时音频字节或脱敏错误。
-   * @author zhenghq
-   */
-  ipcMain.handle('pronunciation:audio', (_event, word: unknown, variantId: unknown, requestId: unknown) => {
-    const normalizedWord = typeof word === 'string' ? word.trim() : ''
-    const normalizedVariantId = typeof variantId === 'string' ? variantId.trim() : ''
-    if (!normalizedWord || normalizedWord.length > 64 || !normalizedVariantId) {
-      return { ok: false, error: 'Pronunciation audio is unavailable' }
-    }
-    const normalizedRequestId = normalizePronunciationRequestId(requestId)
-    if (!normalizedRequestId) return pronunciationService.getAudio(normalizedWord, normalizedVariantId)
-    const controller = new AbortController()
-    return pronunciationRequests.run(
-      normalizedRequestId,
-      controller,
-      pronunciationService.getAudio(normalizedWord, normalizedVariantId, controller.signal)
-    )
-  })
-  /**
-   * 取消 Renderer 尚未完成的音标查询或音频下载。
-   * @param _event IPC 事件对象。
-   * @param requestId Renderer 生成的请求 ID。
-   * @returns 无返回值。
-   * @author zhenghq
-   */
-  ipcMain.on('pronunciation:cancel', (_event, requestId: unknown) => {
-    const normalized = normalizePronunciationRequestId(requestId)
-    if (normalized) pronunciationRequests.cancel(normalized)
-  })
-  /**
-   * 接收音标交互状态，仅暂停或恢复自动隐藏，不改变弹窗固定状态。
-   * @param _event IPC 事件对象。
-   * @param active Renderer 上报的交互状态。
-   * @returns 无返回值。
-   * @author zhenghq
-   */
-  ipcMain.on('pronunciation:interaction', (_event, active: unknown) => {
-    setPronunciationInteraction(active === true)
-  })
-  ipcMain.on('settings:open', () => openSettingsFromPopup())
-  ipcMain.on('document:open', () => openDocumentWorkspaceFromPopup())
-  ipcMain.handle('document:get-platform-capability', () => getDocumentPlatformCapability())
-  /**
-   * 从文档窗口一次选择并校验多个本地文件。
-   *
-   * 只有当前文档工作台可以调用；每个候选路径都重新读取有限文件片段，
-   * 通过校验后才加入当前窗口批准集合，拒绝项不携带路径或正文。
-   * @param event IPC 事件对象。
-   * @returns 每个候选文件的选择、取消或拒绝结果。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:select-files', async (event): Promise<DocumentFileSelectionResult[]> => {
-    if (!isDocumentWorkspaceSender(event.sender)) {
-      return [{ status: 'rejected', code: 'unreadable' }]
-    }
-    const senderWindow = BrowserWindow.fromWebContents(event.sender)
-    if (!senderWindow) return [{ status: 'rejected', code: 'unreadable' }]
-    const result = await dialog.showOpenDialog(senderWindow, {
-      title: t('document.upload.chooseFiles'),
-      properties: ['openFile', 'multiSelections'],
-      filters: [{
-        name: t('document.upload.formats'),
-        extensions: ['pdf', 'docx', 'epub', 'html', 'htm', 'md', 'markdown', 'txt', 'json', 'csv', 'srt', 'vtt', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp']
-      }]
-    })
-    if (result.canceled || result.filePaths.length === 0) return [{ status: 'cancelled' }]
-    const validated = await Promise.allSettled(
-      result.filePaths.map((path) => validateApprovedDocumentPath(path))
-    )
-    const selections = validated.map((entry) =>
-      entry.status === 'fulfilled'
-        ? entry.value
-        : { status: 'rejected' as const, code: 'unreadable' as const }
-    )
-    for (const selected of selections) {
-      if (selected.status === 'selected') approvedDocumentPaths.add(selected.path)
-    }
-    return selections
-  })
-  /**
-   * 重新校验拖放得到的本地路径，并在当前文档窗口登记为可运行文件。
-   * @param event IPC 事件对象。
-   * @param path Renderer 从受信任拖放 File 对象取得的绝对路径。
-   * @returns 选择、取消或拒绝结果。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:approve-file', async (event, path: unknown) => {
-    if (!isDocumentWorkspaceSender(event.sender)) {
-      return { status: 'rejected', code: 'unreadable' }
-    }
-    if (typeof path !== 'string') return { status: 'rejected', code: 'unreadable' }
-    const selected = await validateApprovedDocumentPath(path)
-    if (selected.status === 'selected') {
-      approvedDocumentPaths.add(selected.path)
-    }
-    return selected
-  })
-  /**
-   * 重新校验拖放得到的多个本地路径，并批量登记当前文档窗口的可运行文件。
-   * 成功项只追加到批准集合，不能清空队列中此前已批准的文件。
-   * @param event IPC 事件对象。
-   * @param paths Renderer 从受信任拖放 File 对象取得的绝对路径列表。
-   * @returns 每个候选文件的选择或拒绝结果。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:approve-files', async (event, paths: unknown): Promise<DocumentFileSelectionResult[]> => {
-    if (!isDocumentWorkspaceSender(event.sender)) {
-      return [{ status: 'rejected', code: 'unreadable' }]
-    }
-    if (!Array.isArray(paths) || paths.length === 0 || paths.some((path) => typeof path !== 'string')) {
-      return [{ status: 'rejected', code: 'unreadable' }]
-    }
-    const validated = await Promise.allSettled(
-      paths.map((path) => validateApprovedDocumentPath(path as string))
-    )
-    const selections = validated.map((entry) =>
-      entry.status === 'fulfilled'
-        ? entry.value
-        : { status: 'rejected' as const, code: 'unreadable' as const }
-    )
-    for (const selected of selections) {
-      if (selected.status === 'selected') approvedDocumentPaths.add(selected.path)
-    }
-    return selections
-  })
-  /**
-   * 启动当前文档窗口已批准文件的翻译任务。
-   * @param event IPC 事件对象。
-   * @param request 文件路径、任务代际与语言偏好。
-   * @returns 主进程是否接受任务。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:run', async (event, request: unknown) => {
-    if (!isDocumentWorkspaceSender(event.sender)) {
-      return { accepted: false, code: 'unreadable' }
-    }
-    if (!getSettings().documentTranslationEnabled) {
-      return { accepted: false, code: 'disabled' }
-    }
-    const normalizedRequest = normalizeDocumentRunRequest(request)
-    if (!normalizedRequest || !isAbsolute(normalizedRequest.path)) {
-      return { accepted: false, code: 'invalid-request' }
-    }
-    const service = createDocumentWorkspaceTaskService()
-    let acceptedJobId: string | null = null
-    try {
-      // 首条进度会携带图片资源声明；必须先登记服务，Renderer 才能按 jobId 读取资源。
-      const result = await service.run(normalizedRequest, (jobId) => {
-        acceptedJobId = jobId
-        documentWorkspaceTaskServices.set(jobId, service)
-      })
-      if (!result.accepted || !result.jobId) {
-        service.dispose()
-      }
-      return result
-    } catch (error) {
-      // 接受回调可能已经登记服务；异常返回前必须同时移除映射，避免残留不可达任务。
-      if (acceptedJobId && documentWorkspaceTaskServices.get(acceptedJobId) === service) {
-        documentWorkspaceTaskServices.delete(acceptedJobId)
-      }
-      service.dispose()
-      throw error
-    }
-  })
-  /**
-   * 使用新代际重新翻译当前文档中失败的目标。
-   * @param event IPC 事件对象。
-   * @param jobId 任务标识。
-   * @param generation Renderer 生成的新任务代际。
-   * @returns 主进程是否接受重试。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:retry-failed', (event, jobId: unknown, generation: unknown) => {
-    if (!isDocumentWorkspaceSender(event.sender) || typeof jobId !== 'string' ||
-      !Number.isInteger(generation)) {
-      return { accepted: false, code: 'invalid-request' }
-    }
-    return documentWorkspaceTaskServices.get(jobId)?.retryFailed(generation as number) ??
-      { accepted: false, code: 'not-ready' }
-  })
-  /**
-   * 使用新代际仅重试当前文档中的一个可重试目标。
-   * @param event IPC 事件对象。
-   * @param jobId 任务标识。
-   * @param generation Renderer 生成的新任务代际。
-   * @param targetId 稳定目标标识。
-   * @returns 主进程是否接受重试。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:retry-failed-target', (
-    event,
-    jobId: unknown,
-    generation: unknown,
-    targetId: unknown
-  ) => {
-    if (!isDocumentWorkspaceSender(event.sender)) {
-      return { accepted: false, code: 'invalid-request' }
-    }
-    const identity = normalizeDocumentTaskIdentityRequest({ jobId, generation })
-    const normalizedTargetId = normalizeDocumentTargetId(targetId)
-    if (!identity || !normalizedTargetId || parseDocumentTargetId(normalizedTargetId) === null) {
-      return { accepted: false, code: 'invalid-request' }
-    }
-    return documentWorkspaceTaskServices.get(identity.jobId)
-      ?.retryFailedTarget(identity.generation, normalizedTargetId) ??
-      { accepted: false, code: 'not-ready' }
-  })
-  /**
-   * 取消当前文档翻译任务；任务标识和代际必须同时匹配。
-   * @param event IPC 事件对象。
-   * @param jobId 任务标识。
-   * @param generation 任务代际。
-   * @returns 是否实际发出了取消请求。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:cancel', (event, jobId: unknown, generation: unknown) => {
-    if (!isDocumentWorkspaceSender(event.sender)) return false
-    const identity = normalizeDocumentTaskIdentityRequest({ jobId, generation })
-    if (!identity) return false
-    return documentWorkspaceTaskServices.get(identity.jobId)
-      ?.cancel(identity.jobId, identity.generation) ?? false
-  })
-  /**
-   * 释放已关闭文档标签对应的任务和内存资源。
-   * @param event IPC 事件对象。
-   * @param jobId 任务标识。
-   * @returns 是否找到并释放了任务服务。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:release', (event, jobId: unknown) => {
-    if (!isDocumentWorkspaceSender(event.sender)) return false
-    const identity = normalizeDocumentTaskIdentityRequest({ jobId, generation: 1 })
-    if (!identity) return false
-    return releaseDocumentWorkspaceTask(identity.jobId)
-  })
-  /**
-   * 将当前译文导出为 PDF。
-   * @param event IPC 事件对象。
-   * @param request 当前任务标识、代际与显式导出模式。
-   * @returns 保存、取消或拒绝结果。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:export-pdf', async (event, request: unknown) => {
-    if (!isDocumentWorkspaceSender(event.sender)) {
-      return { status: 'rejected', code: 'unreadable' }
-    }
-    const normalizedRequest = normalizeDocumentExportRequest(request)
-    if (!normalizedRequest) return { status: 'rejected', code: 'invalid-request' }
-    return documentWorkspaceTaskServices.get(normalizedRequest.jobId)
-      ?.exportPdf(normalizedRequest) ??
-      { status: 'rejected', code: 'not-ready' }
-  })
-  /**
-   * 取消当前正在执行的 PDF 导出；任务终态与已完成译文保持不变。
-   * @param event IPC 事件对象。
-   * @param request 当前任务标识与代际。
-   * @returns 是否实际中止了导出。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:cancel-export', (event, request: unknown) => {
-    if (!isDocumentWorkspaceSender(event.sender)) return false
-    const normalized = normalizeDocumentExportCancelRequest(request)
-    if (!normalized) return false
-    return documentWorkspaceTaskServices.get(normalized.jobId)
-      ?.cancelExport(normalized.jobId, normalized.generation) ?? false
-  })
-  /**
-   * 打开当前任务最近一次成功导出文件所在目录。
-   * 文件路径只来自任务服务记录，Renderer 无法指定任意路径。
-   * @param event IPC 事件对象。
-   * @param request 当前任务标识与代际。
-   * @returns 是否成功调用系统文件管理器。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:open-export-folder', async (event, request: unknown) => {
-    if (!isDocumentWorkspaceSender(event.sender)) return false
-    const normalized = normalizeDocumentOpenExportFolderRequest(request)
-    if (!normalized) return false
-    return documentWorkspaceTaskServices.get(normalized.jobId)
-      ?.openExportFolder(normalized.jobId, normalized.generation) ?? false
-  })
-  /**
-   * 读取文档任务历史的安全摘要列表。
-   * @param event IPC 事件对象。
-   * @returns 按更新时间倒序排列的历史摘要。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:list-history', async (event) => {
-    if (!isDocumentWorkspaceSender(event.sender)) return []
-    return getDocumentTaskHistoryStore().list()
-  })
-  /**
-   * 打开指定文档任务的只读恢复快照。
-   * @param event IPC 事件对象。
-   * @param jobId 任务标识。
-   * @returns 可恢复快照；任务不存在或请求非法时返回 null。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:open-history', async (event, jobId: unknown) => {
-    if (!isDocumentWorkspaceSender(event.sender) || typeof jobId !== 'string' || !jobId) return null
-    return getDocumentTaskHistoryStore().open(jobId)
-  })
-  /**
-   * 删除指定文档任务历史及其源文件对应的翻译缓存。
-   * @param event IPC 事件对象。
-   * @param jobId 任务标识。
-   * @returns 是否实际删除了历史条目。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:delete-history', async (event, jobId: unknown) => {
-    if (!isDocumentWorkspaceSender(event.sender) || typeof jobId !== 'string' || !jobId) return false
-    const historyStore = getDocumentTaskHistoryStore()
-    const sourceSha256 = await historyStore.getSourceSha256(jobId)
-    const removed = await historyStore.delete(jobId)
-    if (removed && sourceSha256) {
-      await getDocumentTranslationCacheStore().deleteBySourceSha256(sourceSha256)
-    }
-    return removed
-  })
-  /**
-   * 清空全部文档翻译缓存与任务历史，不修改用户设置。
-   * @param event IPC 事件对象。
-   * @returns 清空完成后的 Promise。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:clear-cache', async (event) => {
-    if (!isDocumentWorkspaceSender(event.sender)) return
-    const documentTranslationCache = getDocumentTranslationCacheStore()
-    const documentTaskHistory = getDocumentTaskHistoryStore()
-    await documentTranslationCache.clear()
-    await documentTaskHistory.clear()
-  })
-  /**
-   * 读取当前任务中的受控图片资源。
-   * @param event IPC 事件对象。
-   * @param jobId 任务标识。
-   * @param assetId 解析阶段生成的资源标识。
-   * @returns 资源字节或稳定错误分类。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:get-asset', async (event, jobId: unknown, assetId: unknown) => {
-    if (!isDocumentWorkspaceSender(event.sender) || typeof jobId !== 'string' ||
-      typeof assetId !== 'string') {
-      return { ok: false, code: 'asset-not-found' }
-    }
-    return documentWorkspaceTaskServices.get(jobId)?.getAsset(assetId) ??
-      { ok: false, code: 'asset-not-found' }
-  })
-  /**
-   * 读取当前活动 PDF 任务的原始字节，供文档窗口使用 PDF.js 原生渲染。
-   * @param event IPC 事件对象。
-   * @param jobId 任务标识。
-   * @returns 受控源文件字节或稳定错误分类。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:get-source', (event, jobId: unknown) => {
-    if (!isDocumentWorkspaceSender(event.sender) || typeof jobId !== 'string') {
-      return { ok: false, code: 'source-not-found' }
-    }
-    return documentWorkspaceTaskServices.get(jobId)?.getSource() ??
-      { ok: false, code: 'source-not-found' }
-  })
-  /**
-   * 读取已重新授权历史文件的受控图片资源。
-   * @param event IPC 事件对象。
-   * @param request 源文件快照与资源元数据。
-   * @returns 资源字节或稳定错误分类。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:get-approved-asset', async (event, request: unknown) => {
-    if (!isDocumentWorkspaceSender(event.sender)) return { ok: false, code: 'asset-not-found' }
-    return documentApprovedResourceService.getAsset(request as DocumentApprovedAssetRequest)
-  })
-  /**
-   * 读取已重新授权历史文件的源预览字节。
-   * @param event IPC 事件对象。
-   * @param request 源文件路径、格式、大小与 SHA-256。
-   * @returns 源预览字节或稳定错误分类。
-   * @author zhenghq
-   */
-  ipcMain.handle('document:get-approved-source', async (event, request: unknown) => {
-    if (!isDocumentWorkspaceSender(event.sender)) return { ok: false, code: 'source-not-approved' }
-    return documentApprovedResourceService.getSource(request as DocumentApprovedSourceRequest)
-  })
-  ipcMain.on('webview:open', (_event, url: unknown) => {
-    openWebReaderFromPopup(typeof url === 'string' && url.trim() ? url : undefined)
-  })
-  ipcMain.on('webview:close', () => getWebReader().close())
-  ipcMain.handle('webview:navigate', (_event, url: unknown) => {
-    if (typeof url !== 'string' || !url.trim()) throw new Error(t('error.invalidWebUrl'))
-    return getWebReader().navigate(url)
-  })
-  ipcMain.on('webview:back', () => getWebReader().back())
-  ipcMain.on('webview:forward', () => getWebReader().forward())
-  ipcMain.on('webview:reload', () => getWebReader().reload())
-  ipcMain.on('webview:set-bounds', (_event, bounds: unknown) => {
-    if (isWebViewBounds(bounds)) getWebReader().setBounds(bounds)
-  })
-  ipcMain.handle('web-translate:extract', () => getWebReader().extract())
-  ipcMain.handle('web-translate:run', (_event, request: unknown) =>
-    getWebReader().run(isWebTranslationRunRequest(request) ? request : {})
-  )
-  ipcMain.on('web-translate:cancel', () => getWebReader().cancel())
-  ipcMain.handle('web-translate:set-mode', (_event, mode: unknown) => {
-    if (!isWebTranslationMode(mode)) throw new Error(t('error.invalidWebMode'))
-    return getWebReader().setMode(mode)
-  })
-  /**
-   * 将当前网页译文导出为带水印 PDF。
-   * @param event IPC 事件对象。
-   * @returns 保存、取消或拒绝结果。
-   * @author zhenghq
-   */
-  ipcMain.handle('web-translate:export-pdf', async (event): Promise<WebPagePdfExportResult> => {
-    if (!isWebReaderSender(event.sender)) {
-      return { status: 'rejected', code: 'unreadable' }
-    }
-    return getWebReader().exportPdf()
+  registerWebReaderIpc({
+    openWebReader: openWebReaderFromPopup,
+    runWhenReady: runWhenDeferredServicesReady,
+    getReadyWebReader: deferredServices.getReadyWebReader,
+    getWebReader,
+    isWebReaderSender,
+    getInvalidUrlMessage: () => t('error.invalidWebUrl'),
+    getInvalidModeMessage: () => t('error.invalidWebMode')
   })
   ipcMain.on('settings:stop-service', () => stopApplicationService())
-  ipcMain.on('selection:translate', () => {
-    void translateSelectionButton()
+  registerOcrIpc({
+    preloadPath: join(__dirname, '../preload/index.js'),
+    loadOcrResultPage: (win) => loadRendererHtml(win, 'ocr-result.html'),
+    requestOcrSelection,
+    getOcrSelectionSessionId: () => ocrSelectionSessionSeq,
+    resolveOcrSelectionReady,
+    isOcrSelectionSender,
+    finishScreenshotSession,
+    getScreenshotPinManager: () => screenshotPinManager,
+    getInvalidPinPayloadMessage: () => t('screenshot.pin.invalidPayload'),
+    cancelOcrSelection,
+    submitOcrSelection,
+    recognizeOcrSelectionAction,
+    translateOcrSelectionAction,
+    translateOcrPanelText: (text, onDelta) => translateOcrPanelText(text, whenApplicationServicesReady, () => legacyTranslationSettings(getSettings()), getDingTalkConfiguration, getAiConfiguration, onDelta),
+    copyOcrSelectionImageAction,
+    saveOcrSelectionImageAction,
+    copyAnnotatedOcrSelectionImageAction,
+    saveAnnotatedOcrSelectionImageAction,
+    markActiveRequest: (requestId, sessionId) =>
+      activeScreenshotOcrRequests.set(requestId, sessionId),
+    cropCurrentOcrSelectionPng,
+    createScreenshotExpiredError: () =>
+      new ScreenshotSelectionError('snapshot-expired', t('error.screenshotExpired')),
+    showScreenshotToast,
+    handleScreenshotToastShowWindow,
+    translateClipboardImage
   })
-  ipcMain.on('ocr-selection:open', () => {
-    void openOcrSelection()
-  })
-  ipcMain.on('ocr-selection:ready', (_event, payload: unknown) => {
-    const sessionId = (payload as { sessionId?: unknown })?.sessionId
-    if (typeof sessionId !== 'number' || sessionId !== ocrSelectionSessionSeq) return
-    resolveOcrSelectionReady(true)
-  })
-  ipcMain.on('ocr-selection:cancel', () => cancelOcrSelection())
-  ipcMain.on('ocr-selection:submit', (_event, bounds: unknown) => {
-    void submitOcrSelection(bounds)
-  })
-  ipcMain.on('ocr-selection:recognize', (_event, request: unknown) => {
-    const normalized = normalizeScreenshotActionRequest(request)
-    if (normalized && normalized.sessionId === ocrSelectionSessionSeq) activeScreenshotOcrRequests.set(normalized.requestId, normalized.sessionId)
-    void recognizeOcrSelectionAction(request)
-  })
-  ipcMain.on('ocr-selection:translate', (_event, request: unknown) => {
-    void translateOcrSelectionAction(request)
-  })
-  ipcMain.on('ocr-selection:copy-image', (_event, request: unknown) => {
-    const normalized = normalizeScreenshotActionRequest(request)
-    if (normalized && normalized.sessionId === ocrSelectionSessionSeq) activeScreenshotOcrRequests.set(normalized.requestId, normalized.sessionId)
-    void copyOcrSelectionImageAction(request)
-  })
-  ipcMain.on('ocr-selection:save-image', (_event, request: unknown) => {
-    const normalized = normalizeScreenshotActionRequest(request)
-    if (normalized && normalized.sessionId === ocrSelectionSessionSeq) activeScreenshotOcrRequests.set(normalized.requestId, normalized.sessionId)
-    void saveOcrSelectionImageAction(request)
-  })
-  ipcMain.on('ocr-selection:copy-annotated-image', (_event, request: unknown) => {
-    const validated = validateAnnotatedExportPayload(request)
-    if (validated.ok && validated.request.sessionId === ocrSelectionSessionSeq) activeScreenshotOcrRequests.set(validated.request.requestId, validated.request.sessionId)
-    void copyAnnotatedOcrSelectionImageAction(request)
-  })
-  ipcMain.on('ocr-selection:save-annotated-image', (_event, request: unknown) => {
-    const validated = validateAnnotatedExportPayload(request)
-    if (validated.ok && validated.request.sessionId === ocrSelectionSessionSeq) activeScreenshotOcrRequests.set(validated.request.requestId, validated.request.sessionId)
-    void saveAnnotatedOcrSelectionImageAction(request)
-  })
-  // 带标注导出的底图必须使用原始分辨率像素：预览图可能经过编码/缩放，直接复用会发糊。
-  // 这里只在用户点击复制/保存时按需裁剪并编码，成本不落在「快捷键 → 可拖拽」热路径上。
-  ipcMain.handle('ocr-selection:export-image', (_event, request: unknown) => {
-    const normalized = normalizeScreenshotExportImageRequest(request)
-    if (!normalized || normalized.sessionId !== ocrSelectionSessionSeq) {
-      throw new ScreenshotSelectionError('snapshot-expired', t('error.screenshotExpired'))
-    }
-    // 导出必须与 OCR 共用同一条原始像素通道：Windows 上 cropCurrentOcrSelectionPng 会
-    // 优先使用 GDI BGRA 原始字节，绕开 nativeImage 的平台相关通道契约，避免红蓝颠倒。
-    const png = cropCurrentOcrSelectionPng(normalized.bounds)
-    return { dataUrl: `data:image/png;base64,${png.toString('base64')}` }
-  })
-  ipcMain.on('screenshot-toast:show', (_event, payload: unknown) => {
-    const raw = payload as { message?: string; kind?: ScreenshotToastKind; displayTimeMs?: number }
-    if (typeof raw?.message === 'string' && raw.message.trim()) {
-      showScreenshotToast(raw.message, raw.displayTimeMs, raw.kind)
-    }
-  })
-  ipcMain.on('screenshot-toast:show-window', (_event, payload: unknown) => {
-    handleScreenshotToastShowWindow(payload)
-  })
-  ipcMain.on('ocr-clipboard:translate', () => {
-    void translateClipboardImage()
-  })
-  ipcMain.on('manual-translate:open-request', () => void openManualTranslation())
-  ipcMain.handle('manual-translate:submit', (_event, request: unknown) =>
-    translateManualRequest(request)
-  )
-  ipcMain.on('speech:edge-cancel', (_event, requestId: unknown) => {
-    cancelEdgeSpeech(String(requestId ?? ''))
-  })
-  ipcMain.handle('speech:edge-synthesize', (
-    _event,
-    requestId: unknown,
-    text: unknown,
-    language: unknown,
-    ipa: unknown
-  ) =>
-    synthesizeEdgeSpeech(
-      String(requestId ?? ''),
-      String(text ?? ''),
-      String(language ?? ''),
-      String(ipa ?? '')
-    )
-  )
-  ipcMain.handle('popup:retranslate', async (_event, sourceLang: string, targetLang: string, origin?: TranslationOrigin) => {
-    const sourcePreference = sourceLang || 'auto'
-    const targetPreference = targetLang || 'auto'
-    await applySettingsPatch({ sourceLang: sourcePreference, targetLang: targetPreference })
-    const text = origin === 'ocr' ? lastOcrText : lastSelectedText
-    const anchor = origin === 'ocr' ? lastOcrAnchor : lastSelectionAnchor
-    if (!text) return
-    await translateText(text, anchor, {
-      sourceLang: sourcePreference,
-      targetLang: targetPreference
-    }, origin === 'ocr' ? 'ocr' : 'selection')
+  registerTranslationIpc({
+    isPopupWebContents,
+    clearSelectionTranslation,
+    openManualTranslation,
+    translateManualRequest,
+    cancelEdgeSpeech,
+    synthesizeEdgeSpeech,
+    applySettingsPatch,
+    getLastOcrText: () => lastOcrText,
+    getLastSelectedText: () => lastSelectedText,
+    getLastOcrAnchor: () => lastOcrAnchor,
+    getLastSelectionAnchor: () => lastSelectionAnchor,
+    translateText,
+    translationHistory,
+    translateSelectionButton
   })
 
-  ipcMain.handle('settings:get', () => getSettings())
-  ipcMain.handle('shortcuts:get-registration', () => shortcutRegistrationStates)
-  /**
-   * 返回内存环形缓冲中的全部近期日志，供日志查看界面初始化展示。
-   * @returns 按时间升序排列的结构化日志条目。
-   * @author zhenghq
-   */
-  ipcMain.handle('logs:get-history', () => appLogger.getHistory())
-  /**
-   * 弹出保存对话框，将当日日志文件复制到用户选定路径。
-   * @returns 导出结果：成功返回保存路径，取消返回 null。
-   * @author zhenghq
-   */
-  ipcMain.handle('logs:export', async (): Promise<string | null> => {
-    const source = appLogger.getLogFilePath()
-    const { canceled, filePath } = await dialog.showSaveDialog({
-      title: t('dialog.exportLogs.title'),
-      defaultPath: `main-${new Date().toISOString().slice(0, 10)}.log`
-    })
-    if (canceled || !filePath) return null
-    await copyFile(source, filePath)
-    return filePath
+  registerOptionalComponentIpc(isSettingsWindowSender)
+  registerSettingsIpc({
+    deferredServices,
+    ensureReady: ensureDeferredStartupServicesInitialized,
+    getSettings,
+    getShortcutRegistrationStates: () => shortcutRegistrationStates,
+    applySettingsPatch,
+    getLogHistory: () => appLogger.getHistory(),
+    getLogFilePath: () => appLogger.getLogFilePath(),
+    showSaveDialog: (options) => dialog.showSaveDialog(options),
+    copyFile,
+    writeFile,
+    getCaptureDiagnosticsSummary: () => getCaptureDiagnosticsStore().getSummary(),
+    getCaptureDiagnosticsExportData: () => getCaptureDiagnosticsStore().getExportData(),
+    checkDingTalk,
+    checkMicrosoft,
+    checkBilibiliIndex,
+    listAiModels,
+    checkAi,
+    getOcrStatus,
+    checkDeepLx,
+    buildDockerCommand,
+    openDeployDoc,
+    getLogExportTitle: () => t('dialog.exportLogs.title'),
+    getDiagnosticsExportTitle: () => t('dialog.exportDiagnostics.title')
   })
-  /**
-   * 返回近两天取词诊断聚合摘要，供设置页诊断卡片展示。
-   * @returns 两天聚合摘要。
-   * @author zhenghq
-   */
-  ipcMain.handle('capture-diagnostics:get-summary', () => {
-    const data = getCaptureDiagnosticsStore().getSummary()
-    const days: Record<string, unknown> = {}
-    for (const [date, bucket] of Object.entries(data.days)) {
-      days[date] = bucket.summary
-    }
-    return { days }
+  registerUpdaterIpc({
+    getStatus: getUpdateStatusSnapshot,
+    check: checkForApplicationUpdates,
+    download: downloadApplicationUpdate,
+    cancelDownload: cancelApplicationUpdateDownload,
+    install: installApplicationUpdate,
+    openReleasePage: openApplicationReleasePage,
+    removeQuarantine: removeApplicationQuarantine
   })
-  /**
-   * 弹出保存对话框，将近两天诊断聚合与原始样本导出为 JSON 文件。
-   * @returns 导出结果：成功返回保存路径，取消返回 null。
-   * @author zhenghq
-   */
-  ipcMain.handle('capture-diagnostics:export', async (): Promise<string | null> => {
-    const data = getCaptureDiagnosticsStore().getExportData()
-    const { canceled, filePath } = await dialog.showSaveDialog({
-      title: t('dialog.exportDiagnostics.title'),
-      defaultPath: `capture-diagnostics-${new Date().toISOString().slice(0, 10)}.json`,
-      filters: [{ name: 'JSON', extensions: ['json'] }]
-    })
-    if (canceled || !filePath) return null
-    await writeFile(filePath, JSON.stringify(data, null, 2), 'utf-8')
-    return filePath
-  })
-  ipcMain.handle('settings:set', (_event, patch: Partial<Settings>) => applySettingsPatch(patch))
-  ipcMain.handle('dingtalk:configure', (_event, patch: DingTalkConfigPatch) =>
-    applyDingTalkConfig(patch)
-  )
-  ipcMain.handle('dingtalk:clear-secret', () => clearDingTalkSecret())
-  ipcMain.handle('dingtalk:check', () => checkDingTalk())
-  ipcMain.handle('microsoft:check', () => checkMicrosoft())
-  ipcMain.handle('ai:configure', (_event, patch: AiConfigPatch) => applyAiConfig(patch))
-  ipcMain.handle('ai:clear-key', () => clearAiApiKey())
-  ipcMain.handle('ai:list-models', () => listAiModels())
-  ipcMain.handle('ai:check', () => checkAi())
-  ipcMain.handle('ocr:get-status', () => getOcrStatus())
-
-  ipcMain.handle('deeplx:configure', (_event, patch: DeepLxConfigPatch) =>
-    applyDeepLxConfig(patch)
-  )
-  ipcMain.handle('deeplx:check', () => checkDeepLx())
-  ipcMain.handle('deeplx:docker-command', (_event, port: number) => buildDockerCommand(port))
-  ipcMain.on('deeplx:open-doc', () => openDeployDoc())
-  ipcMain.handle('updater:get-status', () => getUpdateManager().getStatus())
-  ipcMain.handle('updater:check', () => checkForApplicationUpdates())
-  ipcMain.handle('updater:download', () => downloadApplicationUpdate())
-  ipcMain.handle('updater:cancel-download', () => cancelApplicationUpdateDownload())
-  ipcMain.on('updater:install', () => installApplicationUpdate())
-  ipcMain.handle('updater:open-release', () => openApplicationReleasePage())
-  ipcMain.handle('updater:remove-quarantine', () => removeApplicationQuarantine())
 }
 
 // ---- 托盘 ----
@@ -6657,6 +7650,30 @@ function loadTrayIcon(): NativeImage {
 }
 
 /**
+ * 响应托盘显式点击，打开设置页并按需展示快捷动作指南。
+ * @param showGuide 是否在设置页面加载完成后打开指南。
+ * @returns 设置窗口打开流程及指南消息登记完成后的 Promise。
+ * @author zhenghq
+ */
+async function openSettingsFromTray(showGuide = false): Promise<void> {
+  try {
+    const win = await openSettings({ source: 'tray', explicitEntry: true })
+    if (!showGuide || win.isDestroyed() || !win.isVisible() || win.isMinimized()) return
+    const contents = win.webContents
+    /** 向本次打开且仍可用的窗口发送指南消息；无参数和返回值。@author zhenghq */
+    const openGuide = (): void => {
+      if (win.isDestroyed() || !win.isVisible() || win.isMinimized()) return
+      contents.send('shortcut-guide:open')
+    }
+    // 首帧就绪不代表渲染器已注册指南监听，冷启动时需等主框架加载完成。
+    if (contents.isLoadingMainFrame()) contents.once('did-finish-load', openGuide)
+    else openGuide()
+  } catch (error) {
+    console.error('[settings] 从托盘打开设置窗口失败:', error)
+  }
+}
+
+/**
  * 创建仅显示模板图标的菜单栏状态项，减少 macOS 菜单栏占用宽度。
  * 左键单击或双击图标时直接打开设置主页面，右键仍弹出托盘菜单。
  * @returns 无返回值。
@@ -6671,8 +7688,8 @@ function createTray(): void {
   } else {
     tray?.setContextMenu(buildTrayMenu())
   }
-  tray.on('click', () => void openSettings())
-  tray.on('double-click', () => void openSettings())
+  tray.on('click', () => void openSettingsFromTray())
+  tray.on('double-click', () => void openSettingsFromTray())
 }
 
 /**
@@ -6681,6 +7698,9 @@ function createTray(): void {
  * @author zhenghq
  */
 function buildTrayMenu(): Menu {
+  if (!applicationServicesGate.isReady()) {
+    runWhenDeferredServicesReady(refreshTrayMenu)
+  }
   const settings = getSettings()
   const t = mainI18n?.translator ?? {
     t: (key: string) => key
@@ -6720,7 +7740,33 @@ function buildTrayMenu(): Menu {
     {
       label: t.t('menu.screenshotOcr'),
       enabled: true,
-      click: () => openOcrSelection()
+      click: () => requestOcrSelection(false)
+    },
+    {
+      label: t.t('menu.quickScreenshotOcr'),
+      enabled: true,
+      click: () => requestOcrSelection(true)
+    },
+    {
+      label: t.t('settings.realtimeSubtitle.title'),
+      enabled: getRealtimeSubtitleCapability().supported,
+      click: () => toggleRealtimeSubtitleFromShortcut()
+    },
+    {
+      label: t.t('settings.realtimeSubtitle.pause'),
+      enabled: getRealtimeSubtitleCapability().supported &&
+        (realtimeSubtitleController?.snapshot().state === 'running' || realtimeSubtitleController?.snapshot().state === 'starting'),
+      click: () => realtimeSubtitleController?.pause()
+    },
+    {
+      label: t.t('settings.realtimeSubtitle.resume'),
+      enabled: getRealtimeSubtitleCapability().supported && realtimeSubtitleController?.snapshot().state === 'paused',
+      click: () => realtimeSubtitleController?.resume()
+    },
+    {
+      label: t.t('settings.realtimeSubtitle.stop'),
+      enabled: getRealtimeSubtitleCapability().supported && realtimeSubtitleController?.snapshot().state !== 'idle',
+      click: () => realtimeSubtitleController?.stop()
     },
     {
       label: t.t('menu.clipboardImageOcr'),
@@ -6743,7 +7789,8 @@ function buildTrayMenu(): Menu {
     { label: t.t('menu.targetLanguage'), submenu: targetSubmenu },
     { label: t.t('menu.sourceLanguage'), submenu: sourceSubmenu },
     { type: 'separator' },
-    { label: t.t('menu.settings'), click: () => void openSettings() },
+    { label: t.t('menu.shortcutGuide'), click: () => void openSettingsFromTray(true) },
+    { label: t.t('menu.settings'), click: () => void openSettingsFromTray() },
     { label: t.t('menu.quit'), click: () => stopApplicationService() }
   ])
 }
@@ -6777,16 +7824,30 @@ function refreshTrayMenu(): void {
  * @author zhenghq
  */
 function cleanupBeforeQuit(): void {
+  deferredDockWindowActivation.cancel()
+  stopElectronMemoryMonitor?.()
+  if (ocrSelectionIdleTimer) clearTimeout(ocrSelectionIdleTimer)
+  cancelAccessibilityAuthorizationRecovery()
+  realtimeSubtitleController?.dispose()
+  realtimeSubtitleController = null
+  subtitleWindow?.dispose()
+  subtitleWindow = null
   resetDocumentWorkspaceSession()
   documentWorkspace?.dispose()
   documentWorkspace = null
+  screenshotPinManager?.dispose()
+  screenshotPinManager = null
   webReader?.dispose()
   webReader = null
   selectionInteraction.invalidate()
   selectionListenerController.stop()
+  macosScreenCapture?.dispose()
+  macosScreenCapture = null
   globalShortcut.unregisterAll()
   tray?.destroy()
   tray = null
 }
 
 app.on('before-quit', cleanupBeforeQuit)
+// 托盘服务不依赖隐藏窗口保活；显式退出仍由菜单或系统触发。
+app.on('window-all-closed', () => undefined)

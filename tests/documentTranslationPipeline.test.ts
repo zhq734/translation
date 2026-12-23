@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import test from 'node:test'
 import type {
   DocumentBlock,
@@ -18,6 +19,17 @@ import {
 } from '../src/main/documentTranslationPipeline.ts'
 import { parseHtmlDocument, parseMarkdownDocument } from '../src/main/documentTextParser.ts'
 import { DOCUMENT_OCR_UNIFORM_FONT_SIZE } from '../src/shared/documentOcrLayout.ts'
+import { encodePng } from '../src/main/pngCodec.ts'
+const requireFromProject = createRequire(`${process.cwd()}/package.json`)
+const { createCanvas } = requireFromProject('@napi-rs/canvas') as {
+  createCanvas(width: number, height: number): {
+    getContext(type: '2d'): {
+      fillStyle: string
+      fillRect(x: number, y: number, width: number, height: number): void
+    }
+    toBuffer(type: 'image/jpeg', options?: { quality?: number }): Buffer
+  }
+}
 import type { DocumentLanguagePair } from '../src/shared/documentLanguageDirection.ts'
 import {
   buildDocumentTranslationCacheKey,
@@ -863,6 +875,198 @@ test('OCR 文本写入 ocrRegions 并参与后续翻译', async () => {
   assert.equal(image.ocrRegions?.[0]?.translatedText, 'T(OCR text)')
 })
 
+test('扫描表格 OCR 必须保持普通流式区域，不得把图片译文绑定到检测网格', async () => {
+  const width = 360
+  const height = 240
+  const pixels = new Uint8Array(width * height * 4).fill(255)
+  /**
+   * 在测试 PNG 上绘制实心矩形。
+   * @param x 起点横坐标。
+   * @param y 起点纵坐标。
+   * @param rectWidth 宽度。
+   * @param rectHeight 高度。
+   * @returns 无返回值。
+   * @author zhenghq
+   */
+  const drawRect = (x: number, y: number, rectWidth: number, rectHeight: number): void => {
+    for (let row = y; row < y + rectHeight; row += 1) {
+      for (let column = x; column < x + rectWidth; column += 1) {
+        const offset = (row * width + column) * 4
+        pixels[offset] = 20
+        pixels[offset + 1] = 20
+        pixels[offset + 2] = 20
+        pixels[offset + 3] = 255
+      }
+    }
+  }
+  for (const y of [20, 80, 200]) drawRect(20, y, 320, 2)
+  for (const x of [20, 140, 340]) drawRect(x, 20, 2, 180)
+  const png = encodePng({ width, height, data: pixels })
+  const source = model([{
+    kind: 'image',
+    blockId: 'image-grid',
+    readingOrder: 0,
+    translatable: false,
+    assetId: 'asset-grid',
+    bbox: { x: 40, y: 60, width: 360, height: 240 }
+  }])
+  source.assets.push({
+    assetId: 'asset-grid',
+    kind: 'image',
+    mimeType: 'image/png',
+    sha256: 'grid-png',
+    byteLength: png.length,
+    width,
+    height
+  })
+  const deps: DocumentPipelineDeps = {
+    parse: async () => source,
+    loadAssetBytes: async () => png,
+    recognizeImage: async () => ({
+      text: '材料类型材料名称\n申请表4页',
+      lines: [{
+        text: '材料类型材料名称',
+        confidence: 0.95,
+        box: { x: 24, y: 30, width: 312, height: 24 }
+      }, {
+        text: '申请表4页',
+        confidence: 0.95,
+        box: { x: 24, y: 100, width: 110, height: 24 }
+      }],
+      engine: 'system'
+    }),
+    translate: async (text) => `T(${text})`,
+    onProgress: () => undefined
+  }
+
+  const result = await runDocumentTranslationPipeline(
+    { path: '/tmp/grid.png', fileName: 'grid.png', format: 'image', bytes: png },
+    createDocumentTaskState('job-grid', 1),
+    new AbortController().signal,
+    deps
+  )
+
+  const image = result.translation.pages[0]!.blocks[0]
+  assert.equal(image.kind, 'image')
+  if (image.kind !== 'image') return
+  assert.equal(image.ocrTableGrid, undefined)
+  assert.equal(image.ocrRegions?.every((item) => item.tableCell === undefined), true)
+  assert.deepEqual(
+    image.ocrRegions?.map((item) => item.translatedText),
+    ['T(材料类型材料名称)', 'T(申请表4页)']
+  )
+  assert.equal(result.task.status, 'completed')
+  assert.equal(result.translation.warnings.some((warning) => warning.code === 'ocr-failed'), false)
+})
+
+test('JPEG 扫描表格 OCR 也必须保持普通流式区域，不得进入表格网格链路', async () => {
+  const width = 360
+  const height = 240
+  const canvas = createCanvas(width, height)
+  const context = canvas.getContext('2d')
+  context.fillStyle = '#ffffff'
+  context.fillRect(0, 0, width, height)
+  context.fillStyle = '#141414'
+  for (const y of [20, 80, 200]) context.fillRect(20, y, 320, 2)
+  for (const x of [20, 140, 340]) context.fillRect(x, 20, 2, 180)
+  const jpeg = canvas.toBuffer('image/jpeg', { quality: 0.92 })
+  const source = model([{
+    kind: 'image',
+    blockId: 'image-grid-jpeg',
+    readingOrder: 0,
+    translatable: false,
+    assetId: 'asset-grid-jpeg',
+    bbox: { x: 40, y: 60, width, height }
+  }])
+  source.assets.push({
+    assetId: 'asset-grid-jpeg',
+    kind: 'image',
+    mimeType: 'image/jpeg',
+    sha256: 'grid-jpeg',
+    byteLength: jpeg.length,
+    width,
+    height
+  })
+  const deps: DocumentPipelineDeps = {
+    parse: async () => source,
+    loadAssetBytes: async () => jpeg,
+    recognizeImage: async () => ({
+      text: '材料类型材料名称\n申请表4页',
+      lines: [{
+        text: '材料类型材料名称',
+        confidence: 0.95,
+        box: { x: 24, y: 30, width: 312, height: 24 }
+      }, {
+        text: '申请表4页',
+        confidence: 0.95,
+        box: { x: 24, y: 100, width: 110, height: 24 }
+      }],
+      engine: 'system'
+    }),
+    translate: async (text) => `T(${text})`,
+    onProgress: () => undefined
+  }
+
+  const result = await runDocumentTranslationPipeline(
+    { path: '/tmp/grid.jpg', fileName: 'grid.jpg', format: 'image', bytes: jpeg },
+    createDocumentTaskState('job-grid-jpeg', 1),
+    new AbortController().signal,
+    deps
+  )
+
+  const image = result.translation.pages[0]!.blocks[0]
+  assert.equal(image.kind, 'image')
+  if (image.kind !== 'image') return
+  assert.equal(image.ocrTableGrid, undefined)
+  assert.equal(image.ocrRegions?.every((item) => item.tableCell === undefined), true)
+  assert.deepEqual(
+    image.ocrRegions?.map((item) => item.translatedText),
+    ['T(材料类型材料名称)', 'T(申请表4页)']
+  )
+  assert.equal(result.task.status, 'completed')
+  assert.equal(result.translation.warnings.some((warning) => warning.code === 'ocr-failed'), false)
+})
+
+test('PNG 无法解码时必须回退普通 OCR，不得把网格检测异常计为识别失败', async () => {
+  const source = model([{
+    kind: 'image',
+    blockId: 'image-invalid-png',
+    readingOrder: 0,
+    translatable: false,
+    assetId: 'asset-invalid-png'
+  }])
+  source.assets.push({
+    assetId: 'asset-invalid-png',
+    kind: 'image',
+    mimeType: 'image/png',
+    sha256: 'invalid-png',
+    byteLength: 3
+  })
+  const deps: DocumentPipelineDeps = {
+    parse: async () => source,
+    loadAssetBytes: async () => new Uint8Array([1, 2, 3]),
+    recognizeImage: async () => ({ text: 'ordinary scan text', lines: [], engine: 'system' }),
+    translate: async (text) => `T(${text})`,
+    onProgress: () => undefined
+  }
+
+  const result = await runDocumentTranslationPipeline(
+    { path: '/tmp/invalid.png', fileName: 'invalid.png', format: 'image', bytes: new Uint8Array([1]) },
+    createDocumentTaskState('job-invalid-grid', 1),
+    new AbortController().signal,
+    deps
+  )
+
+  const image = result.translation.pages[0]!.blocks[0]
+  assert.equal(image.kind, 'image')
+  if (image.kind !== 'image') return
+  assert.equal(image.ocrTableGrid, undefined)
+  assert.equal(image.ocrRegions?.[0]?.text, 'ordinary scan text')
+  assert.equal(image.ocrRegions?.[0]?.status, 'recognized')
+  assert.equal(result.task.status, 'completed')
+  assert.equal(result.translation.warnings.some((warning) => warning.code === 'ocr-failed'), false)
+})
+
 test('低置信度 OCR 区域必须保留原文和图片并跳过翻译', async () => {
   const source = model([{
     kind: 'image',
@@ -1270,6 +1474,53 @@ test('OCR 未识别到文字时必须生成可展示告警并保留跳过状态'
   assert.equal(warning?.blockId, image.blockId)
 })
 
+/**
+ * 校验 OCR 阶段异常被转换为稳定任务错误时仍保留原始异常，便于定位原生或预处理故障。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('OCR 阶段异常必须保留原始错误原因', async () => {
+  const source = model([{
+    kind: 'image',
+    blockId: 'image-1',
+    readingOrder: 0,
+    translatable: false,
+    assetId: 'asset-1'
+  }])
+  source.assets.push({ assetId: 'asset-1', kind: 'image', mimeType: 'image/png', sha256: 'a', byteLength: 3 })
+  const cause = new Error('ocr progress sink failed')
+
+  await assert.rejects(
+    runDocumentTranslationPipeline(
+      { path: '/tmp/test.png', fileName: 'test.png', format: 'txt', bytes: new Uint8Array([1]) },
+      createDocumentTaskState('job-1', 1),
+      new AbortController().signal,
+      {
+        parse: async () => source,
+        loadAssetBytes: async () => new Uint8Array([1, 2, 3]),
+        recognizeImage: async () => ({ text: '', lines: [], engine: 'system' }),
+        translate: async (text) => `T(${text})`,
+        onProgress: (state) => {
+          if (state.phase === 'ocr' && state.progress.completed === 1 && state.status !== 'failed') {
+            throw cause
+          }
+        }
+      }
+    ),
+    (error: unknown) => {
+      assert.equal(error instanceof Error ? error.message : undefined, 'Document OCR failed')
+      assert.equal(error instanceof Error ? error.cause : undefined, cause)
+      assert.equal(
+        error && typeof error === 'object' && 'task' in error
+          ? (error.task as { errorCode?: string }).errorCode
+          : undefined,
+        'ocr-failed'
+      )
+      return true
+    }
+  )
+})
+
 test('OCR 识别异常时必须生成可展示告警并保留失败状态', async () => {
   const source = model([{
     kind: 'image',
@@ -1490,6 +1741,81 @@ test('非 PDF 表格单元格内的真实段落必须在译文中保留换行边
   if (table.kind !== 'table') return
   const firstCellBlock = table.rows[0]!.cells[0]!.blocks[0] as DocumentTextBlock
   assert.equal(firstCellBlock.runs[0]!.text, 'T(First source line\nSecond source line)')
+  assert.equal(result.task.status, 'completed')
+  assert.equal(result.completionReport?.status, 'completed')
+})
+
+test('多单元格表格仅在首段写回整格译文时仍必须完成并保留可读映射', async () => {
+  const source = model([{
+    kind: 'table',
+    blockId: 'table-multiblock-cell',
+    readingOrder: 0,
+    translatable: true,
+    rows: [{
+      rowId: 'table-multiblock-cell-row',
+      cells: [{
+        cellId: 'table-multiblock-cell-first',
+        rowSpan: 1,
+        colSpan: 1,
+        blocks: [
+          textBlock('table-multiblock-cell-line-1', [{
+            runId: 'table-multiblock-cell-run-1',
+            text: 'First source line'
+          }]),
+          textBlock('table-multiblock-cell-line-2', [{
+            runId: 'table-multiblock-cell-run-2',
+            text: 'Second source line'
+          }])
+        ]
+      }, {
+        cellId: 'table-multiblock-cell-second',
+        rowSpan: 1,
+        colSpan: 1,
+        blocks: [textBlock('table-multiblock-cell-other', [{
+          runId: 'table-multiblock-cell-run-3',
+          text: 'Other cell'
+        }])]
+      }]
+    }]
+  }])
+  const calls: string[] = []
+  const deps: DocumentPipelineDeps = {
+    parse: async () => source,
+    loadAssetBytes: async () => null,
+    recognizeImage: async () => ({ text: '', lines: [], engine: 'system' }),
+    translate: async (text) => {
+      calls.push(text)
+      return translateMergedText(text, (part) => part === 'Other cell'
+        ? '其他单元格'
+        : '第一源行第二源行')
+    },
+    onProgress: () => undefined
+  }
+
+  const result = await runDocumentTranslationPipeline(
+    { path: '/tmp/test.txt', fileName: 'test.txt', format: 'txt', bytes: new Uint8Array([1]) },
+    createDocumentTaskState('job-table-multiblock-cell', 1),
+    new AbortController().signal,
+    deps
+  )
+
+  assert.deepEqual(calls, ['First source line\nSecond source line\n[[[ST-DOC-CELL-0]]]\nOther cell'])
+  const table = result.translation.pages[0]!.blocks[0]
+  assert.equal(table.kind, 'table')
+  if (table.kind !== 'table') return
+  const firstCellBlocks = table.rows[0]!.cells[0]!.blocks as DocumentTextBlock[]
+  assert.equal(firstCellBlocks[0]!.runs[0]!.text, '第一源行第二源行')
+  assert.equal(firstCellBlocks[1]!.runs[0]!.text, '')
+  assert.equal(
+    result.task.status,
+    'completed',
+    JSON.stringify({
+      task: result.task,
+      report: result.completionReport,
+      retryable: result.retryableTargetIds
+    })
+  )
+  assert.equal(result.completionReport?.status, 'completed')
 })
 
 test('PDF 表格单元格的视觉行必须合并为连续译文，不能沿用原文断行', async () => {
@@ -1543,6 +1869,59 @@ test('PDF 表格单元格的视觉行必须合并为连续译文，不能沿用�
   if (table.kind !== 'table') return
   const firstCellBlock = table.rows[0]!.cells[0]!.blocks[0] as DocumentTextBlock
   assert.equal(firstCellBlock.runs[0]!.text, 'T(First source line Second source line)')
+})
+
+test('PDF 表格行必须隔离翻译，避免单单元格行吞并后续行译文', async () => {
+  const source = model([tableBlock('table-pdf-row-isolation', [
+    ['材料类型', '材料名称'],
+    ['', '提交申请材料清单'],
+    ['申请表', '身份证明文件']
+  ])])
+  source.source.format = 'pdf'
+  const calls: string[] = []
+  const deps: DocumentPipelineDeps = {
+    parse: async () => source,
+    loadAssetBytes: async () => null,
+    recognizeImage: async () => ({ text: '', lines: [], engine: 'system' }),
+    translate: async (text) => {
+      calls.push(text)
+      // 模拟模型吞掉后续表格行标记：分段数量仍合法，但第二段被塞入第三行内容。
+      if (text.includes('ST-SEG')) {
+        return [
+          'T(材料类型)\n[[[ST-DOC-CELL-0]]]\nT(材料名称)',
+          'T(提交申请材料清单) T(申请表)\n[[[ST-DOC-CELL-0]]]\nT(身份证明文件)',
+          'T(申请表)\n[[[ST-DOC-CELL-0]]]\nT(身份证明文件)'
+        ].join('\n[[[ST-SEG-0]]]\n').replace(
+          '\n[[[ST-SEG-0]]]\nT(申请表)\n[[[ST-DOC-CELL-0]]]\nT(身份证明文件)',
+          '\n[[[ST-SEG-1]]]\nT(申请表)\n[[[ST-DOC-CELL-0]]]\nT(身份证明文件)'
+        )
+      }
+      return translateMergedText(text, (part) => `T(${part})`)
+    },
+    onProgress: () => undefined,
+    concurrency: 1
+  }
+
+  const result = await runDocumentTranslationPipeline(
+    { path: '/tmp/test.pdf', fileName: 'test.pdf', format: 'pdf', bytes: new Uint8Array([1]) },
+    createDocumentTaskState('job-table-pdf-row-isolation', 1),
+    new AbortController().signal,
+    deps
+  )
+
+  assert.equal(calls.length, 3)
+  assert.equal(calls.some((text) => text.includes('ST-SEG')), false)
+  assert.equal(result.task.status, 'completed')
+  const table = result.translation.pages[0]!.blocks[0]
+  assert.equal(table.kind, 'table')
+  if (table.kind !== 'table') return
+  assert.deepEqual(table.rows.map((row) => row.cells.map((cell) =>
+    (cell.blocks[0] as DocumentTextBlock).runs[0]!.text
+  )), [
+    ['T(材料类型)', 'T(材料名称)'],
+    ['', 'T(提交申请材料清单)'],
+    ['T(申请表)', 'T(身份证明文件)']
+  ])
 })
 
 test('表格行请求丢失单元格标记时必须逐单元格回退翻译', async () => {
@@ -1767,6 +2146,123 @@ test('表格行逐单元格回退仍失败且无成功译文时必须标记失�
   assert.deepEqual(retriedTable.rows[0]!.cells.map((cell) =>
     (cell.blocks[0] as DocumentTextBlock).runs[0]!.text
   ), ['T(题号)', 'T(一、单选题)'])
+})
+
+test('表格单元格精确重译只请求并替换被点击的 run，保留同表其他译文', async () => {
+  const source = model([tableBlock('table-cell precise retry', [['4⻚', '1⻚']])])
+  let retrying = false
+  const calls: string[] = []
+  const deps: DocumentPipelineDeps = {
+    parse: async () => source,
+    loadAssetBytes: async () => null,
+    recognizeImage: async () => ({ text: '', lines: [], engine: 'system' }),
+    translate: async (text) => {
+      calls.push(text)
+      return translateMergedText(text, (part) =>
+        retrying && part === '4⻚' ? 'R(4⻚)' : `T(${part})`)
+    },
+    onProgress: () => undefined,
+    concurrency: 1
+  }
+  const initial = await runDocumentTranslationPipeline(
+    { path: '/tmp/test.txt', fileName: 'test.txt', format: 'txt', bytes: new Uint8Array([1]) },
+    createDocumentTaskState('job-table-cell-precise-retry', 1),
+    new AbortController().signal,
+    deps
+  )
+  const initialTable = initial.translation.pages[0]!.blocks[0]
+  assert.equal(initialTable.kind, 'table')
+  if (initialTable.kind !== 'table') return
+  assert.deepEqual(initialTable.rows[0]!.cells.map((cell) =>
+    (cell.blocks[0] as DocumentTextBlock).runs[0]!.text
+  ), ['T(4⻚)', 'T(1⻚)'])
+
+  retrying = true
+  calls.length = 0
+  const retried = await retryFailedDocumentTranslationPipeline(
+    initial.source,
+    initial.translation,
+    ['0:0.r0c0.0:text:table-cell precise retry-run-1-1'],
+    { ...initial.task, generation: 2 },
+    new AbortController().signal,
+    deps,
+    initial.languageResolution!,
+    { preserveTranslationOnFailure: true }
+  )
+
+  assert.deepEqual(calls, ['4⻚'])
+  assert.equal(retried.task.status, 'completed')
+  const retriedTable = retried.translation.pages[0]!.blocks[0]
+  assert.equal(retriedTable.kind, 'table')
+  if (retriedTable.kind !== 'table') return
+  assert.deepEqual(retriedTable.rows[0]!.cells.map((cell) =>
+    (cell.blocks[0] as DocumentTextBlock).runs[0]!.text
+  ), ['R(4⻚)', 'T(1⻚)'])
+  assert.equal(retried.completionReport?.status, 'completed')
+  assert.deepEqual(retried.completionReport?.pendingTargetIds, [])
+})
+
+test('表格单元格精确重译必须拼接目标所在的完整连续 run 区间', async () => {
+  const source = model([tableBlock('table-split-run retry', [['4⻚', '1⻚']])])
+  const table = source.pages[0]!.blocks[0]
+  assert.equal(table.kind, 'table')
+  if (table.kind !== 'table') return
+  const firstCell = table.rows[0]!.cells[0]!.blocks[0]
+  const secondCell = table.rows[0]!.cells[1]!.blocks[0]
+  assert.equal(firstCell.kind, 'text')
+  assert.equal(secondCell.kind, 'text')
+  if (firstCell.kind !== 'text' || secondCell.kind !== 'text') return
+  firstCell.runs = [
+    { runId: 'split-run-4', text: '4', style: { fontSize: 12 } },
+    { runId: 'split-run-page', text: '⻚', style: { fontSize: 12 } }
+  ]
+  secondCell.runs = [
+    { runId: 'split-run-1', text: '1', style: { fontSize: 12 } },
+    { runId: 'split-run-page-2', text: '⻚', style: { fontSize: 12 } }
+  ]
+
+  let retrying = false
+  const calls: string[] = []
+  const deps: DocumentPipelineDeps = {
+    parse: async () => source,
+    loadAssetBytes: async () => null,
+    recognizeImage: async () => ({ text: '', lines: [], engine: 'system' }),
+    translate: async (text) => {
+      calls.push(text)
+      return translateMergedText(text, (part) =>
+        retrying && part === '4⻚' ? 'R(4⻚)' : `T(${part})`)
+    },
+    onProgress: () => undefined,
+    concurrency: 1
+  }
+  const initial = await runDocumentTranslationPipeline(
+    { path: '/tmp/test.txt', fileName: 'test.txt', format: 'txt', bytes: new Uint8Array([1]) },
+    createDocumentTaskState('job-table-split-run-retry', 1),
+    new AbortController().signal,
+    deps
+  )
+
+  retrying = true
+  calls.length = 0
+  const retried = await retryFailedDocumentTranslationPipeline(
+    initial.source,
+    initial.translation,
+    ['0:0.r0c0.0:text:split-run-page'],
+    { ...initial.task, generation: 2 },
+    new AbortController().signal,
+    deps,
+    initial.languageResolution!,
+    { preserveTranslationOnFailure: true }
+  )
+
+  assert.deepEqual(calls, ['4⻚'])
+  const retriedTable = retried.translation.pages[0]!.blocks[0]
+  assert.equal(retriedTable.kind, 'table')
+  if (retriedTable.kind !== 'table') return
+  assert.deepEqual(retriedTable.rows[0]!.cells.map((cell) =>
+    (cell.blocks[0] as DocumentTextBlock).runs.map((run) => run.text).join('')
+  ), ['R(4⻚)', 'T(1⻚)'])
+  assert.equal(retried.completionReport?.status, 'completed')
 })
 
 test('合并请求丢失分段标记时必须逐段回退翻译', async () => {
@@ -2920,6 +3416,45 @@ test('完整目标缓存命中必须跳过提供方请求、写回译文并推�
   assert.equal(finalProgress?.progress.completed, 2)
 })
 
+test('重新翻译必须跳过文档缓存读取并仍写入新译文缓存', async () => {
+  const source = model([textBlock('block-1', [{ runId: 'r1', text: 'Retranslate me.' }])])
+  let cacheReads = 0
+  let translateCalls = 0
+  const writes: Array<{ key: string; value: DocumentTranslationCacheEntry }> = []
+  const result = await runDocumentTranslationPipeline(
+    { path: '/tmp/test.txt', fileName: 'test.txt', format: 'txt', bytes: new Uint8Array([1]) },
+    createDocumentTaskState('job-bypass-cache', 1),
+    new AbortController().signal,
+    {
+      parse: async () => source,
+      loadAssetBytes: async () => null,
+      recognizeImage: async () => ({ text: '', lines: [], engine: 'system' }),
+      translate: async () => {
+        translateCalls += 1
+        return '重新翻译结果'
+      },
+      onProgress: () => undefined,
+      bypassCache: true,
+      readTranslationCache: async () => {
+        cacheReads += 1
+        return null
+      },
+      writeTranslationCache: async (key, value) => {
+        writes.push({ key, value })
+      }
+    },
+    { sourcePreference: 'auto', targetPreference: 'ZH' }
+  )
+
+  assert.equal(result.task.status, 'completed')
+  assert.equal(cacheReads, 0)
+  assert.equal(translateCalls, 1)
+  assert.equal((result.translation.pages[0]!.blocks[0] as DocumentTextBlock).runs[0]!.text, '重新翻译结果')
+  assert.equal(result.cacheHitTargetIds?.length ?? 0, 0)
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0]!.value.translation, '重新翻译结果')
+})
+
 test('缓存读写异常不得影响翻译主任务', async () => {
   const source = model([textBlock('block-1', [{ runId: 'r1', text: 'Cache failure.' }])])
   const result = await runDocumentTranslationPipeline(
@@ -3343,4 +3878,43 @@ test('重试取消后不得写入成功缓存', async () => {
 
   assert.equal(retried.task.status, 'cancelled')
   assert.deepEqual(writes, [])
+})
+
+test('强制重译成功目标失败时必须保留旧译文且不得发布流式残片', async () => {
+  const source = model([textBlock('block-1', [{ runId: 'r1', text: 'first' }])])
+  const previous = model([textBlock('block-1', [{ runId: 'r1', text: '旧译文' }])])
+  const published: DocumentModel[] = []
+  const deps: DocumentPipelineDeps = {
+    parse: async () => source,
+    loadAssetBytes: async () => null,
+    recognizeImage: async () => ({ text: '', lines: [], engine: 'system' }),
+    translate: async (_text, _signal, _pair, onDelta) => {
+      onDelta?.('错误')
+      onDelta?.('残片')
+      throw new Error('provider failed')
+    },
+    onProgress: () => undefined,
+    publishTranslation: (translation) => published.push(translation),
+    bypassCache: true
+  }
+
+  const retried = await retryFailedDocumentTranslationPipeline(
+    source,
+    previous,
+    ['0:0:text:r1'],
+    createDocumentTaskState('job-retranslate-preserve', 2),
+    new AbortController().signal,
+    deps,
+    { sourcePreference: 'auto', targetPreference: 'ZH', languagePair: fixedLanguagePair() },
+    { preserveTranslationOnFailure: true }
+  )
+
+  assert.equal(retried.task.status, 'completed')
+  assert.equal(retried.translation.pages[0]!.blocks[0]!.kind, 'text')
+  assert.equal((retried.translation.pages[0]!.blocks[0] as DocumentTextBlock).runs[0]!.text, '旧译文')
+  assert.deepEqual(retried.failedTargetIds, [])
+  assert.deepEqual(retried.retryableTargetIds, [])
+  assert.equal(retried.translation.warnings.some((warning) => warning.code === 'translation-partial'), false)
+  assert.ok(published.every((model) =>
+    (model.pages[0]!.blocks[0] as DocumentTextBlock).runs[0]!.text === '旧译文'))
 })

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMainSource } from './helpers/mainSource.ts'
 import {
   buildOcrSessionResultKey,
   OcrSessionResultCache,
@@ -8,7 +9,7 @@ import {
 } from '../src/main/ocrSessionResultCache.ts'
 import type { OcrRecognizeResult } from '../src/shared/ocrEngine.ts'
 
-const main = readFileSync('src/main/index.ts', 'utf8')
+const main = readMainSource()
 
 /** 基准 OCR 设置：后续用例只改动其中一个字段，验证该维度必须参与缓存键。 */
 const baseSettings: OcrSessionOcrSettings = {
@@ -153,8 +154,12 @@ test('翻译动作应在裁剪前查询缓存并跳过重复 OCR', () => {
   assert.notStrictEqual(lookupIndex, -1, '翻译流程应查询会话识别结果缓存')
   assert.notStrictEqual(cropIndex, -1, '未命中缓存时仍应裁剪快照')
   assert.ok(lookupIndex < cropIndex, '必须先查缓存再裁剪，避免命中时白丢快照')
-  assert.match(source, /translateRecognizedOcrResult\(cached/u, '命中缓存时应复用识别结果进入翻译管道')
-  assert.match(source, /processOcrImageBytes\(imageBytes,\s*settings\)/u, '未命中缓存时应保持原有识别路径')
+  assert.match(source, /translateRecognizedOcrResult\(\s*cached/u, '命中缓存时应复用识别结果进入翻译管道')
+  assert.match(
+    source,
+    /processOcrImageBytes\(\s*imageBytes,\s*settings,\s*showRecognizedOcrPopup,\s*sendOcrDelta\s*\)/u,
+    '未命中缓存时应保持原有识别路径并先展示识别原文'
+  )
 })
 
 /**
@@ -194,7 +199,7 @@ test('会话终止点应清空识别结果缓存且 hide 不清空', () => {
   const failSource = sliceFunction(main, 'function failOcrSelectionCapture')
   assert.match(failSource, /ocrSessionResultCache\.clear\(\)/u, '采集失败应清空识别结果缓存')
 
-  const windowStart = main.indexOf('function getOcrSelectionWindow(): BrowserWindow')
+  const windowStart = main.indexOf('function getOcrSelectionWindow(bounds: CaptureBounds): BrowserWindow')
   const windowEnd = main.indexOf('\n}\n', windowStart)
   const windowSource = main.slice(windowStart, windowEnd)
   const hideStart = windowSource.indexOf("on('hide'")

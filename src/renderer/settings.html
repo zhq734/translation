@@ -13,11 +13,13 @@
     <link rel="stylesheet" href="./src/theme.css" />
     <link rel="stylesheet" href="./src/base.css" />
     <link rel="stylesheet" href="./src/settings.css" />
+    <link rel="stylesheet" href="./src/settingsBrandEgg.css" />
+    <link rel="stylesheet" href="./src/settingsLanguageConstellation.css" />
   </head>
   <body>
     <header id="settings-titlebar" class="window-titlebar" data-i18n-attr="aria-label:settings.titlebar" aria-label="Settings window title bar">
       <div class="window-titlebar-brand" data-i18n-attr="aria-label:settings.brand" aria-label="Selection Translator settings">
-        <span class="window-titlebar-mark" aria-hidden="true">译</span>
+        <button id="settings-brand-egg" class="window-titlebar-mark" type="button" data-i18n-attr="aria-label:settings.brandMark" aria-label="Translation mark">译</button>
         <span class="window-titlebar-title" data-i18n="settings.windowTitle">Selection Translator · Settings</span>
       </div>
       <div class="window-controls" data-i18n-attr="aria-label:common.windowControls" aria-label="Window controls">
@@ -104,6 +106,22 @@
           <span class="settings-tab-label" data-i18n="settings.tab.translationServices">Translation Services</span>
         </button>
         <button
+          id="settings-tab-subtitle"
+          class="settings-tab"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="settings-panel-subtitle"
+          data-tab="subtitle"
+          tabindex="-1"
+        >
+          <svg class="settings-tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <path d="M7 11h10M7 15h6" />
+          </svg>
+          <span class="settings-tab-label" data-i18n="settings.tab.subtitle">Live Subtitles</span>
+        </button>
+        <button
           id="settings-tab-advanced"
           class="settings-tab"
           type="button"
@@ -166,6 +184,9 @@
           data-tab-panel="general"
           tabindex="0"
         >
+          <header class="settings-panel-heading">
+            <h2 data-i18n="settings.tab.general">General</h2>
+          </header>
           <section class="appearance-section">
             <h2 data-i18n="settings.appearance.title">Appearance</h2>
             <div class="row">
@@ -188,23 +209,38 @@
             <p class="field-hint" data-i18n="settings.themeMode.hint">The theme is applied immediately to the popup, settings, screenshot tools, and web reader.</p>
             <div class="theme-preset-grid" role="group" data-i18n-attr="aria-label:settings.themePreset.group" aria-label="Theme colors">
               <button class="theme-preset-card" type="button" data-theme-preset="sakura" aria-pressed="false">
-                <span class="theme-preset-swatch theme-swatch-sakura" aria-hidden="true"></span>
+                <span class="theme-preset-preview" aria-hidden="true">
+                  <span class="theme-preview-sidebar"><i></i><i></i><i></i></span>
+                  <span class="theme-preview-content"><span class="theme-preview-line"></span><span class="theme-preview-line"></span><span class="theme-preview-action"></span></span>
+                </span>
                 <strong data-i18n="settings.themePreset.sakura.name">Sakura Pink</strong><small data-i18n="settings.themePreset.sakura.desc">Soft and light</small>
               </button>
               <button class="theme-preset-card" type="button" data-theme-preset="emerald" aria-pressed="false">
-                <span class="theme-preset-swatch theme-swatch-emerald" aria-hidden="true"></span>
+                <span class="theme-preset-preview" aria-hidden="true">
+                  <span class="theme-preview-sidebar"><i></i><i></i><i></i></span>
+                  <span class="theme-preview-content"><span class="theme-preview-line"></span><span class="theme-preview-line"></span><span class="theme-preview-action"></span></span>
+                </span>
                 <strong data-i18n="settings.themePreset.emerald.name">Emerald</strong><small data-i18n="settings.themePreset.emerald.desc">Fresh and natural</small>
               </button>
               <button class="theme-preset-card" type="button" data-theme-preset="sky" aria-pressed="false">
-                <span class="theme-preset-swatch theme-swatch-sky" aria-hidden="true"></span>
+                <span class="theme-preset-preview" aria-hidden="true">
+                  <span class="theme-preview-sidebar"><i></i><i></i><i></i></span>
+                  <span class="theme-preview-content"><span class="theme-preview-line"></span><span class="theme-preview-line"></span><span class="theme-preview-action"></span></span>
+                </span>
                 <strong data-i18n="settings.themePreset.sky.name">Sky Blue</strong><small data-i18n="settings.themePreset.sky.desc">Clear and professional</small>
               </button>
               <button class="theme-preset-card" type="button" data-theme-preset="navy" aria-pressed="false">
-                <span class="theme-preset-swatch theme-swatch-navy" aria-hidden="true"></span>
+                <span class="theme-preset-preview" aria-hidden="true">
+                  <span class="theme-preview-sidebar"><i></i><i></i><i></i></span>
+                  <span class="theme-preview-content"><span class="theme-preview-line"></span><span class="theme-preview-line"></span><span class="theme-preview-action"></span></span>
+                </span>
                 <strong data-i18n="settings.themePreset.navy.name">Navy</strong><small data-i18n="settings.themePreset.navy.desc">Calm and understated</small>
               </button>
               <button class="theme-preset-card" type="button" data-theme-preset="platinum-black" aria-pressed="false">
-                <span class="theme-preset-swatch theme-swatch-platinum-black" aria-hidden="true"></span>
+                <span class="theme-preset-preview" aria-hidden="true">
+                  <span class="theme-preview-sidebar"><i></i><i></i><i></i></span>
+                  <span class="theme-preview-content"><span class="theme-preview-line"></span><span class="theme-preview-line"></span><span class="theme-preview-action"></span></span>
+                </span>
                 <strong data-i18n="settings.themePreset.platinumBlack.name">Platinum Black</strong><small data-i18n="settings.themePreset.platinumBlack.desc">Premium and minimal</small>
               </button>
             </div>
@@ -223,6 +259,13 @@
 
           <section>
             <h2 data-i18n="settings.trigger.title">Trigger and Popup</h2>
+            <div class="shortcut-guide-entry">
+              <div>
+                <strong data-i18n="settings.shortcutGuide.entryTitle">Quick action guide</strong>
+                <p class="field-hint" data-i18n="settings.shortcutGuide.entryHint">Review the difference between text selection, quick OCR, and the screenshot editor.</p>
+              </div>
+              <button id="reopen-shortcut-guide" class="btn" type="button" data-i18n="settings.shortcutGuide.reopen">View quick action guide</button>
+            </div>
             <div class="row">
               <label for="trigger-mode" data-i18n="settings.trigger.modeLabel">Trigger mode</label>
               <select id="trigger-mode">
@@ -288,6 +331,11 @@
 
           <section>
             <h2 data-i18n="settings.launch.title">App Appearance and Startup</h2>
+            <div id="portable-notice" hidden>
+              <p class="field-hint"><strong data-i18n="settings.portable.title">Windows portable edition</strong></p>
+              <p class="field-hint" data-i18n="settings.portable.restrictions">Launch at login is disabled. API keys may need to be entered again on another computer or account. To update, quit the app, extract the new ZIP and copy your data folder; keep a backup.</p>
+              <p class="field-hint"><span data-i18n="settings.portable.dataDirectory">Data directory: </span><span id="portable-data-directory" style="overflow-wrap: anywhere"></span></p>
+            </div>
             <div class="row">
               <label for="show-dock-icon" data-i18n="settings.launch.dock">Dock</label>
               <label class="checkbox-control">
@@ -299,7 +347,7 @@
             <div class="row">
               <label for="auto-launch" data-i18n="settings.launch.autoLaunch">Launch at login</label>
               <label class="checkbox-control">
-                <input id="auto-launch" type="checkbox" />
+                <input id="auto-launch" type="checkbox" disabled />
                 <span data-i18n="settings.launch.autoLaunchLabel">Run Selection Translator automatically at login</span>
               </label>
             </div>
@@ -356,6 +404,34 @@
               <input id="document-translation-cache-max-age-days" type="number" min="1" max="365" step="1" />
             </div>
             <p class="field-hint" data-i18n="settings.document.limitsHint">Limits apply to every newly started document task. The cache stores only successful translated text; failures and suspected untranslated content are not saved.</p>
+            <div class="row document-settings-row">
+              <div class="document-settings-copy">
+                <strong data-i18n="settings.document.glossaryTitle">Terminology glossary</strong>
+                <p class="field-hint document-settings-description" data-i18n="settings.document.glossaryDescription">One entry per line in source =&gt; target format. Use the optional language columns to limit an entry to a language pair.</p>
+              </div>
+              <button id="document-glossary-import" class="btn" type="button" data-i18n="settings.document.glossaryImport">Import glossary</button>
+              <input id="document-glossary-file" type="file" accept=".txt,.csv,.tsv,.json,text/plain,text/csv,application/json" hidden />
+            </div>
+            <div class="row document-settings-glossary-row">
+              <label for="document-glossary-source-lang" data-i18n="settings.document.glossarySourceLang">Source language</label>
+              <input id="document-glossary-source-lang" type="text" maxlength="32" data-i18n-attr="placeholder:settings.document.glossaryLanguagePlaceholder" placeholder="auto" />
+            </div>
+            <div class="row document-settings-glossary-row">
+              <label for="document-glossary-target-lang" data-i18n="settings.document.glossaryTargetLang">Target language</label>
+              <input id="document-glossary-target-lang" type="text" maxlength="32" data-i18n-attr="placeholder:settings.document.glossaryLanguagePlaceholder" placeholder="auto" />
+            </div>
+            <div class="document-settings-glossary-editor">
+              <label for="document-glossary-textarea" data-i18n="settings.document.glossaryEditorLabel">Glossary entries</label>
+              <textarea id="document-glossary-textarea" rows="7" spellcheck="false" data-i18n-attr="placeholder:settings.document.glossaryPlaceholder" placeholder="workspace => workspace"></textarea>
+            </div>
+            <p id="document-glossary-status" class="field-hint" role="status" aria-live="polite"></p>
+            <div class="row document-settings-row">
+              <div class="document-settings-copy">
+                <strong data-i18n="settings.document.cacheClearTitle">Clear translation cache</strong>
+                <p class="field-hint document-settings-description" data-i18n="settings.document.cacheClearDescription">Delete cached document translations only. Task history and document files are not removed.</p>
+              </div>
+              <button id="clear-document-translation-cache" class="btn danger" type="button" data-i18n="settings.document.cacheClear">Clear translation cache</button>
+            </div>
             <div class="row">
               <label for="web-translation-enabled" data-i18n="settings.web.enabled">Enable web translation</label>
               <label class="checkbox-control">
@@ -433,76 +509,114 @@
           tabindex="0"
           hidden
         >
+          <header class="settings-panel-heading">
+            <h2 data-i18n="settings.tab.ai">AI Translation</h2>
+          </header>
           <section>
             <h2 data-i18n="settings.ai.title">AI Translation</h2>
             <p class="hint" data-i18n="settings.ai.hint">
               Use a local or cloud large language model for selection translation. Ollama, OpenAI-compatible, and Claude Code (Anthropic)-compatible HTTP protocols are supported. The API key is stored securely on this device only and is never shown again in the page.
             </p>
-            <div class="row">
-              <label for="ai-enabled" data-i18n="settings.ai.enabled">Enable channel</label>
-              <label class="checkbox-control" for="ai-enabled">
-                <input id="ai-enabled" type="checkbox" />
-                <span data-i18n="settings.ai.enabledLabel">Prefer AI translation</span>
-              </label>
-            </div>
-            <div class="row">
-              <label for="ai-protocol" data-i18n="settings.ai.protocol">Protocol</label>
-              <select id="ai-protocol" data-i18n-attr="aria-label:settings.ai.protocolAria" aria-label="AI protocol">
-                <option value="ollama">Ollama</option>
-                <option value="openai" data-i18n="settings.ai.protocolOpenai">OpenAI-compatible</option>
-                <option value="claude-code" data-i18n="settings.ai.protocolClaude">Claude Code-compatible</option>
-              </select>
-            </div>
-            <div class="row">
-              <label for="ai-base-url" data-i18n="settings.ai.baseUrl">Base URL</label>
-              <input id="ai-base-url" type="text" autocomplete="off" data-i18n-attr="placeholder:settings.ai.baseUrlPlaceholder" placeholder="e.g. http://127.0.0.1:11434" />
-            </div>
-            <div class="row">
-              <label for="ai-api-key" data-i18n="settings.ai.apiKey">API Key</label>
-              <input
-                id="ai-api-key"
-                type="password"
-                autocomplete="new-password"
-                data-i18n-attr="placeholder:settings.ai.apiKeyPlaceholder"
-                placeholder="Leave blank to keep the configured key"
-              />
-            </div>
-            <p id="ai-api-key-status" class="field-hint ai-api-key-status" data-i18n="settings.ai.apiKeyMissing">API key not configured</p>
-            <div class="row">
-              <label for="ai-model" data-i18n="settings.ai.model">Model</label>
-              <div class="model-combobox">
-                <input
-                  id="ai-model"
-                  type="text"
-                  autocomplete="off"
-                  data-i18n-attr="placeholder:settings.ai.modelPlaceholder"
-                  placeholder="Select or type a model name"
-                  role="combobox"
-                  aria-autocomplete="list"
-                  aria-expanded="false"
-                  aria-controls="ai-model-options"
-                />
-                <button
-                  id="ai-model-toggle"
-                  class="model-combobox-toggle"
-                  type="button"
-                  tabindex="-1"
-                  aria-expanded="false"
-                  aria-controls="ai-model-options"
-                  data-i18n-attr="aria-label:settings.ai.expandModels"
-                  aria-label="Expand model list"
-                ></button>
-                <ul id="ai-model-options" class="model-combobox-options" role="listbox" data-i18n-attr="aria-label:settings.ai.availableModels" aria-label="Available models" hidden></ul>
+            <fieldset class="ai-fields" disabled>
+              <div class="settings-form-group">
+                <div class="row">
+                  <label for="ai-enabled" data-i18n="settings.ai.enabled">Enable channel</label>
+                  <label class="checkbox-control" for="ai-enabled">
+                    <input id="ai-enabled" type="checkbox" />
+                    <span data-i18n="settings.ai.enabledLabel">Use the configured AI model channels</span>
+                  </label>
+                </div>
+                <div class="row">
+                  <label for="ai-stream" data-i18n="settings.ai.stream">Streaming output</label>
+                  <label class="checkbox-control" for="ai-stream">
+                    <input id="ai-stream" type="checkbox" />
+                    <span data-i18n="settings.ai.streamLabel">Stream translation output</span>
+                  </label>
+                </div>
               </div>
-            </div>
-            <div class="ai-actions">
-              <button id="ai-save" class="btn primary" data-i18n="settings.ai.save">Save AI settings</button>
-              <button id="ai-refresh-models" class="btn" data-i18n="settings.ai.refreshModels">Refresh model list</button>
-              <button id="ai-check" class="btn" data-i18n="settings.ai.check">Test configuration</button>
-              <button id="ai-clear-key" class="btn" data-i18n="settings.ai.clearKey">Clear API key</button>
-            </div>
-            <p id="ai-model-status" class="status ai-model-status" role="status" aria-live="polite" data-i18n="settings.ai.modelsNotLoaded">Model list not loaded</p>
-            <p id="ai-status" class="status ai-status" role="status" aria-live="polite" data-i18n="settings.ai.notChecked">Not tested</p>
+              <div class="settings-form-group">
+                <div class="row">
+                  <label for="ai-protocol" data-i18n="settings.ai.protocol">Protocol</label>
+                  <select id="ai-protocol" data-i18n-attr="aria-label:settings.ai.protocolAria" aria-label="AI protocol">
+                    <option value="ollama">Ollama</option>
+                    <option value="openai" data-i18n="settings.ai.protocolOpenai">OpenAI-compatible</option>
+                    <option value="claude-code" data-i18n="settings.ai.protocolClaude">Claude Code-compatible</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <label for="ai-base-url" data-i18n="settings.ai.baseUrl">Base URL</label>
+                  <input id="ai-base-url" type="text" autocomplete="off" data-i18n-attr="placeholder:settings.ai.baseUrlPlaceholder" placeholder="e.g. http://127.0.0.1:11434" />
+                </div>
+                <div class="row ai-key-row">
+                  <label for="ai-api-key" data-i18n="settings.ai.apiKey">API Key</label>
+                  <div class="ai-key-field">
+                    <input
+                      id="ai-api-key"
+                      type="password"
+                      autocomplete="new-password"
+                      aria-describedby="ai-api-key-status"
+                      data-i18n-attr="placeholder:settings.ai.apiKeyPlaceholder"
+                      placeholder="Leave blank to keep the configured key"
+                    />
+                    <div class="ai-key-meta">
+                      <p id="ai-api-key-status" class="ai-api-key-status" data-i18n="settings.ai.apiKeyMissing">API key not configured</p>
+                      <button id="ai-clear-key" class="btn ai-quiet-action" type="button" data-i18n="settings.ai.clearKey" hidden>Clear API key</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="settings-form-group">
+                <div class="ai-models-heading">
+                  <h3 class="ai-models-title"></h3>
+                  <button id="ai-refresh-models" class="btn ai-quiet-action" type="button" data-i18n="settings.ai.refreshModels">Refresh models</button>
+                </div>
+                <p class="hint ai-models-hint"></p>
+                <div class="ai-model-table">
+                  <div class="ai-model-columns" aria-hidden="true" hidden>
+                    <span data-i18n="settings.multiAi.displayName">Display name</span>
+                    <span data-i18n="settings.ai.model">Model identifier</span>
+                  </div>
+                  <p class="hint ai-models-empty" hidden></p>
+                  <ul class="model-settings-list" role="list"></ul>
+                </div>
+                <div class="model-picker">
+                  <div class="model-combobox">
+                    <input
+                      id="ai-model"
+                      type="text"
+                      autocomplete="off"
+                      data-i18n-attr="placeholder:settings.ai.modelPlaceholder;aria-label:settings.ai.model"
+                      placeholder="Select or enter a model ID"
+                      aria-label="Model identifier"
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded="false"
+                      aria-controls="ai-model-options"
+                    />
+                    <button
+                      id="ai-model-toggle"
+                      class="model-combobox-toggle"
+                      type="button"
+                      tabindex="-1"
+                      aria-expanded="false"
+                      aria-controls="ai-model-options"
+                      data-i18n-attr="aria-label:settings.ai.expandModels"
+                      aria-label="Expand model list"
+                    ></button>
+                    <ul id="ai-model-options" class="model-combobox-options" role="listbox" data-i18n-attr="aria-label:settings.ai.availableModels" aria-label="Available models" hidden></ul>
+                  </div>
+                  <button class="btn ai-model-add" type="button"></button>
+                </div>
+                <p id="ai-model-status" class="status ai-model-status" role="status" aria-live="polite"></p>
+              </div>
+              <div class="ai-footer">
+                <div class="ai-actions">
+                  <button id="ai-check" class="btn" type="button" data-i18n="settings.multiAi.saveAndTest" data-i18n-attr="aria-label:settings.ai.check;title:settings.ai.check" aria-label="Save and test first model" title="Save and test first model">Save and test</button>
+                  <button id="ai-save" class="btn primary" type="button" data-i18n="settings.ai.save">Save AI settings</button>
+                </div>
+                <p id="ai-status" class="status ai-status" role="status" aria-live="polite"></p>
+              </div>
+            </fieldset>
           </section>
         </div>
 
@@ -515,6 +629,9 @@
           tabindex="0"
           hidden
         >
+          <header class="settings-panel-heading">
+            <h2 data-i18n="settings.tab.ocr">OCR</h2>
+          </header>
           <section>
             <h2 data-i18n="settings.ocr.title">OCR Translation</h2>
             <div class="row">
@@ -529,10 +646,19 @@
             <p id="ocr-win7-hint" class="field-hint" data-i18n="settings.ocr.win7FixedEngine" hidden>
               The Windows 7 compatibility build always uses Tesseract.js WebAssembly OCR; engine selection and the Tesseract fallback switch cannot be changed in this build.
             </p>
+            <h3 class="settings-subsection-title" data-i18n="settings.ocr.hotkeysTitle">Shortcuts</h3>
             <div class="row">
               <label for="ocr-hotkey" data-i18n="settings.ocr.hotkey">Screenshot hotkey</label>
               <input id="ocr-hotkey" type="text" readonly data-hotkey-recorder data-i18n-attr="placeholder:settings.ocr.hotkeyPlaceholder" placeholder="Click, then press a shortcut" />
             </div>
+            <div class="row hotkey-row">
+              <label for="ocr-quick-hotkey" data-i18n="settings.ocr.quickHotkey">Quick OCR hotkey</label>
+              <div class="hotkey-control">
+                <input id="ocr-quick-hotkey" type="text" readonly data-hotkey-recorder data-i18n-attr="placeholder:settings.ocr.hotkeyPlaceholder" placeholder="Click, then press a shortcut" />
+                <button id="ocr-quick-hotkey-clear" class="btn" type="button" data-i18n="settings.trigger.clearHotkey">Clear</button>
+              </div>
+            </div>
+            <p class="field-hint" data-i18n="settings.ocr.quickHotkeyHint">Drag to select an area; OCR and translation start automatically when you release the mouse.</p>
             <div class="row">
               <label for="ocr-lang" data-i18n="settings.ocr.lang">Recognition language</label>
               <select id="ocr-lang">
@@ -571,6 +697,9 @@
               <strong id="ocr-model-license" data-i18n="settings.ocr.loading">Loading…</strong>
             </div>
             <p id="ocr-model-status" class="status ocr-model-status" role="status" aria-live="polite" data-i18n="settings.ocr.readingStatus">Reading OCR status…</p>
+            <h3 data-i18n="components.title">Optional components</h3>
+            <p class="field-hint" data-i18n="components.hint">Optional components are downloaded after confirmation and work offline once installed.</p>
+            <div id="optional-components" aria-live="polite"></div>
           </section>
         </div>
 
@@ -583,7 +712,56 @@
           tabindex="0"
           hidden
         >
-          <section id="translation-service-dingtalk" data-service-anchor="dingtalk">
+          <header class="settings-panel-heading">
+            <h2 data-i18n="settings.tab.translationServices">Translation Services</h2>
+          </header>
+          <section class="channel-order-section">
+            <h2 data-i18n="settings.channels.title">Selection translation priority</h2>
+            <p class="hint" data-i18n="settings.channels.hint">Automatic mode tries channels from top to bottom, skipping unavailable ones.</p>
+            <ol class="channel-order-list" role="list"></ol>
+            <p class="hint channel-order-reorder-hint" data-i18n="settings.channelOrder.reorderHint">Drag the handles or use the arrows to reorder. Changes are saved automatically.</p>
+            <details>
+              <summary class="translation-service-notes"></summary>
+              <ul class="channels">
+                <li><b data-i18n="settings.channels.biliIndexName">Bilibili Index-Translate</b> — <span data-i18n="settings.channels.biliIndexDesc">free and enabled by default</span></li>
+                <li><b data-i18n="settings.channels.dingTalkName">DingTalk</b> — <span data-i18n="settings.channels.dingTalkDesc">requires enterprise credentials</span></li>
+                <li><b data-i18n="settings.channels.microsoftName">Microsoft Translator</b> — <span data-i18n="settings.channels.microsoftDesc">no subscription required</span></li>
+                <li><b data-i18n="settings.channels.selfHostedName">Self-hosted DeepLX</b> — <span data-i18n="settings.channels.selfHostedDesc">configurable and the most stable (recommended)</span></li>
+                <li><b data-i18n="settings.channels.publicName">Public DeepLX</b> — <span data-i18n="settings.channels.publicDesc">free, may be rate-limited</span></li>
+                <li><b data-i18n="settings.channels.googleName">Google</b> — <span data-i18n="settings.channels.googleDesc">free; some networks require a proxy</span></li>
+                <li><b data-i18n="settings.channels.myMemoryName">MyMemory</b> — <span data-i18n="settings.channels.myMemoryDesc">fallback with no registration but a free quota limit</span></li>
+              </ul>
+            </details>
+          </section>
+          <section id="translation-service-bili-index" class="service-section" data-service-anchor="bili-index">
+            <h2 data-i18n="settings.biliIndex.title">Bilibili Index-Translate</h2>
+            <p class="hint" data-i18n="settings.biliIndex.hint">
+              Bilibili's online Index-Translate channel is enabled by default and needs no API key.
+            </p>
+            <div class="row">
+              <label for="bili-index-enabled" data-i18n="settings.biliIndex.enabled">Enable channel</label>
+              <label class="checkbox-control" for="bili-index-enabled">
+                <input id="bili-index-enabled" type="checkbox" checked />
+                <span data-i18n="settings.biliIndex.enabledLabel">Use Bilibili translation</span>
+              </label>
+            </div>
+            <div class="row">
+              <label for="bili-index-model" data-i18n="settings.biliIndex.model">Model</label>
+              <select id="bili-index-model">
+                <option value="index-mt-2b" data-i18n="settings.biliIndex.model2b">Index-MT 2B (ultra-fast lightweight)</option>
+                <option value="index-mt-9b" selected data-i18n="settings.biliIndex.model9b">Index-MT 9B (balanced, recommended)</option>
+                <option value="index-mt-35b" data-i18n="settings.biliIndex.model35b">Index-MT 35B (high-quality flagship)</option>
+              </select>
+            </div>
+            <p class="field-hint" data-i18n="settings.biliIndex.warning">
+              This is a Bilibili online demo endpoint, not a public developer API with a stability guarantee. It may break when the service changes; failures automatically fall through to the next channel.
+            </p>
+            <div class="provider-actions">
+              <button id="bili-index-check" class="btn" data-i18n="settings.biliIndex.check">Check availability</button>
+            </div>
+            <p id="bili-index-status" class="status bili-index-status" role="status" aria-live="polite" data-i18n="settings.biliIndex.notChecked">Not tested</p>
+          </section>
+          <section id="translation-service-dingtalk" class="service-section" data-service-anchor="dingtalk">
             <h2 data-i18n="settings.dingTalk.title">DingTalk Translation</h2>
             <p class="hint" data-i18n="settings.dingTalk.hint">
               For accounts that have created an internal enterprise app with the AI text translation permission enabled. The ClientSecret is stored securely on this device only and is never shown again in the page.
@@ -592,7 +770,7 @@
               <label for="dingtalk-enabled" data-i18n="settings.dingTalk.enabled">Enable channel</label>
               <label class="checkbox-control" for="dingtalk-enabled">
                 <input id="dingtalk-enabled" type="checkbox" />
-                <span data-i18n="settings.dingTalk.enabledLabel">Prefer DingTalk translation</span>
+                <span data-i18n="settings.dingTalk.enabledLabel">Use DingTalk translation</span>
               </label>
             </div>
             <div class="row">
@@ -621,7 +799,7 @@
             </div>
             <p id="dingtalk-status" class="status dingtalk-status" role="status" aria-live="polite" data-i18n="settings.dingTalk.notChecked">Not tested</p>
           </section>
-          <section id="translation-service-microsoft" data-service-anchor="microsoft">
+          <section id="translation-service-microsoft" class="service-section" data-service-anchor="microsoft">
             <h2 data-i18n="settings.microsoft.title">Microsoft Translator</h2>
             <p class="hint" data-i18n="settings.microsoft.hint">
               Uses Microsoft Bing online translation. No Azure account, subscription key, or region is required. Once enabled, it joins the automatic translation fallback chain.
@@ -629,8 +807,8 @@
             <div class="row">
               <label for="microsoft-enabled" data-i18n="settings.microsoft.enabled">Enable channel</label>
               <label class="checkbox-control" for="microsoft-enabled">
-                <input id="microsoft-enabled" type="checkbox" />
-                <span data-i18n="settings.microsoft.enabledLabel">Use Microsoft Translator before free channels such as DeepLX</span>
+                <input id="microsoft-enabled" type="checkbox" checked />
+                <span data-i18n="settings.microsoft.enabledLabel">Use Microsoft Translator</span>
               </label>
             </div>
             <p class="field-hint" data-i18n="settings.microsoft.warning">
@@ -641,46 +819,323 @@
             </div>
             <p id="microsoft-status" class="status microsoft-status" role="status" aria-live="polite" data-i18n="settings.microsoft.notChecked">Not tested</p>
           </section>
-          <section id="translation-service-deeplx" data-service-anchor="deeplx">
-            <h2 data-i18n="settings.channels.title">Translation Channels</h2>
-            <p class="hint" data-i18n="settings.channels.hint">Channels are tried in the following order by default; you can also choose a preferred API at the bottom of the popup. If the preferred API fails or its circuit breaker opens, the app automatically switches to the next one and keeps your preference for future translations.</p>
-            <ol class="channels">
-              <li><b data-i18n="settings.channels.dingTalkName">DingTalk</b> — <span data-i18n="settings.channels.dingTalkDesc">used first when enabled and fully configured</span></li>
-              <li><b data-i18n="settings.channels.microsoftName">Microsoft Translator</b> — <span data-i18n="settings.channels.microsoftDesc">no subscription required; used before free channels such as DeepLX when enabled</span></li>
-              <li><b data-i18n="settings.channels.selfHostedName">Self-hosted DeepLX</b> — <span data-i18n="settings.channels.selfHostedDesc">configurable and the most stable (recommended)</span></li>
-              <li><b data-i18n="settings.channels.publicName">Public DeepLX</b> — <span data-i18n="settings.channels.publicDesc">free, may be rate-limited</span></li>
-              <li><b data-i18n="settings.channels.googleName">Google</b> — <span data-i18n="settings.channels.googleDesc">free; some networks require a proxy</span></li>
-              <li><b data-i18n="settings.channels.myMemoryName">MyMemory</b> — <span data-i18n="settings.channels.myMemoryDesc">fallback with no registration but a free quota limit</span></li>
-            </ol>
-          </section>
-
-          <section id="translation-service-deeplx-config">
+          <section id="translation-service-deeplx" class="service-section" data-service-anchor="deeplx">
             <h2 data-i18n="settings.deepLx.title">Self-hosted DeepLX</h2>
-            <div class="row">
-              <label for="deeplx-url" data-i18n="settings.deepLx.url">Service URL</label>
-              <input
-                id="deeplx-url"
-                type="text"
-                data-i18n-attr="placeholder:settings.deepLx.urlPlaceholder"
-                placeholder="http://127.0.0.1:1189/translate, https://example.com/translate"
-              />
-            </div>
-            <p class="field-hint" data-i18n="settings.deepLx.urlHint">You can configure multiple service URLs, separated by English or Chinese commas. Translations rotate across the URLs and automatically switch on failure.</p>
-            <div class="provider-actions">
-              <button id="deeplx-save" class="btn primary" data-i18n="settings.deepLx.save">Save settings</button>
-              <button id="deeplx-check" class="btn" data-i18n="settings.deepLx.check">Check online status</button>
-            </div>
-            <p id="deeplx-status" class="status unknown" role="status" aria-live="polite" data-i18n="settings.deepLx.notChecked">Not tested</p>
-            <div class="deploy">
-              <p class="hint" data-i18n="settings.deepLx.deployHint">
-                Deploy with one Docker command: replace the dl_session placeholder in the command with the dl_session cookie from your DeepL login, then run it in a terminal.
-              </p>
-              <textarea id="docker-cmd" readonly rows="6" spellcheck="false"></textarea>
-              <div class="btn-row">
-                <button id="docker-copy" class="btn primary" data-i18n="settings.deepLx.copyCommand">Copy command</button>
-                <button id="open-doc" class="btn" data-i18n="settings.deepLx.openDoc">Open deployment docs</button>
+            <div id="translation-service-deeplx-config">
+              <div class="row">
+                <label for="deeplx-url" data-i18n="settings.deepLx.url">Service URL</label>
+                <input
+                  id="deeplx-url"
+                  type="text"
+                  data-i18n-attr="placeholder:settings.deepLx.urlPlaceholder"
+                  placeholder="http://127.0.0.1:1189/translate, https://example.com/translate"
+                />
+              </div>
+              <p class="field-hint" data-i18n="settings.deepLx.urlHint">You can configure multiple service URLs, separated by English or Chinese commas. Translations rotate across the URLs and automatically switch on failure.</p>
+              <div class="provider-actions">
+                <button id="deeplx-save" class="btn primary" data-i18n="settings.deepLx.save">Save settings</button>
+                <button id="deeplx-check" class="btn" data-i18n="settings.deepLx.check">Check online status</button>
+              </div>
+              <p id="deeplx-status" class="status unknown" role="status" aria-live="polite" data-i18n="settings.deepLx.notChecked">Not tested</p>
+              <div class="deploy">
+                <p class="hint" data-i18n="settings.deepLx.deployHint">
+                  Deploy with one Docker command: replace the dl_session placeholder in the command with the dl_session cookie from your DeepL login, then run it in a terminal.
+                </p>
+                <textarea id="docker-cmd" readonly rows="6" spellcheck="false"></textarea>
+                <div class="btn-row">
+                  <button id="docker-copy" class="btn primary" data-i18n="settings.deepLx.copyCommand">Copy command</button>
+                  <button id="open-doc" class="btn" data-i18n="settings.deepLx.openDoc">Open deployment docs</button>
+                </div>
               </div>
             </div>
+          </section>
+        </div>
+
+        <div
+          id="settings-panel-subtitle"
+          class="tab-panel"
+          role="tabpanel"
+          aria-labelledby="settings-tab-subtitle"
+          data-tab-panel="subtitle"
+          tabindex="0"
+          hidden
+        >
+          <header class="settings-panel-heading">
+            <h2 data-i18n="settings.tab.subtitle">Live Subtitles</h2>
+          </header>
+          <section>
+            <h2 data-i18n="settings.realtimeSubtitle.title">Live subtitles for any video</h2>
+            <p class="hint" data-i18n="settings.realtimeSubtitle.hint">
+              Capture system audio or microphone input, send it to the selected speech recognition service, and translate final segments through the existing multi-channel translator.
+            </p>
+            <div class="row">
+              <label for="realtime-subtitle-asr-provider" data-i18n="settings.realtimeSubtitle.asrProvider">Speech recognition</label>
+              <select id="realtime-subtitle-asr-provider">
+                <option value="deepgram" data-i18n="settings.realtimeSubtitle.asrProvider.deepgram">Deepgram (cloud ASR)</option>
+                <option value="whisper" data-i18n="settings.realtimeSubtitle.asrProvider.whisper">Whisper / OpenAI compatible</option>
+                <option value="websocket" data-i18n="settings.realtimeSubtitle.asrProvider.websocket">WebSocket streaming ASR</option>
+                <option value="alibaba" data-i18n="settings.realtimeSubtitle.asrProvider.alibaba">Alibaba Cloud Model Studio (DashScope)</option>
+                <option value="custom-dashscope" data-i18n="settings.realtimeSubtitle.asrProvider.customDashscope">Custom DashScope ASR</option>
+                <option value="custom-openai" data-i18n="settings.realtimeSubtitle.asrProvider.customOpenai">Custom OpenAI Realtime ASR</option>
+                <option value="gemini" data-i18n="settings.realtimeSubtitle.asrProvider.gemini">Google Gemini Live</option>
+              </select>
+            </div>
+            <div id="realtime-subtitle-deepgram-settings">
+            <div class="row">
+              <label for="realtime-subtitle-deepgram-api-key" data-i18n="settings.realtimeSubtitle.deepgramApiKey">Deepgram API Key</label>
+              <div class="inline-control">
+                <input
+                  id="realtime-subtitle-deepgram-api-key"
+                  type="password"
+                  autocomplete="new-password"
+                  data-i18n-attr="placeholder:settings.realtimeSubtitle.deepgramApiKeyPlaceholder"
+                  placeholder="Enter a new API Key"
+                />
+                <button id="realtime-subtitle-deepgram-save" class="btn primary" type="button" data-i18n="settings.realtimeSubtitle.deepgramSave">Save</button>
+                <button id="realtime-subtitle-deepgram-clear" class="btn" type="button" data-i18n="settings.realtimeSubtitle.deepgramClear">Clear</button>
+              </div>
+            </div>
+            <p id="realtime-subtitle-deepgram-status" class="field-hint realtime-subtitle-credential-status" role="status" aria-live="polite" data-i18n="settings.realtimeSubtitle.credentials.notConfigured">Not configured</p>
+            <p class="field-hint" data-i18n="settings.realtimeSubtitle.deepgramHint">Audio is captured locally and sent to Deepgram cloud ASR. The API Key is stored in the system keychain.</p>
+            </div>
+            <div id="realtime-subtitle-whisper-settings" hidden>
+              <div class="row">
+                <label for="realtime-subtitle-whisper-base-url" data-i18n="settings.realtimeSubtitle.whisperBaseUrl">Whisper Base URL</label>
+                <input
+                  id="realtime-subtitle-whisper-base-url"
+                  type="url"
+                  data-i18n-attr="placeholder:settings.realtimeSubtitle.whisperBaseUrlPlaceholder"
+                  placeholder="http://127.0.0.1:8000/v1"
+                />
+              </div>
+              <div class="row">
+                <label for="realtime-subtitle-whisper-model" data-i18n="settings.realtimeSubtitle.whisperModel">Whisper model</label>
+                <input
+                  id="realtime-subtitle-whisper-model"
+                  type="text"
+                  data-i18n-attr="placeholder:settings.realtimeSubtitle.whisperModelPlaceholder"
+                  placeholder="whisper-1"
+                />
+              </div>
+              <div class="row">
+                <label for="realtime-subtitle-whisper-api-key" data-i18n="settings.realtimeSubtitle.whisperApiKey">Whisper API Key (optional)</label>
+                <div class="inline-control">
+                  <input
+                    id="realtime-subtitle-whisper-api-key"
+                    type="password"
+                    autocomplete="new-password"
+                    data-i18n-attr="placeholder:settings.realtimeSubtitle.whisperApiKeyPlaceholder"
+                    placeholder="Leave blank for a local service without authentication"
+                  />
+                  <button id="realtime-subtitle-whisper-save" class="btn primary" type="button" data-i18n="settings.realtimeSubtitle.whisperSave">Save</button>
+                  <button id="realtime-subtitle-whisper-clear" class="btn" type="button" data-i18n="settings.realtimeSubtitle.whisperClear">Clear</button>
+                </div>
+              </div>
+              <p id="realtime-subtitle-whisper-status" class="field-hint realtime-subtitle-credential-status" role="status" aria-live="polite" data-i18n="settings.realtimeSubtitle.credentials.notConfigured">Not configured</p>
+              <p class="field-hint" data-i18n="settings.realtimeSubtitle.whisperHint">Supports self-hosted faster-whisper, whisper.cpp, and other OpenAI-compatible services. A Base URL automatically gets /audio/transcriptions appended; whisper.cpp can also use a complete /inference endpoint. Leave the API key blank for a local service without authentication.</p>
+            </div>
+            <div id="realtime-subtitle-websocket-settings" hidden>
+              <div class="row">
+                <label for="realtime-subtitle-websocket-url" data-i18n="settings.realtimeSubtitle.websocketUrl">WebSocket ASR URL</label>
+                <input
+                  id="realtime-subtitle-websocket-url"
+                  type="url"
+                  data-i18n-attr="placeholder:settings.realtimeSubtitle.websocketUrlPlaceholder"
+                  placeholder="ws://127.0.0.1:9092/ws/asr"
+                />
+              </div>
+              <p class="field-hint" data-i18n="settings.realtimeSubtitle.websocketHint">Connects to a local faster-whisper-stream or compatible WebSocket ASR service. Audio is resampled to 16 kHz, mono, 16-bit little-endian PCM before streaming. Restart live subtitles after changing the URL.</p>
+            </div>
+            <div id="realtime-subtitle-dashscope-settings" hidden>
+              <div class="row">
+                <label for="realtime-subtitle-dashscope-url" data-i18n="settings.realtimeSubtitle.dashscopeUrl">DashScope WebSocket URL</label>
+                <input
+                  id="realtime-subtitle-dashscope-url"
+                  type="url"
+                  data-i18n-attr="placeholder:settings.realtimeSubtitle.dashscopeUrlPlaceholder"
+                  placeholder="wss://dashscope.aliyuncs.com/api-ws/v1/inference"
+                />
+              </div>
+              <div class="row">
+                <label for="realtime-subtitle-dashscope-model" data-i18n="settings.realtimeSubtitle.dashscopeModel">DashScope ASR model</label>
+                <input
+                  id="realtime-subtitle-dashscope-model"
+                  type="text"
+                  data-i18n-attr="placeholder:settings.realtimeSubtitle.dashscopeModelPlaceholder"
+                  placeholder="qwen-audio-3.0-asr-flash-streaming"
+                />
+              </div>
+              <div class="row">
+                <label for="realtime-subtitle-dashscope-api-key" data-i18n="settings.realtimeSubtitle.dashscopeApiKey">DashScope API Key</label>
+                <div class="inline-control">
+                  <input
+                    id="realtime-subtitle-dashscope-api-key"
+                    type="password"
+                    autocomplete="new-password"
+                    data-i18n-attr="placeholder:settings.realtimeSubtitle.dashscopeApiKeyPlaceholder"
+                    placeholder="Enter a new API Key"
+                  />
+                  <button id="realtime-subtitle-dashscope-save" class="btn primary" type="button" data-i18n="settings.realtimeSubtitle.dashscopeSave">Save</button>
+                  <button id="realtime-subtitle-dashscope-clear" class="btn" type="button" data-i18n="settings.realtimeSubtitle.dashscopeClear">Clear</button>
+                </div>
+              </div>
+              <p id="realtime-subtitle-dashscope-status" class="field-hint realtime-subtitle-credential-status" role="status" aria-live="polite" data-i18n="settings.realtimeSubtitle.credentials.notConfigured">Not configured</p>
+              <p class="field-hint" data-i18n="settings.realtimeSubtitle.dashscopeHint">Streams 16 kHz mono PCM16 audio to DashScope realtime ASR. The built-in channel uses Alibaba Cloud defaults; the custom channel lets you enter another compatible endpoint and model. The API Key is stored in secure system storage.</p>
+            </div>
+            <div id="realtime-subtitle-openai-realtime-settings" hidden>
+              <div class="row">
+                <label for="realtime-subtitle-openai-realtime-url" data-i18n="settings.realtimeSubtitle.openAIRealtimeUrl">OpenAI Realtime WebSocket URL</label>
+                <input
+                  id="realtime-subtitle-openai-realtime-url"
+                  type="url"
+                  data-i18n-attr="placeholder:settings.realtimeSubtitle.openAIRealtimeUrlPlaceholder"
+                  placeholder="wss://api.openai.com/v1/realtime"
+                />
+              </div>
+              <div class="row">
+                <label for="realtime-subtitle-openai-realtime-model" data-i18n="settings.realtimeSubtitle.openAIRealtimeModel">OpenAI Realtime transcription model</label>
+                <input
+                  id="realtime-subtitle-openai-realtime-model"
+                  type="text"
+                  data-i18n-attr="placeholder:settings.realtimeSubtitle.openAIRealtimeModelPlaceholder"
+                  placeholder="gpt-4o-mini-transcribe"
+                />
+              </div>
+              <div class="row">
+                <label for="realtime-subtitle-openai-realtime-api-key" data-i18n="settings.realtimeSubtitle.openAIRealtimeApiKey">OpenAI API Key</label>
+                <div class="inline-control">
+                  <input
+                    id="realtime-subtitle-openai-realtime-api-key"
+                    type="password"
+                    autocomplete="new-password"
+                    data-i18n-attr="placeholder:settings.realtimeSubtitle.openAIRealtimeApiKeyPlaceholder"
+                    placeholder="Enter a new API Key"
+                  />
+                  <button id="realtime-subtitle-openai-realtime-save" class="btn primary" type="button" data-i18n="settings.realtimeSubtitle.openAIRealtimeSave">Save</button>
+                  <button id="realtime-subtitle-openai-realtime-clear" class="btn" type="button" data-i18n="settings.realtimeSubtitle.openAIRealtimeClear">Clear</button>
+                </div>
+              </div>
+              <p id="realtime-subtitle-openai-realtime-status" class="field-hint realtime-subtitle-credential-status" role="status" aria-live="polite" data-i18n="settings.realtimeSubtitle.credentials.notConfigured">Not configured</p>
+              <p class="field-hint" data-i18n="settings.realtimeSubtitle.openAIRealtimeHint">Uses the OpenAI Realtime transcription session with mono PCM16 audio. The API Key is stored in secure system storage and is never shown again.</p>
+            </div>
+            <div id="realtime-subtitle-gemini-settings" hidden>
+              <div class="row">
+                <label for="realtime-subtitle-gemini-url" data-i18n="settings.realtimeSubtitle.geminiUrl">Gemini Live WebSocket URL</label>
+                <input
+                  id="realtime-subtitle-gemini-url"
+                  type="url"
+                  data-i18n-attr="placeholder:settings.realtimeSubtitle.geminiUrlPlaceholder"
+                  placeholder="wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+                />
+              </div>
+              <div class="row">
+                <label for="realtime-subtitle-gemini-model" data-i18n="settings.realtimeSubtitle.geminiModel">Gemini Live model</label>
+                <input
+                  id="realtime-subtitle-gemini-model"
+                  type="text"
+                  data-i18n-attr="placeholder:settings.realtimeSubtitle.geminiModelPlaceholder"
+                  placeholder="gemini-3.5-live-translate-preview"
+                />
+              </div>
+              <div class="row">
+                <label for="realtime-subtitle-gemini-api-key" data-i18n="settings.realtimeSubtitle.geminiApiKey">Gemini API Key</label>
+                <div class="inline-control">
+                  <input
+                    id="realtime-subtitle-gemini-api-key"
+                    type="password"
+                    autocomplete="new-password"
+                    data-i18n-attr="placeholder:settings.realtimeSubtitle.geminiApiKeyPlaceholder"
+                    placeholder="Enter a new API Key"
+                  />
+                  <button id="realtime-subtitle-gemini-save" class="btn primary" type="button" data-i18n="settings.realtimeSubtitle.geminiSave">Save</button>
+                  <button id="realtime-subtitle-gemini-clear" class="btn" type="button" data-i18n="settings.realtimeSubtitle.geminiClear">Clear</button>
+                </div>
+              </div>
+              <p id="realtime-subtitle-gemini-status" class="field-hint realtime-subtitle-credential-status" role="status" aria-live="polite" data-i18n="settings.realtimeSubtitle.credentials.notConfigured">Not configured</p>
+              <p class="field-hint" data-i18n="settings.realtimeSubtitle.geminiHint">Uses one Gemini Live session to receive source transcription and native translation. The API Key is stored in secure system storage and is never shown again.</p>
+            </div>
+            <div class="row">
+              <label for="realtime-subtitle-audio-source" data-i18n="settings.realtimeSubtitle.audioSource">Audio source</label>
+              <select id="realtime-subtitle-audio-source">
+                <option value="system" data-i18n="settings.realtimeSubtitle.audioSource.system">System audio</option>
+                <option value="microphone" data-i18n="settings.realtimeSubtitle.audioSource.microphone">Microphone</option>
+                <option value="both" data-i18n="settings.realtimeSubtitle.audioSource.both">System audio + microphone</option>
+              </select>
+            </div>
+            <div class="row">
+              <label for="realtime-subtitle-recognition-lang" data-i18n="settings.realtimeSubtitle.recognitionLang">Recognition language</label>
+              <select id="realtime-subtitle-recognition-lang">
+                <option value="auto" data-i18n="settings.realtimeSubtitle.recognitionLang.auto">Auto (system language)</option>
+                <option value="zh-CN" data-i18n="settings.realtimeSubtitle.recognitionLang.zhCN">Chinese (Simplified)</option>
+                <option value="zh-TW" data-i18n="settings.realtimeSubtitle.recognitionLang.zhTW">Chinese (Traditional)</option>
+                <option value="en-US" data-i18n="settings.realtimeSubtitle.recognitionLang.enUS">English (US)</option>
+                <option value="en-GB" data-i18n="settings.realtimeSubtitle.recognitionLang.enGB">English (UK)</option>
+                <option value="ja-JP" data-i18n="settings.realtimeSubtitle.recognitionLang.jaJP">Japanese</option>
+                <option value="ko-KR" data-i18n="settings.realtimeSubtitle.recognitionLang.koKR">한국어</option>
+                <option value="fr-FR" data-i18n="settings.realtimeSubtitle.recognitionLang.frFR">Français</option>
+                <option value="de-DE" data-i18n="settings.realtimeSubtitle.recognitionLang.deDE">Deutsch</option>
+                <option value="es-ES" data-i18n="settings.realtimeSubtitle.recognitionLang.esES">Español</option>
+                <option value="it-IT" data-i18n="settings.realtimeSubtitle.recognitionLang.itIT">Italiano</option>
+                <option value="pt-BR" data-i18n="settings.realtimeSubtitle.recognitionLang.ptBR">Português (Brasil)</option>
+                <option value="ru-RU" data-i18n="settings.realtimeSubtitle.recognitionLang.ruRU">Русский</option>
+              </select>
+            </div>
+            <div class="row">
+              <label for="realtime-subtitle-display-mode" data-i18n="settings.realtimeSubtitle.displayMode">Subtitle display</label>
+              <select id="realtime-subtitle-display-mode">
+                <option value="source" data-i18n="settings.realtimeSubtitle.displayMode.source">Source only</option>
+                <option value="target" data-i18n="settings.realtimeSubtitle.displayMode.target">Translation only</option>
+                <option value="bilingual" data-i18n="settings.realtimeSubtitle.displayMode.bilingual">Source + translation</option>
+              </select>
+            </div>
+            <div class="row">
+              <label for="realtime-subtitle-font-size" data-i18n="settings.realtimeSubtitle.fontSize">Font size</label>
+              <input id="realtime-subtitle-font-size" type="number" min="12" max="48" step="1" />
+            </div>
+            <div class="row">
+              <label for="realtime-subtitle-hide-after" data-i18n="settings.realtimeSubtitle.hideAfter">Auto-hide after silence</label>
+              <input id="realtime-subtitle-hide-after" type="number" min="0" max="120" step="1" />
+            </div>
+            <p class="field-hint" data-i18n="settings.realtimeSubtitle.hideAfterHint">Seconds without new recognized text before clearing the current subtitles. Set 0 to keep them visible.</p>
+            <div class="row">
+              <label for="realtime-subtitle-text-color" data-i18n="settings.realtimeSubtitle.textColor">Text color</label>
+              <input id="realtime-subtitle-text-color" type="color" />
+            </div>
+            <div class="row">
+              <label for="realtime-subtitle-click-through" data-i18n="settings.realtimeSubtitle.clickThrough">Click-through</label>
+              <label class="checkbox-control">
+                <input id="realtime-subtitle-click-through" type="checkbox" />
+                <span data-i18n="settings.realtimeSubtitle.clickThroughHint">When enabled, the subtitle window will not block video controls.</span>
+              </label>
+            </div>
+            <div class="row">
+              <label for="realtime-subtitle-hotkey" data-i18n="settings.realtimeSubtitle.hotkey">Live subtitle shortcut</label>
+              <div class="inline-control">
+                <input id="realtime-subtitle-hotkey" type="text" readonly data-hotkey-recorder />
+                <button id="realtime-subtitle-hotkey-clear" class="btn" type="button" data-i18n="settings.realtimeSubtitle.clearHotkey">Clear</button>
+              </div>
+            </div>
+            <p class="field-hint" data-i18n="settings.realtimeSubtitle.hotkeyHint">Click and press a shortcut. Clear it to disable the global shortcut.</p>
+          </section>
+
+          <section>
+            <h2 data-i18n="settings.realtimeSubtitle.statusTitle">Status</h2>
+            <div class="realtime-subtitle-actions">
+              <button id="realtime-subtitle-start" class="btn primary" type="button" data-i18n="settings.realtimeSubtitle.start">Start subtitles</button>
+              <button id="realtime-subtitle-pause" class="btn" type="button" data-i18n="settings.realtimeSubtitle.pause">Pause</button>
+              <button id="realtime-subtitle-resume" class="btn" type="button" data-i18n="settings.realtimeSubtitle.resume">Resume</button>
+              <button id="realtime-subtitle-stop" class="btn" type="button" data-i18n="settings.realtimeSubtitle.stop">Stop subtitles</button>
+            </div>
+            <p id="realtime-subtitle-status" class="status realtime-subtitle-status" role="status" aria-live="polite" data-i18n="settings.realtimeSubtitle.status.idle">Not running</p>
+          </section>
+
+          <section>
+            <h2 data-i18n="settings.realtimeSubtitle.permissionsTitle">macOS permissions</h2>
+            <p class="hint" data-i18n="settings.realtimeSubtitle.permissionsHint">System audio requires Screen Recording permission. Microphone or mixed audio also requires Microphone permission. Live subtitles require macOS 14.2 or later.</p>
+            <div class="realtime-subtitle-actions">
+              <button id="realtime-subtitle-open-screen-recording" class="btn" type="button" data-i18n="settings.realtimeSubtitle.openScreenRecordingSettings">Open Screen Recording settings</button>
+            </div>
+            <p class="hint realtime-subtitle-privacy" data-i18n="settings.realtimeSubtitle.privacy">Audio samples are captured locally and sent to the selected speech recognition service; they are not written to disk. Final source text reuses the active multi-channel translator and may incur charges.</p>
           </section>
         </div>
 
@@ -693,6 +1148,9 @@
           tabindex="0"
           hidden
         >
+          <header class="settings-panel-heading">
+            <h2 data-i18n="settings.tab.advanced">Advanced</h2>
+          </header>
           <section>
             <h2 data-i18n="settings.proxy.title">Network Proxy</h2>
             <div class="row">
@@ -743,6 +1201,9 @@
           tabindex="0"
           hidden
         >
+          <header class="settings-panel-heading">
+            <h2 data-i18n="settings.tab.logs">Logs</h2>
+          </header>
           <section class="logs-section">
             <div class="logs-toolbar">
               <div class="logs-filters" role="group" data-i18n-attr="aria-label:settings.logs.filterAria" aria-label="Log level filters">
@@ -811,12 +1272,15 @@
           tabindex="0"
           hidden
         >
+          <header class="settings-panel-heading">
+            <h2 data-i18n="settings.tab.about">About</h2>
+          </header>
           <section class="update-card">
             <h2 data-i18n="settings.update.title">Version and Updates</h2>
             <div class="update-summary">
               <div>
                 <span class="update-label" data-i18n="settings.update.currentVersion">Current version</span>
-                <strong id="current-version" data-i18n="settings.ocr.loading">Loading…</strong>
+                <strong id="current-version" role="button" tabindex="0" aria-disabled="true" data-i18n="settings.ocr.loading">Loading…</strong>
               </div>
               <div>
                 <span class="update-label" data-i18n="settings.update.latestVersion">Latest version</span>
@@ -848,8 +1312,46 @@
               </button>
             </div>
             <p id="update-install-hint" class="hint update-install-hint" data-i18n="settings.update.installHint">
-              A manual macOS upgrade downloads and opens the DMG; you still confirm dragging the app into Applications.
+              A macOS install in Applications downloads and verifies updates, then quits, replaces the app, and relaunches automatically. Running from a DMG or another path falls back to manual installation.
             </p>
+            <div id="language-constellation" class="language-constellation" hidden>
+              <div class="language-constellation-map">
+                <svg class="language-constellation-lines" viewBox="0 0 360 100" preserveAspectRatio="none" aria-hidden="true">
+                  <path data-constellation-link="2" d="M60 0 Q112 28 180 0" />
+                  <path data-constellation-link="3" d="M180 0 Q238 20 300 0" />
+                  <path data-constellation-link="4" d="M300 0 Q360 48 300 100" />
+                  <path data-constellation-link="5" d="M300 100 Q236 70 180 100" />
+                  <path data-constellation-link="6" d="M180 100 Q122 80 60 100" />
+                  <path class="language-constellation-echo" d="M60 100 Q0 52 60 0" />
+                  <path class="language-constellation-echo" d="M180 0 C124 26 224 66 180 100" />
+                </svg>
+                <span class="language-constellation-node" data-constellation-node="1">
+                  <span class="language-constellation-star" aria-hidden="true"></span>
+                  <span class="language-constellation-greeting" lang="zh-CN" data-constellation-message="settings.about.constellation.greetingZh"></span>
+                </span>
+                <span class="language-constellation-node" data-constellation-node="2">
+                  <span class="language-constellation-star" aria-hidden="true"></span>
+                  <span class="language-constellation-greeting" lang="en" data-constellation-message="settings.about.constellation.greetingEn"></span>
+                </span>
+                <span class="language-constellation-node" data-constellation-node="3">
+                  <span class="language-constellation-star" aria-hidden="true"></span>
+                  <span class="language-constellation-greeting" lang="ja" data-constellation-message="settings.about.constellation.greetingJa"></span>
+                </span>
+                <span class="language-constellation-node" data-constellation-node="4">
+                  <span class="language-constellation-star" aria-hidden="true"></span>
+                  <span class="language-constellation-greeting" lang="fr" data-constellation-message="settings.about.constellation.greetingFr"></span>
+                </span>
+                <span class="language-constellation-node" data-constellation-node="5">
+                  <span class="language-constellation-star" aria-hidden="true"></span>
+                  <span class="language-constellation-greeting" lang="es" data-constellation-message="settings.about.constellation.greetingEs"></span>
+                </span>
+                <span class="language-constellation-node" data-constellation-node="6">
+                  <span class="language-constellation-star" aria-hidden="true"></span>
+                  <span class="language-constellation-greeting" lang="ar" dir="rtl" data-constellation-message="settings.about.constellation.greetingAr"></span>
+                </span>
+              </div>
+              <p class="language-constellation-finale" role="status" aria-live="polite" data-constellation-message="settings.about.constellation.finale"></p>
+            </div>
           </section>
 
           <section>
@@ -868,6 +1370,41 @@
       </div>
 
     </main>
+    <div id="shortcut-guide" class="shortcut-guide-backdrop" role="dialog" aria-modal="true" aria-labelledby="shortcut-guide-title" hidden>
+      <section class="shortcut-guide-panel">
+        <div class="shortcut-guide-heading">
+          <div>
+            <span class="shortcut-guide-eyebrow" data-i18n="settings.shortcutGuide.eyebrow">Choose the right entry</span>
+            <h2 id="shortcut-guide-title" data-i18n="settings.shortcutGuide.title">Quick action guide</h2>
+            <p data-i18n="settings.shortcutGuide.description">Three shortcuts cover different workflows. You can reopen this guide from Settings or the tray menu at any time.</p>
+          </div>
+          <button id="shortcut-guide-close" class="shortcut-guide-close" type="button" data-i18n-attr="aria-label:common.close;title:common.close" aria-label="Close" title="Close">×</button>
+        </div>
+        <div class="shortcut-guide-grid">
+          <article class="shortcut-guide-card">
+            <span id="shortcut-guide-selection-key" class="shortcut-guide-key">Alt+T</span>
+            <h3 data-i18n="settings.shortcutGuide.selectionTitle">Select text to translate</h3>
+            <p id="shortcutGuideSelection" data-i18n="settings.shortcutGuide.selection">Select text in any app, then press the translation shortcut to open the translation popup. Best for words, sentences, and paragraphs you can already select.</p>
+            <button id="shortcut-guide-selection-settings" class="btn" type="button" data-settings-tab="general" data-settings-focus="hotkey" data-i18n="settings.shortcutGuide.configure">Set shortcut</button>
+          </article>
+          <article class="shortcut-guide-card">
+            <span id="shortcut-guide-quick-ocr-key" class="shortcut-guide-key">Alt+S</span>
+            <h3 data-i18n="settings.shortcutGuide.quickOcrTitle">Quick OCR translation</h3>
+            <p id="shortcutGuideQuickOcr" data-i18n="settings.shortcutGuide.quickOcr">Press the quick OCR shortcut, drag a box, and release to recognize and translate automatically. Best for images, videos, and text that cannot be selected.</p>
+            <button id="shortcut-guide-quick-ocr-settings" class="btn" type="button" data-settings-tab="ocr" data-settings-focus="ocr-quick-hotkey" data-i18n="settings.shortcutGuide.configure">Set shortcut</button>
+          </article>
+          <article class="shortcut-guide-card">
+            <span id="shortcut-guide-ocr-editor-key" class="shortcut-guide-key">Alt+O</span>
+            <h3 data-i18n="settings.shortcutGuide.ocrEditorTitle">Full screenshot editor</h3>
+            <p id="shortcutGuideOcrEditor" data-i18n="settings.shortcutGuide.ocrEditor">Press the screenshot editor shortcut to open the full screenshot editor. Select an area, then choose Recognize or Translate manually; annotations and image export are also available.</p>
+            <button id="shortcut-guide-ocr-editor-settings" class="btn" type="button" data-settings-tab="ocr" data-settings-focus="ocr-hotkey" data-i18n="settings.shortcutGuide.configure">Set shortcut</button>
+          </article>
+        </div>
+        <div class="shortcut-guide-actions">
+          <button id="shortcut-guide-confirm" class="btn primary" type="button" data-i18n="settings.shortcutGuide.confirm">Got it</button>
+        </div>
+      </section>
+    </div>
     <div
       id="saved"
       class="settings-toast"

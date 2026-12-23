@@ -8,6 +8,7 @@ import {
 } from './aiProtocol'
 import { createAiStreamParser } from './aiStreamProtocol'
 import { AiTranslationStreamSanitizer } from '../shared/aiTranslationStreamSanitize'
+import { isWrongTargetLanguage } from '../shared/aiTranslationLanguageGuard'
 import { translateMain } from './messages'
 import type { DocumentTranslationRequestContext } from '../shared/documentTranslation'
 
@@ -100,7 +101,7 @@ export class AiTranslationClient {
     clearTimeout(timer)
 
     if (!response.ok) {
-      throw createAiResponseError(response.status)
+      throw createAiResponseError(response.status, response.headers.get('retry-after'))
     }
 
     const contentType = response.headers.get('content-type') || ''
@@ -117,6 +118,13 @@ export class AiTranslationClient {
 
     const translation = extractAiTranslation(input.protocol, data)
     if (!translation) {
+      throw new AiError('service', translateMain('ai.error.emptyTranslation'))
+    }
+    if (isWrongTargetLanguage(translation, {
+      sourceText: input.text,
+      sourceLang: input.sourceLang,
+      targetLang: input.targetLang
+    })) {
       throw new AiError('service', translateMain('ai.error.emptyTranslation'))
     }
     return translation
@@ -157,7 +165,7 @@ export class AiTranslationClient {
     if (!response.ok) {
       clearTimeout(timer)
       options.signal?.removeEventListener('abort', onExternalAbort)
-      throw createAiResponseError(response.status)
+      throw createAiResponseError(response.status, response.headers.get('retry-after'))
     }
     if (!response.body) {
       clearTimeout(timer)
@@ -166,7 +174,11 @@ export class AiTranslationClient {
     }
 
     const parser = createAiStreamParser(input.protocol)
-    const sanitizer = new AiTranslationStreamSanitizer()
+    const sanitizer = new AiTranslationStreamSanitizer({
+      sourceText: input.text,
+      sourceLang: input.sourceLang,
+      targetLang: input.targetLang
+    })
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
     let finalTranslation = ''
@@ -200,7 +212,9 @@ export class AiTranslationClient {
     }
 
     if (!finalTranslation) {
-      throw new AiError('service', translateMain('ai.error.emptyTranslation'))
+      throw new AiError('service', translateMain('ai.error.emptyTranslation'), {
+        languageGuardRejected: true
+      })
     }
     return finalTranslation
   }

@@ -1,4 +1,4 @@
-import type { EdgeSpeechResult } from '../../shared/types'
+import type { EdgeSpeechChunkContext, EdgeSpeechResult } from '../../shared/types'
 import { splitSpeechSegmentsWithSingleVoice, type SpeechSegment, type SpeechStartResult } from './speech'
 
 /** 可注入测试的 HTML 音频对象接口。 */
@@ -46,7 +46,8 @@ interface EdgePlaybackOptions {
     text: string,
     language: string,
     signal?: AbortSignal,
-    ipa?: string
+    ipa?: string,
+    chunk?: EdgeSpeechChunkContext
   ): Promise<EdgeSpeechResult>
   createAudio(url: string): EdgeAudioLike
   createObjectUrl(blob: Blob): string
@@ -75,8 +76,16 @@ interface ActivePlayback {
 
 /** Edge 在线音频播放控制器。 */
 export interface EdgePlaybackController {
-  /** 开始合成并播放译文。 */
-  start(text: string, language: string, ipa?: string): Promise<SpeechStartResult>
+  /**
+   * 开始合成并播放原文、译文或单词。
+   * @param text 待播放文本。
+   * @param language 朗读语言。
+   * @param ipa 可选 IPA 音标；单词发音时用于指定音素。
+   * @param target 播放目标；缺省为单词。
+   * @returns 播放结果。
+   * @author zhenghq
+   */
+  start(text: string, language: string, ipa?: string, target?: EdgeSpeechChunkContext['target']): Promise<SpeechStartResult>
   /** 停止当前音频和网络请求。 */
   stop(): void
   /** 判断当前是否存在播放会话。 */
@@ -172,16 +181,18 @@ export function createEdgePlaybackController(options: EdgePlaybackOptions): Edge
 
   /**
    * 请求一个文本片段并登记可取消的 AbortController。
-   * @param text 待合成的文本片段。
-   * @param language 目标语言。
+   * @param chunks 本次播放的全部片段。
+   * @param index 当前片段索引。
+   * @param target 播放目标，用于诊断。
    * @param activeSession 当前播放会话序号。
    * @param ipa 可选 IPA 音标；单词发音时用于精确指定音素。
    * @returns Edge 合成结果。
    * @author zhenghq
    */
   async function synthesizeChunk(
-    text: string,
-    language: string,
+    chunks: readonly SpeechSegment[],
+    index: number,
+    target: EdgeSpeechChunkContext['target'],
     activeSession: number,
     ipa?: string
   ): Promise<EdgeSpeechResult> {
@@ -189,9 +200,12 @@ export function createEdgePlaybackController(options: EdgePlaybackOptions): Edge
     const abort = new AbortController()
     activeAborts.add(abort)
     currentAbort = abort
+    const { text, language } = chunks[index]
     options.onSynthesisStart?.(text, language)
     try {
-      return await options.synthesize(text, language, abort.signal, ipa)
+      return await options.synthesize(text, language, abort.signal, ipa, {
+        target, chunkIndex: index + 1, chunkCount: chunks.length
+      })
     } finally {
       activeAborts.delete(abort)
       if (currentAbort === abort) currentAbort = null
@@ -239,7 +253,7 @@ export function createEdgePlaybackController(options: EdgePlaybackOptions): Edge
    * 合成并预加载指定片段，为当前片段播放时提前准备下一片段。
    * @param chunks 全部待播放片段。
    * @param index 当前片段索引。
-   * @param language 目标语言。
+   * @param target 播放目标，用于诊断。
    * @param activeSession 当前播放会话序号。
    * @param ipa 可选 IPA 音标；单词发音时用于精确指定音素。
    * @returns 已加载的活动音频或合成结果错误。
@@ -248,12 +262,11 @@ export function createEdgePlaybackController(options: EdgePlaybackOptions): Edge
   async function prepareChunk(
     chunks: readonly SpeechSegment[],
     index: number,
-    language: string,
+    target: EdgeSpeechChunkContext['target'],
     activeSession: number,
     ipa?: string
   ): Promise<{ playback: ActivePlayback | null; error?: string }> {
-    const chunk = chunks[index]
-    const result = await synthesizeChunk(chunk.text, chunk.language, activeSession, ipa)
+    const result = await synthesizeChunk(chunks, index, target, activeSession, ipa)
     if (activeSession !== sessionId) return { playback: null, error: msg('rendererSpeech.edge.cancelled') }
     if (!result.ok || !result.audio || result.audio.length === 0) {
       return { playback: null, error: result.error ?? msg('rendererSpeech.edge.unavailable') }
@@ -308,7 +321,7 @@ export function createEdgePlaybackController(options: EdgePlaybackOptions): Edge
   /**
    * 使用 AudioContext 并发预取、解码并按顺序调度 Edge 音频片段。
    * @param chunks 待播放文本片段。
-   * @param language 目标语言。
+   * @param target 播放目标，用于诊断。
    * @param activeSession 当前播放会话序号。
    * @param context 当前 AudioContext。
    * @param ipa 可选 IPA 音标；单词发音时用于精确指定音素。
@@ -317,7 +330,7 @@ export function createEdgePlaybackController(options: EdgePlaybackOptions): Edge
    */
   async function startAudioContextPlayback(
     chunks: readonly SpeechSegment[],
-    language: string,
+    target: EdgeSpeechChunkContext['target'],
     activeSession: number,
     context: EdgeAudioContextLike,
     ipa?: string
@@ -330,6 +343,7 @@ export function createEdgePlaybackController(options: EdgePlaybackOptions): Edge
 
     /**
      * 在有界窗口内发起后续合成请求。
+     * @param currentIndex 当前播放片段的索引。
      * @returns 无返回值。
      * @author zhenghq
      */
@@ -337,8 +351,7 @@ export function createEdgePlaybackController(options: EdgePlaybackOptions): Edge
       const maxRequestedIndex = Math.min(chunks.length - 1, currentIndex + prefetchAhead)
       while (nextToRequest <= maxRequestedIndex) {
         const index = nextToRequest
-        const chunk = chunks[index]
-        pending.set(index, synthesizeChunk(chunk.text, chunk.language, activeSession, ipa).then(async (result) => {
+        pending.set(index, synthesizeChunk(chunks, index, target, activeSession, ipa).then(async (result) => {
           if (activeSession !== sessionId) return { error: msg('rendererSpeech.edge.cancelled') }
           if (!result.ok || !result.audio || result.audio.length === 0) {
             return { error: result.error ?? msg('rendererSpeech.edge.unavailable') }
@@ -424,7 +437,7 @@ export function createEdgePlaybackController(options: EdgePlaybackOptions): Edge
   }
 
   return {
-    async start(text: string, language: string, ipa?: string): Promise<SpeechStartResult> {
+    async start(text, language, ipa, target = 'word'): Promise<SpeechStartResult> {
       const normalizedText = text.trim()
       if (!normalizedText) return { ok: false, error: msg('rendererSpeech.error.noText') }
       this.stop()
@@ -434,15 +447,15 @@ export function createEdgePlaybackController(options: EdgePlaybackOptions): Edge
       setSpeaking(true)
       const audioContext = options.createAudioContext?.()
       if (audioContext) {
-        return startAudioContextPlayback(chunks, language, activeSession, audioContext, ipa)
+        return startAudioContextPlayback(chunks, target, activeSession, audioContext, ipa)
       }
-      let prepared = await prepareChunk(chunks, 0, language, activeSession, ipa)
+      let prepared = await prepareChunk(chunks, 0, target, activeSession, ipa)
       if (!prepared.playback) return fail(activeSession, prepared.error ?? msg('rendererSpeech.edge.unavailable'))
 
       for (let index = 0; index < chunks.length; index += 1) {
         if (activeSession !== sessionId) return { ok: false, error: msg('rendererSpeech.edge.cancelled') }
         const nextPreparedPromise = index + 1 < chunks.length
-          ? prepareChunk(chunks, index + 1, language, activeSession, ipa)
+          ? prepareChunk(chunks, index + 1, target, activeSession, ipa)
           : null
         const played = await playPlayback(prepared.playback, activeSession)
         if (!played) {

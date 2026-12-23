@@ -3,8 +3,14 @@ import { scoreOcrText, isMostlyNoise } from '../shared/ocrScoring'
 import { resolveLanguagePair } from '../shared/selectionBehavior'
 import type { OcrRecognizeResult } from '../shared/ocrEngine'
 import type { TranslateOutput } from './translate'
-import type { Settings } from '../shared/types'
+import type { Settings, TranslationProviderId } from '../shared/types'
 import type { DingTalkCredentials } from './dingtalkConfig'
+
+/** OCR 翻译管道已识别文本的中间态负载。 */
+export type OcrRecognizedResult = Pick<
+  OcrTranslateResult,
+  'ocrText' | 'ocrRawText' | 'ocrScore' | 'ocrEngine'
+>
 
 /** OCR 翻译结果：合并翻译输出与 OCR 元信息。 */
 export interface OcrTranslateResult {
@@ -13,9 +19,11 @@ export interface OcrTranslateResult {
   /** 检测到的语言。 */
   detectedLang?: string
   /** 实际使用的翻译通道。 */
-  provider?: string
+  provider?: TranslationProviderId
   /** 实际使用的翻译子通道。 */
   channel?: string
+  /** 实际命中的稳定翻译通道标识。 */
+  channelId?: string
   /** 清洗后的 OCR 原文；噪声/空时仍返回清洗结果。 */
   ocrText: string
   /** OCR 引擎返回的原始文本，用于弹窗展示和排查识别质量。 */
@@ -44,14 +52,33 @@ export interface OcrTranslateDeps {
    * @param settings 当前设置快照。
    * @param dingTalkCredentials 钉钉凭证（可选）。
    * @param aiApiKey AI 密钥（可选）。
+   * @param onDelta 翻译流式安全增量回调（可选）。
    * @returns 翻译结果。
+   * @author zhenghq
    */
   translate(
     text: string,
     settings?: Settings,
     dingTalkCredentials?: DingTalkCredentials | null,
-    aiApiKey?: string | null
+    aiApiKey?: string | null,
+    onDelta?: (delta: string) => void,
+    signal?: AbortSignal
   ): Promise<TranslateOutput>
+  /**
+   * 有效 OCR 文本完成清洗与质量门禁后、调用翻译前的可选回调。
+   * 用于先展示原文，再继续异步等待译文，避免两个阶段串行阻塞界面。
+   * @param recognized 已识别并完成质量门禁的 OCR 文本与元信息。
+   * @returns 无返回值。
+   * @author zhenghq
+   */
+  onRecognized?(recognized: OcrRecognizedResult): void
+  /**
+   * 翻译实现产生安全增量文本时回调，供界面在最终结果到达前渐进展示。
+   * @param delta 本次新增的译文片段。
+   * @returns 无返回值。
+   * @author zhenghq
+   */
+  onDelta?(delta: string): void
   /** 取消信号（可选）。 */
   signal?: AbortSignal
 }
@@ -96,6 +123,9 @@ export async function translateOcrResult(
     return { ...base, ocrCode: 'cancelled' }
   }
 
+  // 原文已经可用时立即交给界面，翻译继续在后续异步执行；空文本与噪声在上方已拦截。
+  deps.onRecognized?.(base)
+
   // 接入 TranslationRuntime
   try {
     const pair = resolveLanguagePair(cleaned, settings.sourceLang, settings.targetLang)
@@ -104,13 +134,21 @@ export async function translateOcrResult(
       sourceLang: pair.sourceLang,
       targetLang: pair.targetLang
     }
-    const translateResult = await deps.translate(cleaned, requestSettings, null, null)
+    const translateResult = await deps.translate(
+      cleaned,
+      requestSettings,
+      null,
+      null,
+      deps.onDelta,
+      deps.signal
+    )
     return {
       ...base,
       translation: translateResult.translation,
       detectedLang: translateResult.detectedLang,
       provider: translateResult.provider,
-      channel: translateResult.channel
+      channel: translateResult.channel,
+      channelId: translateResult.channelId
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

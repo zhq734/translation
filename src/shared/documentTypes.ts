@@ -75,6 +75,8 @@ export interface DocumentTextRun {
   style?: DocumentTextStyle
   /** 是否必须原样保留，例如代码、公式或 URL。 */
   protected?: boolean
+  /** 是否为用户手动编辑的译文；自动更新与部分导出回退不得覆盖。 */
+  manuallyEdited?: boolean
 }
 
 /** 文本块承载的语义角色。 */
@@ -112,6 +114,8 @@ export interface DocumentBlockBase {
   blockId: string
   /** PDF 视觉同行分组标识；同一组的图片与文字应在横向保持同一基线。 */
   flowGroupId?: string
+  /** PDF 图片覆盖组标识；同组图片与图内原生文字必须叠放，且只占一次普通流空间。 */
+  overlayGroupId?: string
   /** 文档阅读顺序，从零开始递增。 */
   readingOrder: number
   /** 是否允许把区块文本送入翻译服务。 */
@@ -198,6 +202,8 @@ export interface DocumentOcrRegion {
   reason?: string
   /** OCR 原文对应的译文；翻译失败时省略并保留原文。 */
   translatedText?: string
+  /** 是否为用户手动编辑的 OCR 译文；自动更新与部分导出回退不得覆盖。 */
+  manuallyEdited?: boolean
 }
 
 /** 图片区块。 */
@@ -206,6 +212,10 @@ export interface DocumentImageBlock extends DocumentBlockBase {
   assetId: string
   alt?: string
   ocrRegions?: DocumentOcrRegion[]
+  /** 绝对叠放图层组标识；同组图片必须在译文中保持原始覆盖关系。 */
+  stackGroupId?: string
+  /** 图片在叠放组内的原始绘制顺序；数值越大越靠前。 */
+  stackOrder?: number
   /** 扫描页尚未完成本机栅格化时为 true，OCR 阶段必须先补齐资源。 */
   renderPending?: boolean
 }
@@ -504,6 +514,30 @@ function assertTextRuns(value: unknown, field: string): void {
     if (!isRecord(run)) throw new Error(`document ${field}[${index}] must be an object`)
     assertNonEmptyString(run.runId, `${field}[${index}].runId`)
     if (typeof run.text !== 'string') throw new Error(`document ${field}[${index}].text must be a string`)
+    if (run.manuallyEdited !== undefined && typeof run.manuallyEdited !== 'boolean') {
+      throw new Error(`document ${field}[${index}].manuallyEdited must be a boolean`)
+    }
+  })
+}
+
+/**
+ * 校验图片区块的 OCR 区域数组与手动编辑标记。
+ * @param value 待校验的 OCR 区域数组。
+ * @param field 用于错误信息的字段路径。
+ * @returns 无返回值，失败时抛出异常。
+ * @author zhenghq
+ */
+function assertOcrRegions(value: unknown, field: string): void {
+  if (!Array.isArray(value)) throw new Error(`document ${field} must be an array`)
+  value.forEach((region, index) => {
+    if (!isRecord(region)) throw new Error(`document ${field}[${index}] must be an object`)
+    assertNonEmptyString(region.regionId, `${field}[${index}].regionId`)
+    if (region.translatedText !== undefined && typeof region.translatedText !== 'string') {
+      throw new Error(`document ${field}[${index}].translatedText must be a string`)
+    }
+    if (region.manuallyEdited !== undefined && typeof region.manuallyEdited !== 'boolean') {
+      throw new Error(`document ${field}[${index}].manuallyEdited must be a boolean`)
+    }
   })
 }
 
@@ -523,6 +557,12 @@ function assertDocumentBlock(value: unknown, field: string): void {
   assertNonEmptyString(value.blockId, `${field}.blockId`)
   if (value.flowGroupId !== undefined) {
     assertNonEmptyString(value.flowGroupId, `${field}.flowGroupId`)
+  }
+  if (value.overlayGroupId !== undefined) {
+    assertNonEmptyString(value.overlayGroupId, `${field}.overlayGroupId`)
+    if (value.flowGroupId !== undefined) {
+      throw new Error(`document ${field}.overlayGroupId must not be combined with ${field}.flowGroupId`)
+    }
   }
   assertFiniteNumber(value.readingOrder, `${field}.readingOrder`)
   if (typeof value.translatable !== 'boolean') {
@@ -569,7 +609,25 @@ function assertDocumentBlock(value: unknown, field: string): void {
       })
     })
   }
-  if (value.kind === 'image') assertNonEmptyString(value.assetId, `${field}.assetId`)
+  if (value.kind === 'image') {
+    assertNonEmptyString(value.assetId, `${field}.assetId`)
+    if (value.ocrRegions !== undefined) assertOcrRegions(value.ocrRegions, `${field}.ocrRegions`)
+    const hasStackGroupId = value.stackGroupId !== undefined
+    const hasStackOrder = value.stackOrder !== undefined
+    if (hasStackGroupId !== hasStackOrder) {
+      throw new Error(`document ${field}.stackGroupId and ${field}.stackOrder must be provided together`)
+    }
+    if (hasStackGroupId) {
+      assertNonEmptyString(value.stackGroupId, `${field}.stackGroupId`)
+      if (typeof value.stackOrder !== 'number' || !Number.isFinite(value.stackOrder) ||
+        !Number.isInteger(value.stackOrder) || value.stackOrder < 0) {
+        throw new Error(`document ${field}.stackOrder must be a non-negative finite integer`)
+      }
+      if (value.flowGroupId !== undefined) {
+        throw new Error(`document ${field}.stackGroupId must not be combined with ${field}.flowGroupId`)
+      }
+    }
+  }
   if (value.kind === 'shape' && value.line !== undefined) {
     if (!isRecord(value.line)) throw new Error(`document ${field}.line must be an object`)
     if (!['horizontal', 'vertical'].includes(String(value.line.orientation))) {

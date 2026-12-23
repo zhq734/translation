@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMainSource } from './helpers/mainSource.ts'
 
-const main = readFileSync('src/main/index.ts', 'utf8')
+const main = readMainSource()
 const popup = readFileSync('src/main/popup.ts', 'utf8')
 const popupRenderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
 const webReader = readFileSync('src/main/webReaderWindow.ts', 'utf8')
@@ -17,7 +18,7 @@ test('手动翻译快捷键应复用固定弹窗入口并通知渲染进程聚�
 
 test('手动翻译快捷键不应重置已有草稿或译文状态', () => {
   const openStart = main.indexOf('function openManualTranslation')
-  const openEnd = main.indexOf('/**\n * 计算覆盖所有显示器的 OCR 框选窗口边界', openStart)
+  const openEnd = main.indexOf('\n}', openStart)
   const openSource = main.slice(openStart, openEnd)
   assert.ok(openStart >= 0)
   assert.ok(openEnd > openStart)

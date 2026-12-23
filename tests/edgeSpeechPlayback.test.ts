@@ -395,6 +395,30 @@ test('Edge 播放应依次报告网络请求、收到音频和开始播放阶段
   assert.deepEqual(stages, ['request', 'audio:3', 'play'])
 })
 
+test('Edge 不请求纯标点片段，并给实际请求附上播放目标和片段序号', async () => {
+  const requests: unknown[] = []
+  const controller = createEdgePlaybackController({
+    getMessage: zhMessage,
+    synthesize: async (text, language, _signal, _ipa, chunk) => {
+      requests.push({ text, language, chunk })
+      return /\p{L}/u.test(text)
+        ? { ok: true, audio: new Uint8Array([1]) }
+        : { ok: false, error: 'Edge 语音服务未返回音频' }
+    },
+    createObjectUrl: () => 'blob:punctuation',
+    revokeObjectUrl: () => {},
+    createAudio: (url) => new FakeAudio(url, 'resolve')
+  })
+
+  assert.deepEqual(await controller.start('Really?!\n---\nYes.', 'EN', undefined, 'source'), { ok: true })
+  assert.deepEqual(requests, [
+    { text: 'Really?!', language: 'EN', chunk: { target: 'source', chunkIndex: 1, chunkCount: 2 } },
+    { text: 'Yes.', language: 'EN', chunk: { target: 'source', chunkIndex: 2, chunkCount: 2 } }
+  ])
+  assert.equal((await controller.start('？！', 'EN')).ok, false)
+  assert.equal(requests.length, 2)
+})
+
 test('停止 Edge 播放应取消当前会话及预取请求', async () => {
   const chunks: string[] = []
   const audios: FakeAudio[] = []

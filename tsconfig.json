@@ -11,8 +11,18 @@
     "isolatedModules": true,
     "forceConsistentCasingInFileNames": true,
     "noEmit": true,
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["node"]
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "node"
+    ]
   },
-  "include": ["electron.vite.config.ts", "src/**/*"]
+  "include": [
+    "electron.vite.config.ts",
+    "src/**/*",
+    "vite.tauri.config.ts"
+  ]
 }

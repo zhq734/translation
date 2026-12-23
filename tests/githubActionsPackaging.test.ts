@@ -1,11 +1,49 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
 import test from 'node:test'
 
 const workflowPath = '.github/workflows/package.yml'
 const gitignorePath = '.gitignore'
 const chineseReadmePath = 'README.zh-CN.md'
 const englishReadmePath = 'README.md'
+
+/**
+ * 校验工作流仅跳过 ONNX 的额外 GPU 库下载，不禁用 npm 生命周期或裁剪 CPU 运行库。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('CI 应跳过 ONNX GPU 下载并保留正常 npm ci 和 CPU 运行库', () => {
+  const require = createRequire(resolve('package.json'))
+  const { load } = require('js-yaml')
+  const workflow = load(readPackagingWorkflow())
+  for (const job of [workflow.jobs.verify, workflow.jobs.package]) {
+    const step = job.steps.find((item: { run?: string }) => item.run === 'npm ci')
+    assert.ok(step, '保留正常 npm ci，不使用 --ignore-scripts')
+    const env = { ...workflow.env, ...job.env, ...step.env }
+    assert.equal(env.ONNXRUNTIME_NODE_INSTALL, 'skip')
+    assert.notEqual(env.npm_config_ignore_scripts, 'true')
+  }
+  const result = spawnSync(process.execPath, ['-e', `
+    const https = require('node:https');
+    const os = require('node:os');
+    // 固定为触发 GPU 默认下载的 Linux x64，让 macOS 本地回归也覆盖 CI 分支；创建者：zhenghq。
+    os.platform = function () { return 'linux'; };
+    os.arch = function () { return 'x64'; };
+    // 禁止测试访问网络，若 skip 无效则立即失败；创建者：zhenghq。
+    https.get = function () { throw new Error('不应下载 GPU 库'); };
+    require('./node_modules/onnxruntime-node/script/install.js');
+  `], { env: { ...process.env, ONNXRUNTIME_NODE_INSTALL: workflow.env.ONNXRUNTIME_NODE_INSTALL }, encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(readFileSync('src/main/paddleOcr.ts', 'utf8'), /executionProviders: \['cpu'\]/u)
+  for (const arch of ['x64', 'arm64']) {
+    for (const file of ['onnxruntime_binding.node', 'libonnxruntime.so.1']) {
+      assert.ok(statSync(`node_modules/onnxruntime-node/bin/napi-v6/linux/${arch}/${file}`).size > 0)
+    }
+  }
+})
 
 /**
  * 读取多平台打包工作流内容。
@@ -98,6 +136,17 @@ test('GitHub Actions 应覆盖 macOS、Windows 与 Linux 打包任务', () => {
 })
 
 /**
+ * 校验 macOS 打包任务显式安装 universal 实时字幕 sidecar 所需的两个 Rust target。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('GitHub Actions 应为 macOS 构建安装双架构 Rust target', () => {
+  const workflow = readPackagingWorkflow()
+
+  assert.match(workflow, /if: matrix\.platform == 'macos'\s+[\s\S]*?rustup target add --toolchain stable aarch64-apple-darwin x86_64-apple-darwin/u)
+})
+
+/**
  * 校验 macOS 流水线在凭据完整时签名公证，在没有凭据时仍生成可发布的未签名安装包。
  * @returns 无返回值。
  * @author zhenghq
@@ -160,20 +209,28 @@ test('README 应包含未签名 macOS 测试包的安装说明', () => {
 })
 
 /**
- * 校验中英文文档明确未签名发布方式和 macOS 手动安装要求。
+ * 校验中英文文档明确未签名发布方式、自动升级安全条件与手动回退要求。
  * @returns 无返回值。
  * @author zhenghq
  */
-test('README 应说明 macOS 未签名发布与手动安装方式', () => {
+test('README 应说明 macOS 未签名发布、自动升级条件与手动回退方式', () => {
   const chineseReadme = readChineseReadme()
   const englishReadme = readEnglishReadme()
 
   assert.match(chineseReadme, /版本标签[\s\S]*没有[\s\S]*Apple[\s\S]*未签名[\s\S]*Release/u)
-  assert.match(chineseReadme, /未签名[\s\S]*不能[\s\S]*应用内自动安装[\s\S]*GitHub Release[\s\S]*DMG/u)
+  assert.match(chineseReadme, /固定路径\s*`?\/Applications\/划词翻译\.app`?/u)
+  assert.match(chineseReadme, /sha512[\s\S]*Bundle ID[\s\S]*版本[\s\S]*代码签名/u)
+  assert.match(chineseReadme, /自动退出[\s\S]*备份旧应用[\s\S]*替换新应用[\s\S]*重新启动/u)
+  assert.match(chineseReadme, /DMG、下载目录或其他路径[\s\S]*手动安装/u)
+  assert.match(chineseReadme, /未签名[\s\S]*手动安装[\s\S]*代码签名校验/u)
   assert.match(chineseReadme, /拖入[“"]应用程序[”"][\s\S]*覆盖/u)
 
   assert.match(englishReadme, /version tag[\s\S]*without[\s\S]*Apple[\s\S]*unsigned[\s\S]*Release/iu)
-  assert.match(englishReadme, /unsigned[\s\S]*cannot[\s\S]*in-app automatic installation[\s\S]*GitHub Release[\s\S]*DMG/iu)
+  assert.match(englishReadme, /fixed\s+`?\/Applications\/划词翻译\.app`?/iu)
+  assert.match(englishReadme, /sha512[\s\S]*Bundle ID[\s\S]*version[\s\S]*code signature/iu)
+  assert.match(englishReadme, /quit[\s\S]*back up the old bundle[\s\S]*replace it[\s\S]*relaunch/iu)
+  assert.match(englishReadme, /DMG, Downloads, or another path[\s\S]*manual installation/iu)
+  assert.match(englishReadme, /Unsigned packages[\s\S]*manually[\s\S]*code-signature verification/iu)
   assert.match(englishReadme, /drag[\s\S]*Applications[\s\S]*replace/iu)
 })
 

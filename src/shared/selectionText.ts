@@ -4,10 +4,17 @@ const LIST_LINE_PATTERN = /^(?:[-*+•]\s+|\d+[.)]\s+)/u
 const BLOCK_LINE_PATTERN = /^(?:#{1,6}\s+|>\s+|```|~~~|\|)/u
 const INDENTED_CODE_PATTERN = /^(?:\t| {4,})\S/u
 const CJK_CHARACTER_PATTERN = /[\u2e80-\u9fff\uf900-\ufaff]/u
-const NO_SPACE_AFTER_PATTERN = /[(\[{“‘/\-‐‑–—]$/u
+/** 全角字符（含 CJK 标点与全角符号）：估算显示宽度时按 1 个全角位计。 */
+const FULLWIDTH_CHARACTER_PATTERN = /[\u2e80-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]/u
+/**
+ * 软换行的视觉行除最后一行外都接近满宽，显著短于选区内最大行宽的行
+ * 更可能是列表项或小标题，其后应保留换行。
+ */
+const SHORT_LINE_WIDTH_RATIO = 0.75
+// 全角逗号、顿号、分号与冒号紧跟前字，视觉换行合并时其后不应补空格。
+const NO_SPACE_AFTER_PATTERN = /[(\[{“‘/\-‐‑–—，、；：]$/u
 const NO_SPACE_BEFORE_PATTERN = /^[,.;:!?，。！？；：、)\]}”’]/u
 const SENTENCE_END_PATTERN = /[.!?。！？]["'”’）)\]}]*$/u
-const WINDOWS_LINE_BREAK_MARKER = '\uE000'
 /**
  * 强编程语言关键字：基本只出现在代码中，命中即认为当前行具备代码特征。
  * 刻意不包含 if/for/return/new/try 等英文常用词，避免普通散文被误判为代码。
@@ -72,6 +79,31 @@ function resolveSoftLineSeparator(leftLine: string, rightLine: string): string {
     return ''
   }
   return ' '
+}
+
+/**
+ * 按全角/半角估算一行文本的显示宽度，用于比较选区内各行的相对宽度。
+ * @param line 已清理首尾空格的文本行。
+ * @returns 估算显示宽度，全角字符计 1，其余字符计 0.5。
+ * @author zhenghq
+ */
+function estimateDisplayWidth(line: string): number {
+  let width = 0
+  for (const character of line) width += FULLWIDTH_CHARACTER_PATTERN.test(character) ? 1 : 0.5
+  return width
+}
+
+/**
+ * 提取行首的平行结构词：连续两个 CJK 字符或至少五个拉丁字母。
+ * 多行共享同一行首词时更可能是并列的列表项，而非软换行续行。
+ * @param line 已清理首尾空格的文本行。
+ * @returns 行首词（拉丁字母统一小写），无法提取时返回空字符串。
+ * @author zhenghq
+ */
+function resolveLeadingToken(line: string): string {
+  const match = /^(?:([\u2e80-\u9fff]{2})|([A-Za-z]{5,}))/u.exec(line)
+  if (!match) return ''
+  return (match[1] ?? match[2]?.toLowerCase()) ?? ''
 }
 
 /**
@@ -157,9 +189,12 @@ function looksLikeLogSelection(lines: string[]): boolean {
 }
 
 /**
- * 规范化系统剪贴板捕获的选中文字，将浏览器或文档中的单个视觉硬换行合并，
+ * 规范化取词管线捕获的选中文字，将浏览器或文档中的视觉软换行合并，
  * 同时保留空行分隔的段落、列表和块级内容，避免完整句子被逐行翻译。
- * @param text 系统剪贴板返回的原始选中文字。
+ * Windows 剪贴板与部分原生直读返回的 CRLF 与 LF 同等对待：浏览器在 Windows
+ * 上同样用 CRLF 表示视觉换行，无法与编辑器换行区分，因此统一交给段落、
+ * 列表、代码、日志与句末标点启发式判断是否保留换行。
+ * @param text 取词管线返回的原始选中文字。
  * @returns 适合语言检测、翻译请求和原文展示的文本。
  * @author zhenghq
  */
@@ -167,37 +202,39 @@ export function normalizeSelectedText(text: string): string {
   const normalizedText = String(text ?? '')
     .replace(/\u00ad/gu, '')
     .replace(/\u00a0/gu, ' ')
+    .replace(/\r\n?|[\u2028\u2029]/gu, '\n')
     .trim()
-    // 先裁剪原始选区的首尾空白，再注入仅供内部判断的 Windows 换行标记。
-    // 否则末尾 CRLF 会先变成“标记 + 换行”，trim() 只会移除换行，导致标记泄漏到结果。
-    .replace(/\r\n/gu, `${WINDOWS_LINE_BREAK_MARKER}\n`)
-    .replace(/\r|[\u2028\u2029]/gu, '\n')
   if (!normalizedText.includes('\n')) return normalizedText
 
-  // 编辑器（如 IDEA）和终端通过原生直读返回的代码/日志选区使用 LF 换行，不能套用
-  // 浏览器视觉软换行合并规则，否则每一行会被压成一行。这里先移除仅用于 Windows
-  // 判断的私有区标记，再对整体选区做代码或日志特征识别，命中时保留换行与行首缩进。
-  const candidateText = normalizedText.split(WINDOWS_LINE_BREAK_MARKER).join('')
-  const candidateLines = candidateText.split('\n')
-  if (looksLikeCodeSelection(candidateLines) || looksLikeLogSelection(candidateLines)) {
-    return candidateText
+  // 编辑器（如 IDEA）和终端通过原生直读返回的代码/日志选区不能套用浏览器
+  // 视觉软换行合并规则，否则每一行会被压成一行。这里对整体选区做代码或日志
+  // 特征识别，命中时保留换行与行首缩进。
+  if (looksLikeCodeSelection(normalizedText.split('\n')) ||
+    looksLikeLogSelection(normalizedText.split('\n'))) {
+    return normalizedText
       .split('\n')
       .map((line) => line.replace(/[ \t]+$/u, ''))
       .join('\n')
   }
 
   const lines = normalizedText.split('\n')
+  const trimmedLines = lines.map((line) => line.trim())
+  const meaningfulLines = trimmedLines.filter((line) => line.length > 0)
+  const maxLineWidth = Math.max(0, ...meaningfulLines.map((line) => estimateDisplayWidth(line)))
+  // 软换行的段落里除最后一行外都是满宽行；当选区中存在多行显著短于
+  // 最大行宽时，说明这些行是独立的列表项或小标题，短行后应保留换行。
+  const shortLineCount = meaningfulLines
+    .slice(0, -1)
+    .filter((line) => estimateDisplayWidth(line) < SHORT_LINE_WIDTH_RATIO * maxLineWidth)
+    .length
+  const preserveShortLineBreaks = shortLineCount >= 2
+
   let result = ''
   let previousRawLine = ''
-  let previousLineEndsWithWindowsBreak = false
   let paragraphBreakPending = false
 
   for (const rawLine of lines) {
-    const lineEndsWithWindowsBreak = rawLine.endsWith(WINDOWS_LINE_BREAK_MARKER)
-    const contentRawLine = lineEndsWithWindowsBreak
-      ? rawLine.slice(0, -WINDOWS_LINE_BREAK_MARKER.length)
-      : rawLine
-    const line = contentRawLine.trim()
+    const line = rawLine.trim()
     if (!line) {
       if (result) paragraphBreakPending = true
       continue
@@ -209,18 +246,21 @@ export function normalizeSelectedText(text: string): string {
       result += `\n\n${line}`
     } else {
       const previousKind = classifySelectedLine(previousRawLine)
-      const currentKind = classifySelectedLine(contentRawLine)
-      const preserveLineBreak = previousLineEndsWithWindowsBreak
-        || currentKind !== 'prose'
+      const currentKind = classifySelectedLine(rawLine)
+      const previousTrimmed = previousRawLine.trim()
+      const preserveLineBreak = currentKind !== 'prose'
         || previousKind === 'block'
         || (previousKind === 'prose' && endsCompleteSentence(previousRawLine.trim()))
+        || resolveLeadingToken(previousTrimmed) !== ''
+          && resolveLeadingToken(previousTrimmed) === resolveLeadingToken(line)
+        || preserveShortLineBreaks
+          && estimateDisplayWidth(previousTrimmed) < SHORT_LINE_WIDTH_RATIO * maxLineWidth
       result += preserveLineBreak
         ? `\n${line}`
         : `${resolveSoftLineSeparator(previousRawLine.trim(), line)}${line}`
     }
 
-    previousRawLine = contentRawLine
-    previousLineEndsWithWindowsBreak = lineEndsWithWindowsBreak
+    previousRawLine = rawLine
     paragraphBreakPending = false
   }
 

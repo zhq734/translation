@@ -73,6 +73,35 @@ test('applyPatch 应原子保存公共字段和凭证，成功后广播脱敏设
   assert.equal(h.resetCount(), 1)
 })
 
+test('applyPatch 应保存多模型且模型变化重置运行时，旧单模型 API 保持兼容', () => {
+  const h = createHarness(baseSettings())
+  const service = new AiConfigurationService(h.deps)
+  service.initialize()
+  service.applyPatch({ models: [{ id: 'm1', name: 'A', model: 'gpt-4o' }, { id: 'm2', name: 'B', model: 'claude-3' }] })
+  assert.equal(h.settings().aiTranslationModels.length, 2)
+  assert.equal(h.settings().aiModel, 'gpt-4o')
+  service.applyPatch({ model: 'gpt-4.1' })
+  assert.equal(h.settings().aiTranslationModels[0].model, 'gpt-4.1')
+})
+
+test('首次使用旧单模型 API 应创建稳定模型实例', () => {
+  const h = createHarness(baseSettings())
+  const service = new AiConfigurationService(h.deps)
+  service.initialize()
+  service.applyPatch({ enabled: true, model: 'gpt-4o' })
+  assert.equal(h.settings().aiTranslationModels[0]?.model, 'gpt-4o')
+})
+
+test('旧单模型 API 显式传空或空白模型应删除全部模型实例', () => {
+  const h = createHarness(baseSettings())
+  const service = new AiConfigurationService(h.deps)
+  service.initialize()
+  service.applyPatch({ model: 'gpt-4o' })
+  const cleared = service.applyPatch({ model: '  ' })
+  assert.equal(cleared.aiModel, '')
+  assert.deepEqual(cleared.aiTranslationModels, [])
+})
+
 test('空 apiKey 应保留旧凭证且不触发 reset', () => {
   const h = createHarness(baseSettings())
   const service = new AiConfigurationService(h.deps)
@@ -83,6 +112,23 @@ test('空 apiKey 应保留旧凭证且不触发 reset', () => {
   assert.equal(h.apiKey(), 'sk-first')
   assert.equal(result.aiApiKeyConfigured, true)
   assert.equal(h.resetCount(), resetBefore + 1) // 模型变更也 reset
+})
+
+test('applyPatch 应支持 stream 字段切换 AI 流式输出且不影响 Runtime', () => {
+  const h = createHarness(baseSettings())
+  const service = new AiConfigurationService(h.deps)
+  service.initialize()
+  const disabled = service.applyPatch({ stream: false })
+  assert.equal(disabled.aiStreamEnabled, false)
+  // 未携带 stream 字段时应保留上次的关闭状态。
+  const kept = service.applyPatch({ model: 'gpt-4o' })
+  assert.equal(kept.aiStreamEnabled, false)
+  // model 变更会触发一次 Runtime 重置，以此为基线。
+  const resetBefore = h.resetCount()
+  const reenabled = service.applyPatch({ stream: true })
+  assert.equal(reenabled.aiStreamEnabled, true)
+  // 仅切换流式输出不改变译文语义，不应触发 Runtime 重置。
+  assert.equal(h.resetCount(), resetBefore)
 })
 
 test('clearApiKey 应删除凭证并广播未配置状态', () => {

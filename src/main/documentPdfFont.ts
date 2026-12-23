@@ -1,3 +1,6 @@
+import type { ComponentId } from '../shared/optionalComponents'
+import catalog from '../shared/optional-components.json'
+import { OptionalComponents } from './optionalComponents'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -6,6 +9,10 @@ export const DOCUMENT_PDF_CJK_FONT_RELATIVE_PATH = 'assets/fonts/NotoSansSC-Regu
 
 /** 字体加载器依赖。 */
 export interface DocumentPdfFontDependencies {
+  /** 便携模式同样使用主进程指定的 userData 缓存。@author zhenghq */
+  userDataPath?: string
+  /** 仅在字体缺失时请求固定字体组件。@author zhenghq */
+  prepareComponent?: (id: ComponentId) => Promise<string | null>
   /** 应用是否运行在打包产物中。 */
   isPackaged: boolean
   /** 开发环境应用根目录。 */
@@ -43,15 +50,23 @@ export async function loadDocumentPdfFontBytes(
   dependencies: DocumentPdfFontDependencies
 ): Promise<Uint8Array | null> {
   if (cachedFontBytes) return cachedFontBytes
-  try {
-    const reader = dependencies.readFile ?? readFile
-    const bytes = await reader(resolveDocumentPdfFontPath(dependencies))
-    if (!bytes || bytes.byteLength === 0) return null
-    cachedFontBytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
-    return cachedFontBytes
-  } catch {
-    return null
+  const reader = dependencies.readFile ?? readFile
+  let directory: string | null = null
+  if (dependencies.userDataPath) {
+    const cache = new OptionalComponents({ userDataPath: dependencies.userDataPath, catalog,
+      fetch: async () => { throw new Error('Font loader cannot access network') } })
+    directory = await cache.installed('pdf-font')
   }
+  try {
+    const bytes = await reader(directory ? join(directory, 'NotoSansSC-Regular.ttf') : resolveDocumentPdfFontPath(dependencies))
+    if (bytes?.byteLength) return cachedFontBytes = new Uint8Array(bytes)
+  } catch { /* 缺失时允许受控准备，不影响基础翻译。 */ }
+  try {
+    directory = await dependencies.prepareComponent?.('pdf-font') ?? null
+    if (!directory) return null
+    const bytes = await reader(join(directory, 'NotoSansSC-Regular.ttf'))
+    return bytes?.byteLength ? cachedFontBytes = new Uint8Array(bytes) : null
+  } catch { return null }
 }
 
 /**

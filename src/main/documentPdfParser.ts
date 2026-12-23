@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import { join } from 'node:path'
 import type {
   DocumentAsset,
   DocumentBlock,
@@ -18,6 +19,7 @@ import type {
   DocumentWarning
 } from '../shared/documentTypes.ts'
 import { createDocumentBlockId, createDocumentPageId } from '../shared/documentTypes.ts'
+import { resolveDocumentImageStackContainedTexts, resolveDocumentImageStackGroups } from '../shared/documentImageStacks.ts'
 import {
   DOCUMENT_MAX_PAGES,
   DOCUMENT_MAX_IMAGES,
@@ -39,6 +41,8 @@ interface PdfTextItem {
   str: string
   /** 操作符列表中记录的实际填充色。 */
   color?: string
+  /** 同一个 PDF.js 文本项内的实际颜色分段，不改变原始文本几何。 */
+  colorRuns?: Array<{ text: string; color: string | undefined }>
   /** 文本方向。 */
   dir?: string
   /** 文本变换矩阵。 */
@@ -162,6 +166,40 @@ export interface PdfCanvasEntry {
 interface PdfCanvasModule {
   /** 创建指定尺寸的原生画布。 */
   createCanvas(width: number, height: number): PdfCanvasEntry['canvas']
+  /** 原生仿射变换矩阵，供 PDF.js 在 Node 环境完成图片裁切。 */
+  DOMMatrix?: typeof DOMMatrix
+  /** 原生路径对象，供 PDF.js 在 Node 环境绘制矢量内容。 */
+  Path2D?: typeof Path2D
+}
+
+/** 已加载的原生 Canvas 模块；PDF.js 画布工厂需要同步访问。 */
+let loadedPdfCanvasModule: PdfCanvasModule | null = null
+
+/** 原生 Canvas 模块的加载任务，避免并发解析重复初始化原生依赖。 */
+let pdfCanvasModulePromise: Promise<PdfCanvasModule | null> | null = null
+
+/**
+ * 加载原生 Canvas 模块，并兼容测试打包产物位于临时目录的场景。
+ * @returns 原生 Canvas 模块；运行环境不支持时返回 null。
+ * @author zhenghq
+ */
+async function loadPdfCanvasModule(): Promise<PdfCanvasModule | null> {
+  if (loadedPdfCanvasModule) return loadedPdfCanvasModule
+  pdfCanvasModulePromise ??= (async (): Promise<PdfCanvasModule | null> => {
+    try {
+      return await import('@napi-rs/canvas') as unknown as PdfCanvasModule
+    } catch {
+      try {
+        // 测试源码会打包到系统临时目录，此时动态导入无法从项目根目录解析外部依赖。
+        const requireFromProject = createRequire(join(process.cwd(), 'package.json'))
+        return requireFromProject('@napi-rs/canvas') as PdfCanvasModule
+      } catch {
+        return null
+      }
+    }
+  })()
+  loadedPdfCanvasModule = await pdfCanvasModulePromise
+  return loadedPdfCanvasModule
 }
 
 /**
@@ -170,7 +208,6 @@ interface PdfCanvasModule {
  * @author zhenghq
  */
 function createPdfCanvasFactory() {
-  const require = createRequire(import.meta.url)
   return {
     /**
      * 创建画布及二维上下文。
@@ -180,8 +217,8 @@ function createPdfCanvasFactory() {
      * @author zhenghq
      */
     create(width: number, height: number): PdfCanvasEntry {
-      const canvasModule = require('@napi-rs/canvas') as PdfCanvasModule
-      const canvas = canvasModule.createCanvas(width, height)
+      if (!loadedPdfCanvasModule) throw new Error('PDF canvas runtime is unavailable')
+      const canvas = loadedPdfCanvasModule.createCanvas(width, height)
       return { canvas, context: canvas.getContext('2d') }
     },
     /**
@@ -269,6 +306,32 @@ interface PdfEmbeddedImageRegion {
   objectId?: string
 }
 
+/** 图片叠放分组所需的页面级最小信息。 */
+interface PdfImageStackCandidate {
+  /** 顶层图片区块。 */
+  block: DocumentImageBlock
+  /** 图片在原始区块数组中的索引，用于恢复 PDF 绘制顺序。 */
+  sourceIndex: number
+}
+
+/** PDF 图表题注的语义类型。 */
+type PdfCaptionKind = 'figure' | 'table'
+
+/** 可作为图表题注识别的最大文本长度，避免把包含题注字样的长正文误判为题注。 */
+const PDF_CAPTION_MAX_TEXT_LENGTH = 320
+
+/** 图表对象与题注之间允许的最大纵向距离，单位为页面点。 */
+const PDF_CAPTION_OBJECT_MAX_GAP = 260
+
+/** 题注漏检回退截图的最大高度，单位为页面点。 */
+const PDF_CAPTION_FALLBACK_MAX_HEIGHT = 420
+
+/** 题注漏检回退截图的最小高度，单位为页面点。 */
+const PDF_CAPTION_FALLBACK_MIN_HEIGHT = 24
+
+/** 题注与图表对象之间的视觉留白，单位为页面点。 */
+const PDF_CAPTION_FALLBACK_GAP = 8
+
 /** 已识别表格及其原始网格，用于把内嵌图片定位到对应单元格。 */
 interface PdfTableGridTarget {
   /** 表格区块。 */
@@ -320,6 +383,12 @@ const PDF_MIN_IMAGE_SIZE = 8
 
 /** PDF 内嵌图片的最小可见面积，单位为平方页面点。 */
 const PDF_MIN_IMAGE_AREA = 64
+
+/** 两张图片中较小面积被另一张覆盖的最低比例，用于识别分层叠图。 */
+const PDF_IMAGE_STACK_MIN_OVERLAP_RATIO = 0.3
+
+/** 图内原生文字至少需要覆盖图片并集的比例，避免把图外正文误归入覆盖组。 */
+const PDF_IMAGE_OVERLAY_MIN_TEXT_OVERLAP_RATIO = 0.5
 
 /** 可参与表格识别的网格线最短长度，单位为页面点。 */
 const PDF_MIN_TABLE_LINE_LENGTH = 8
@@ -447,6 +516,15 @@ function isPdfAbortError(error: unknown): boolean {
  * @author zhenghq
  */
 async function loadPdfJs(): Promise<PdfJsRuntime> {
+  const canvasModule = await loadPdfCanvasModule()
+  // PDF.js 的 Node 兼容代码会尝试加载 npm alias canvas，但本项目使用 @napi-rs/canvas。
+  // 必须在导入 PDF.js 前注入这两个构造器，否则图片区域渲染会缺少矩阵与路径能力。
+  if (canvasModule && !globalThis.DOMMatrix && canvasModule.DOMMatrix) {
+    globalThis.DOMMatrix = canvasModule.DOMMatrix
+  }
+  if (canvasModule && !globalThis.Path2D && canvasModule.Path2D) {
+    globalThis.Path2D = canvasModule.Path2D
+  }
   const [module, workerModule] = await Promise.all([
     import('pdfjs-dist/legacy/build/pdf.js'),
     import('pdfjs-dist/legacy/build/pdf.worker.js')
@@ -495,6 +573,17 @@ function pdfRgbColor(channels: readonly number[]): string {
 }
 
 /**
+ * 读取 PDF.js 已转换成字节的 RGB，避免把深色通道 1 当成归一化白色。
+ * @param channels PDF.js 的 RGB 字节通道。
+ * @returns CSS 十六进制颜色。
+ * @author zhenghq
+ */
+function pdfByteRgbColor(channels: readonly number[]): string {
+  return `#${channels.map(value => Math.max(0, Math.min(255, Math.round(value)))
+    .toString(16).padStart(2, '0')).join('')}`
+}
+
+/**
  * 从操作符参数中递归提取数字颜色通道，忽略颜色空间名称等非数值参数。
  * @param args 操作符参数。
  * @returns 按原始顺序排列的有限数字数组。
@@ -533,7 +622,7 @@ function pdfFillColorFromOperator(
     return pdfRgbColor([components[0]!, components[0]!, components[0]!])
   }
   if (operation === runtime.OPS['setFillRGBColor'] && components.length >= 3) {
-    return pdfRgbColor(components.slice(0, 3))
+    return pdfByteRgbColor(components.slice(0, 3))
   }
   if (operation === runtime.OPS['setFillCMYKColor'] && components.length >= 4) {
     const [cyan = 0, magenta = 0, yellow = 0, black = 0] = components
@@ -570,7 +659,7 @@ function pdfStrokeColorFromOperator(
     return pdfRgbColor([components[0]!, components[0]!, components[0]!])
   }
   if (operation === runtime.OPS['setStrokeRGBColor'] && components.length >= 3) {
-    return pdfRgbColor(components.slice(0, 3))
+    return pdfByteRgbColor(components.slice(0, 3))
   }
   if (operation === runtime.OPS['setStrokeCMYKColor'] && components.length >= 4) {
     const [cyan = 0, magenta = 0, yellow = 0, black = 0] = components
@@ -590,19 +679,20 @@ function pdfStrokeColorFromOperator(
 }
 
 /**
- * 按 PDF 绘制顺序提取每次文本显示操作对应的填充色。
+ * 按 PDF 字形的 Unicode 内容提取颜色，不能假设显示操作与文本项一一对应。
  * @param operatorList PDF.js 页面操作符列表。
  * @param runtime PDF.js 运行时。
- * @returns 与 showText 类操作一一对应的颜色数组。
+ * @returns 规范化后的字形文字与逐 UTF-16 单元颜色。
  * @author zhenghq
  */
 function extractPdfTextColors(
   operatorList: { fnArray: number[]; argsArray: unknown[][] },
   runtime: PdfJsRuntime
-): Array<string | undefined> {
+): { text: string; colors: Array<string | undefined> } {
+  const texts: string[] = []
   const colors: Array<string | undefined> = []
   const colorStack: Array<string | undefined> = []
-  let currentColor: string | undefined
+  let currentColor: string | undefined = '#000000'
   const saveOperation = runtime.OPS['save']
   const restoreOperation = runtime.OPS['restore']
   const showTextOperations = new Set([
@@ -615,11 +705,11 @@ function extractPdfTextColors(
   for (let index = 0; index < operatorList.fnArray.length; index += 1) {
     const operation = operatorList.fnArray[index]!
     const args = operatorList.argsArray[index] ?? []
-    if (operation === saveOperation) {
+    if (operation === saveOperation || operation === runtime.OPS['paintFormXObjectBegin']) {
       colorStack.push(currentColor)
       continue
     }
-    if (operation === restoreOperation) {
+    if (operation === restoreOperation || operation === runtime.OPS['paintFormXObjectEnd']) {
       currentColor = colorStack.pop()
       continue
     }
@@ -628,9 +718,20 @@ function extractPdfTextColors(
       currentColor = fillColor
       continue
     }
-    if (showTextOperations.has(operation)) colors.push(currentColor)
+    if (showTextOperations.has(operation)) {
+      // TJ 数组中的数字只是字距；真正字形可能按字符绘制，也可能含连字。
+      for (const arg of args) {
+        if (!Array.isArray(arg)) continue
+        for (const glyph of arg) {
+          if (!glyph || typeof glyph !== 'object' || typeof glyph.unicode !== 'string') continue
+          const text = normalizePdfPaintText(glyph.unicode)
+          texts.push(text)
+          for (let offset = 0; offset < text.length; offset += 1) colors.push(currentColor)
+        }
+      }
+    }
   }
-  return colors
+  return { text: texts.join(''), colors }
 }
 
 /**
@@ -1351,6 +1452,138 @@ function pdfGridRowBands(grid: PdfDetectedGrid): PdfDetectedGridRowBand[] {
 }
 
 /**
+ * 判断某条网格线是否覆盖指定坐标区间。
+ * @param line 网格线。
+ * @param start 区间起点。
+ * @param end 区间终点。
+ * @returns 线段在容差内覆盖整个区间时返回 true。
+ * @author zhenghq
+ */
+function pdfGridLineCovers(
+  line: PdfGridLine,
+  start: number,
+  end: number
+): boolean {
+  return line.start <= Math.min(start, end) + PDF_TABLE_LINE_TOLERANCE &&
+    line.end >= Math.max(start, end) - PDF_TABLE_LINE_TOLERANCE
+}
+
+/**
+ * 判断表格边界上是否存在覆盖指定区间的线段。
+ * @param lines 原始网格线。
+ * @param orientation 目标线段方向。
+ * @param position 边界位置。
+ * @param start 区间起点。
+ * @param end 区间终点。
+ * @returns 存在一组首尾相接的线段共同覆盖该区间时返回 true。
+ * @author zhenghq
+ */
+function pdfGridBoundaryCovered(
+  lines: readonly PdfGridLine[],
+  orientation: PdfGridLine['orientation'],
+  position: number,
+  start: number,
+  end: number
+): boolean {
+  const targetStart = Math.min(start, end)
+  const targetEnd = Math.max(start, end)
+  const segments = lines
+    .filter((line) => line.orientation === orientation &&
+      Math.abs(line.position - position) <= PDF_TABLE_LINE_TOLERANCE)
+    .sort((left, right) => left.start - right.start)
+  let coveredUntil = targetStart
+  for (const segment of segments) {
+    if (segment.end < coveredUntil - PDF_TABLE_LINE_TOLERANCE) continue
+    if (segment.start > coveredUntil + PDF_TABLE_LINE_TOLERANCE) return false
+    coveredUntil = Math.max(coveredUntil, segment.end)
+    if (coveredUntil >= targetEnd - PDF_TABLE_LINE_TOLERANCE) return true
+  }
+  return false
+}
+
+/** 解析阶段识别出的表格合并单元格。 */
+interface PdfTableMergedCell {
+  /** 合并区域左上角物理行。 */
+  rowIndex: number
+  /** 合并区域左上角物理列。 */
+  columnIndex: number
+  /** 合并区域行数。 */
+  rowSpan: number
+  /** 合并区域列数。 */
+  colSpan: number
+}
+
+/**
+ * 根据原始网格线在单元格范围内的缺失情况推断合并单元格。
+ * 只有同一条边界在表格其他位置存在时才允许扩展，避免把完全没有分隔线的
+ * 单列表格误判成所有行或列合并。
+ * @param grid 已识别表格网格。
+ * @param rowBands 实际表格行带。
+ * @param rawLines 未裁剪、未合并的原始网格线。
+ * @returns 互不重叠的合并单元格区域；没有合并时返回空数组。
+ * @author zhenghq
+ */
+function inferPdfTableMergedCells(
+  grid: PdfDetectedGrid,
+  rowBands: readonly PdfDetectedGridRowBand[],
+  rawLines: readonly PdfGridLine[]
+): PdfTableMergedCell[] {
+  const rowCount = rowBands.length
+  const columnCount = Math.max(0, grid.columns.length - 1)
+  if (rowCount < 1 || columnCount < 1) return []
+  const verticalLines = rawLines.filter((line) => line.orientation === 'vertical')
+  const horizontalLines = rawLines.filter((line) => line.orientation === 'horizontal')
+  const occupied = Array.from({ length: rowCount }, () =>
+    Array.from({ length: columnCount }, () => false))
+  const merged: PdfTableMergedCell[] = []
+  for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
+    for (let columnIndex = 0; columnIndex < columnCount; columnIndex += 1) {
+      if (occupied[rowIndex]![columnIndex]) continue
+      let rowSpan = 1
+      let colSpan = 1
+      let changed = true
+      while (changed) {
+        changed = false
+        const right = columnIndex + colSpan
+        if (right < columnCount) {
+          const boundary = grid.columns[right]!
+          const rowTop = rowBands[rowIndex]!.top
+          const rowBottom = rowBands[rowIndex + rowSpan - 1]!.bottom
+          const boundaryExists = verticalLines.some((line) =>
+            Math.abs(line.position - boundary) <= PDF_TABLE_LINE_TOLERANCE)
+          if (boundaryExists &&
+            !pdfGridBoundaryCovered(verticalLines, 'vertical', boundary, rowTop, rowBottom)) {
+            colSpan += 1
+            changed = true
+          }
+        }
+        const bottom = rowIndex + rowSpan
+        if (bottom < rowCount) {
+          const boundary = rowBands[bottom]!.top
+          const left = grid.columns[columnIndex]!
+          const rightEdge = grid.columns[columnIndex + colSpan]!
+          const boundaryExists = horizontalLines.some((line) =>
+            Math.abs(line.position - boundary) <= PDF_TABLE_LINE_TOLERANCE)
+          if (boundaryExists &&
+            !pdfGridBoundaryCovered(horizontalLines, 'horizontal', boundary, left, rightEdge)) {
+            rowSpan += 1
+            changed = true
+          }
+        }
+      }
+      if (rowSpan === 1 && colSpan === 1) continue
+      for (let rowOffset = 0; rowOffset < rowSpan; rowOffset += 1) {
+        for (let columnOffset = 0; columnOffset < colSpan; columnOffset += 1) {
+          occupied[rowIndex + rowOffset]![columnIndex + columnOffset] = true
+        }
+      }
+      merged.push({ rowIndex, columnIndex, rowSpan, colSpan })
+    }
+  }
+  return merged
+}
+
+/**
  * 修正被表单外框拉长的候选表格底边。
  * 数据表内部列线应在最后一行结束；若底部横线只由左右外框竖线继续支撑，
  * 说明它是表单容器底边而不是表格行线，表格范围应止于内部列线终点。
@@ -1368,30 +1601,56 @@ function trimPdfFormContainerBottom(
   const bottom = grid.bbox.y + grid.bbox.height
   if (grid.rows.length < 2) return grid
   const vertical = lines.filter((line) => line.orientation === 'vertical')
+  const horizontal = lines.filter((line) => line.orientation === 'horizontal')
   const gridRight = grid.bbox.x + grid.bbox.width
-  const interiorLines = vertical.filter((line) =>
-    line.position > grid.bbox.x + PDF_TABLE_LINE_TOLERANCE &&
-    line.position < gridRight - PDF_TABLE_LINE_TOLERANCE &&
-    line.start <= grid.bbox.y + PDF_TABLE_LINE_TOLERANCE &&
-    line.end < bottom - PDF_TABLE_LINE_TOLERANCE)
+  // PDF 生成器会把同一条内部列线拆成多个首尾相接或不连续的小段。
+  // 先按列位置收集全部片段，再取该列真实终点；不能只检查从表头附近
+  // 开始的片段，否则会把数据表误裁到第一段内部列线的末尾。
+  const interiorPositions = grid.columns.filter((column) =>
+    column > grid.bbox.x + PDF_TABLE_LINE_TOLERANCE &&
+    column < gridRight - PDF_TABLE_LINE_TOLERANCE)
+  const interiorLines = interiorPositions.flatMap((position) => vertical.filter((line) =>
+    Math.abs(line.position - position) <= PDF_TABLE_LINE_TOLERANCE &&
+    line.end > grid.bbox.y + PDF_TABLE_LINE_TOLERANCE &&
+    line.start < bottom - PDF_TABLE_LINE_TOLERANCE))
   if (interiorLines.length === 0) return grid
-  const interiorBottom = Math.min(...interiorLines.map((line) => line.end))
+  const rawInteriorBottom = Math.max(...interiorLines.map((line) => line.end))
+  // 原始线段可能因线宽或 PDF 坐标精度比最后一条行线多出不到 1pt。
+  // 将终点吸附到最近的真实行边界，避免表格高度出现细微误差。
+  const snappedInteriorBottom = grid.rows.reduce((nearest, row) =>
+    Math.abs(row - rawInteriorBottom) < Math.abs(nearest - rawInteriorBottom) ? row : nearest,
+  grid.rows[0]!)
+  const interiorBottom = Math.abs(snappedInteriorBottom - rawInteriorBottom) <=
+    PDF_TABLE_LINE_TOLERANCE ? snappedInteriorBottom : rawInteriorBottom
   if (interiorBottom >= bottom - PDF_TABLE_LINE_TOLERANCE) return grid
   const borderLines = vertical.filter((line) =>
     (Math.abs(line.position - grid.bbox.x) <= PDF_TABLE_LINE_TOLERANCE ||
       Math.abs(line.position - (grid.bbox.x + grid.bbox.width)) <= PDF_TABLE_LINE_TOLERANCE) &&
     line.end >= bottom - PDF_TABLE_LINE_TOLERANCE)
   if (borderLines.length < 2) return grid
-  // 表单容器底部可能同时包含真实的最后一行数据。只要候选底边内仍有文本中心
-  // 落在待裁掉的行中，就必须保留该行；否则会把最后一行单元格和边框一起删除。
-  const hasTextInTrimmedRows = textLines.some((line) => {
+  // 承诺书、签名和日期常位于表单外框内，仅凭“待裁区域还有文本”不能证明
+  // 数据表仍在延续。内部列线之后若还存在完整行线，且该行包含文本，才说明
+  // 只是该列在合并单元格中中断，表格仍应保留。承诺书区域只有外框底边，
+  // 不会形成内部完整行线，因此仍会按内部列线终点裁剪。
+  const hasTextBelowInterior = textLines.some((line) => {
     const centerY = line.bbox.y + line.bbox.height / 2
     return centerY > interiorBottom + PDF_TABLE_LINE_TOLERANCE &&
       centerY < bottom - PDF_TABLE_LINE_TOLERANCE &&
       line.bbox.x + line.bbox.width >= grid.bbox.x - PDF_TABLE_LINE_TOLERANCE &&
-      line.bbox.x <= grid.bbox.x + grid.bbox.width + PDF_TABLE_LINE_TOLERANCE
+      line.bbox.x <= gridRight + PDF_TABLE_LINE_TOLERANCE
   })
-  if (hasTextInTrimmedRows) return grid
+  const rowHeights = grid.rows.slice(1).map((row, index) => row - grid.rows[index]!)
+    .filter((height) => height > PDF_TABLE_LINE_TOLERANCE)
+  const typicalRowHeight = rowHeights.length > 0 ? Math.min(...rowHeights) : PDF_MIN_TABLE_SIZE
+  const immediateBottomLimit = interiorBottom +
+    Math.max(typicalRowHeight * 1.5, PDF_MIN_TABLE_SIZE) + PDF_TABLE_LINE_TOLERANCE
+  const hasCompleteRowBelowInterior = horizontal.some((line) =>
+    line.position > interiorBottom + PDF_TABLE_LINE_TOLERANCE &&
+    (line.position < bottom - PDF_TABLE_LINE_TOLERANCE || line.position <= immediateBottomLimit) &&
+    line.start <= grid.bbox.x + PDF_TABLE_LINE_TOLERANCE &&
+    line.end >= gridRight - PDF_TABLE_LINE_TOLERANCE &&
+    pdfHorizontalLineHasVerticalSupports(line, vertical))
+  if (hasTextBelowInterior && hasCompleteRowBelowInterior) return grid
   const rows = grid.rows.filter((row) => row <= interiorBottom + PDF_TABLE_LINE_TOLERANCE)
   if (rows.length < 2) return grid
   const nextBottom = rows[rows.length - 1]!
@@ -1429,21 +1688,50 @@ function pdfHorizontalLineHasVerticalSupports(
 }
 
 /**
- * 判断候选表格的内部列线是否延伸到底边。
+ * 判断局部水平线两端是否由贯穿候选表格上下边界的竖线支撑。
+ * 该约束只用于内部局部行线，防止页面外框把表格内部横线错误吸收成自己的行带。
+ * @param line 待校验的局部水平线。
+ * @param top 候选表格顶边。
+ * @param bottom 候选表格底边。
+ * @param verticalLines 页面全部竖直线。
+ * @returns 两端都有贯穿候选表格的竖线支撑时返回 true。
+ * @author zhenghq
+ */
+function pdfLocalHorizontalLineHasSpanningSupports(
+  line: PdfGridLine,
+  top: number,
+  bottom: number,
+  verticalLines: readonly PdfGridLine[]
+): boolean {
+  const hasSupportAt = (x: number): boolean => verticalLines.some((vertical) =>
+    Math.abs(vertical.position - x) <= PDF_TABLE_LINE_TOLERANCE &&
+    vertical.start <= top + PDF_TABLE_LINE_TOLERANCE &&
+    vertical.end >= bottom - PDF_TABLE_LINE_TOLERANCE)
+  return hasSupportAt(line.start) && hasSupportAt(line.end)
+}
+
+/**
+ * 判断候选表格的内部列线是否具有有效表格跨度。
  * 表单外框左右竖线会一直延伸到容器底部，即使内部列线早已结束，
  * 也能为容器底线提供端点支撑；因此不能只凭左右边框判定底边闭合。
+ * 合并单元格会让列线只覆盖部分行，但该列线必须覆盖候选首个行带，
+ * 或在候选底边结束；从表头下方开始且提前结束的线仍按表单容器线排除。
  * @param columns 候选表格的列边界。
  * @param left 候选表格左边界。
  * @param right 候选表格右边界。
+ * @param top 候选表格顶边。
+ * @param firstRowBottom 候选首个行带的底边。
  * @param bottom 候选表格底边。
  * @param verticalLines 页面全部竖直线。
- * @returns 无内部列线或至少一条内部列线到达底边时返回 true。
+ * @returns 无内部列线或至少一条内部列线具有表格跨度时返回 true。
  * @author zhenghq
  */
-function pdfGridInteriorColumnReachesBottom(
+function pdfGridInteriorColumnHasTableSpan(
   columns: readonly number[],
   left: number,
   right: number,
+  top: number,
+  firstRowBottom: number,
   bottom: number,
   verticalLines: readonly PdfGridLine[]
 ): boolean {
@@ -1453,7 +1741,9 @@ function pdfGridInteriorColumnReachesBottom(
   if (interiorColumns.length === 0) return true
   return interiorColumns.some((column) => verticalLines.some((line) =>
     Math.abs(line.position - column) <= PDF_TABLE_LINE_TOLERANCE &&
-    line.end >= bottom - PDF_TABLE_LINE_TOLERANCE))
+    (line.end >= bottom - PDF_TABLE_LINE_TOLERANCE ||
+      (line.start <= top + PDF_TABLE_LINE_TOLERANCE &&
+        line.end >= firstRowBottom - PDF_TABLE_LINE_TOLERANCE))))
 }
 
 /**
@@ -1476,15 +1766,27 @@ function detectPdfTableGrids(
   for (const top of horizontal) {
     for (const bottom of horizontal) {
       if (bottom.position <= top.position + PDF_TABLE_LINE_TOLERANCE) continue
+      const left = Math.min(top.start, bottom.start)
+      const right = Math.max(top.end, bottom.end)
       const rowLines = horizontal.filter((line) =>
         line.position >= top.position - PDF_TABLE_LINE_TOLERANCE &&
         line.position <= bottom.position + PDF_TABLE_LINE_TOLERANCE &&
-        line.start <= Math.min(top.start, bottom.start) + PDF_TABLE_LINE_TOLERANCE &&
-        line.end >= Math.max(top.end, bottom.end) - PDF_TABLE_LINE_TOLERANCE &&
-        pdfHorizontalLineHasVerticalSupports(line, vertical))
+        pdfHorizontalLineHasVerticalSupports(line, vertical) &&
+        // 上下外框必须覆盖候选表格的完整宽度；内部横线可以只覆盖部分列，
+        // 用于表达跨行合并单元格形成的 T 形边界。局部线两端仍须由竖线支撑，
+        // 以免把签名线、装饰线等普通横线误当成表格行线。
+        ((line.start <= left + PDF_TABLE_LINE_TOLERANCE &&
+          line.end >= right - PDF_TABLE_LINE_TOLERANCE) ||
+          (line.start >= left - PDF_TABLE_LINE_TOLERANCE &&
+            line.end <= right + PDF_TABLE_LINE_TOLERANCE &&
+            line.end - line.start > PDF_TABLE_LINE_TOLERANCE &&
+            pdfLocalHorizontalLineHasSpanningSupports(
+              line,
+              top.position,
+              bottom.position,
+              vertical
+            ))))
       if (rowLines.length < 2) continue
-      const left = Math.min(top.start, bottom.start)
-      const right = Math.max(top.end, bottom.end)
       const columnLines = vertical.filter((line) =>
         line.position >= left - PDF_TABLE_LINE_TOLERANCE &&
         line.position <= right + PDF_TABLE_LINE_TOLERANCE &&
@@ -1506,7 +1808,16 @@ function detectPdfTableGrids(
       if (columns.length < 2 || rows.length < 2) continue
       const topPosition = rows[0]!
       const bottomPosition = rows[rows.length - 1]!
-      if (!pdfGridInteriorColumnReachesBottom(columns, left, right, bottomPosition, vertical)) continue
+      const firstRowBottom = rows[1]!
+      if (!pdfGridInteriorColumnHasTableSpan(
+        columns,
+        left,
+        right,
+        topPosition,
+        firstRowBottom,
+        bottomPosition,
+        vertical
+      )) continue
       const bbox = {
         x: left,
         y: topPosition,
@@ -1601,6 +1912,46 @@ function inferPdfGridColumnsFromRowSegments(
       .map((cluster) => cluster.position)
   ])
   return columns.length >= 3 ? columns : []
+}
+
+/**
+ * 从表格内部的局部分隔竖线恢复列边界。
+ * 合并单元格会让真实列线只覆盖部分行；竖线位置与覆盖行上下横线的端点共同
+ * 证明该边界存在，不能仅因竖线未贯穿整个表格就把整张表识别成单列。
+ * @param rawLines 未合并的页面原始线段。
+ * @param grid 待精修的单列网格。
+ * @returns 恢复后的列边界；没有可靠局部分隔线时返回空数组。
+ * @author zhenghq
+ */
+function inferPdfGridColumnsFromPartialVerticals(
+  rawLines: readonly PdfGridLine[],
+  grid: PdfDetectedGrid
+): number[] {
+  const left = grid.bbox.x
+  const right = left + grid.bbox.width
+  const top = grid.bbox.y
+  const bottom = top + grid.bbox.height
+  const horizontalLines = rawLines.filter((line) => line.orientation === 'horizontal')
+  const columns = rawLines.flatMap((line) => {
+    if (line.orientation !== 'vertical') return []
+    if (line.position <= left + PDF_TABLE_LINE_TOLERANCE ||
+      line.position >= right - PDF_TABLE_LINE_TOLERANCE) return []
+    if (line.end <= top + PDF_TABLE_LINE_TOLERANCE ||
+      line.start >= bottom - PDF_TABLE_LINE_TOLERANCE) return []
+    const start = Math.max(top, line.start)
+    const end = Math.min(bottom, line.end)
+    const supportedAtStart = horizontalLines.some((horizontal) =>
+      Math.abs(horizontal.position - start) <= PDF_TABLE_LINE_TOLERANCE &&
+      horizontal.start <= line.position + PDF_TABLE_LINE_TOLERANCE &&
+      horizontal.end >= line.position - PDF_TABLE_LINE_TOLERANCE)
+    const supportedAtEnd = horizontalLines.some((horizontal) =>
+      Math.abs(horizontal.position - end) <= PDF_TABLE_LINE_TOLERANCE &&
+      horizontal.start <= line.position + PDF_TABLE_LINE_TOLERANCE &&
+      horizontal.end >= line.position - PDF_TABLE_LINE_TOLERANCE)
+    return supportedAtStart && supportedAtEnd ? [line.position] : []
+  })
+  if (columns.length === 0) return []
+  return mergePdfGridCoordinates([left, right, ...columns])
 }
 
 /**
@@ -1941,6 +2292,10 @@ function refinePdfSingleColumnGrid(
   textLines: readonly PdfLine[],
   pageHeight: number
 ): PdfDetectedGrid {
+  const partialVerticalColumns = inferPdfGridColumnsFromPartialVerticals(rawLines, grid)
+  if (partialVerticalColumns.length >= 3) {
+    return { ...grid, columns: partialVerticalColumns }
+  }
   if (grid.rows.length < 3) return grid
   const segmentColumns = inferPdfGridColumnsFromRowSegments(rawLines, grid)
   // 分段横线的端点本身就是单元格边界；普通网格检测可能已把同一区域拆成
@@ -2308,7 +2663,9 @@ function isPdfHeaderImageGrid(
   grid: PdfDetectedGrid,
   imageRegions: readonly PdfEmbeddedImageRegion[]
 ): boolean {
-  if (grid.rows.length !== 2) return false
+  // 只有真正的单行网格才可能是 logo 框。两行及以上网格即使包含小图片，
+  // 也可能是带图片单元格的数据表，不能仅凭图片尺寸把整张表过滤掉。
+  if (grid.rows.length !== 2 || pdfGridRowBands(grid).length !== 1) return false
   return imageRegions.some((region) => {
     const bbox = region.bbox
     const centerX = bbox.x + bbox.width / 2
@@ -2916,7 +3273,7 @@ function restorePdfCodeLineSpacing(line: PdfLine, contentLeft = line.bbox.x): Pd
       const indent = item === leadingItem && leadingIndent > Math.max(0.5, (item.height ?? 0) * 0.25)
         ? ' '.repeat(Math.max(1, Math.round(leadingIndent / Math.max(1, (item.height ?? 1) * 0.5))))
         : ''
-      result.push(indent ? { ...item, str: `${indent}${item.str}` } : item)
+      result.push(indent ? prependPdfItemText(item, indent) : item)
       continue
     }
     const previousRight = (previous.transform?.[4] ?? 0) + (previous.width ?? 0)
@@ -2925,7 +3282,7 @@ function restorePdfCodeLineSpacing(line: PdfLine, contentLeft = line.bbox.x): Pd
     const needsSpace = gap > Math.max(0.5, fontSize * 0.15) &&
       !/[\s([{]$/u.test(previous.str) &&
       !/^[\s,.;:)\]}]/u.test(item.str)
-    result.push(needsSpace ? { ...item, str: ` ${item.str}` } : item)
+    result.push(needsSpace ? prependPdfItemText(item, ' ') : item)
   }
   return result
 }
@@ -3006,20 +3363,114 @@ function isPdfPageFrameGrid(
 }
 
 /**
- * 过滤空文本项后，将绘制颜色按顺序绑定到实际可见的文本项。
- * @param items PDF.js 文本项。
- * @param colors 文本显示操作对应的颜色。
- * @returns 无返回值。
+ * 规范化颜色匹配文本，兼容连字、人工空格和 PDF.js 的方向控制符清理。
+ * @param text 字形或提取文本。
+ * @returns 仅用于对齐的字符串，不替换用户原文。
  * @author zhenghq
  */
-function applyPdfTextColors(items: PdfTextItem[], colors: readonly (string | undefined)[]): void {
-  let colorIndex = 0
+function normalizePdfPaintText(text: string): string {
+  return text.normalize('NFKC').replace(/[\s\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu, '')
+}
+
+/**
+ * 用真实字符流绑定颜色；对齐失败时放弃颜色而不是把错误继续传播到整页。
+ * @param items PDF.js 文本项。
+ * @param paint 绘制指令中的字形文字及颜色。
+ * @returns 是否完整且可靠地对齐。
+ * @author zhenghq
+ */
+function applyPdfTextColors(
+  items: PdfTextItem[],
+  paint: { text: string; colors: readonly (string | undefined)[] }
+): boolean {
+  if (items.map(item => normalizePdfPaintText(item.str)).join('') !== paint.text) return false
+  let offset = 0
   for (const item of items) {
-    if (!item.str || item.str.trim().length === 0) continue
-    const color = colors[colorIndex]
-    colorIndex += 1
-    if (color) item.color = color
+    const runs: NonNullable<PdfTextItem['colorRuns']> = []
+    for (const character of item.str) {
+      const normalized = normalizePdfPaintText(character)
+      const color = normalized ? paint.colors[offset] : runs.at(-1)?.color
+      offset += normalized.length
+      const previous = runs.at(-1)
+      if (previous && (!normalized || previous.color === color)) previous.text += character
+      else runs.push({ text: character, color })
+    }
+    const visible = runs.filter(run => run.text.trim())
+    item.color = visible.reduce<(typeof visible)[number] | undefined>((best, run) =>
+      !best || run.text.length > best.text.length ? run : best, undefined)?.color
+    if (visible.length > 1) item.colorRuns = runs
   }
+  return true
+}
+
+/**
+ * 为矢量背景未恢复的 PDF 重排正文修正低对比度颜色，预览与导出共用模型结果。
+ * @param blocks 页面或单元格区块。
+ * @returns 是否调整了任意文字颜色。
+ * @author zhenghq
+ */
+function ensurePdfTextContrast(blocks: DocumentBlock[]): boolean {
+  let adjusted = false
+  // 图片覆盖层确实保留了底图，不能按白纸对比度改色；表格叠图沿用现有分组规则。
+  const retainedImageTexts = new Set(resolveDocumentImageStackGroups(blocks)
+    .flatMap(group => resolveDocumentImageStackContainedTexts(blocks, group.blocks)))
+  for (const block of blocks) {
+    if (block.kind === 'table') {
+      for (const row of block.rows) {
+        for (const cell of row.cells) adjusted = ensurePdfTextContrast(cell.blocks) || adjusted
+      }
+    } else if (block.kind === 'text') {
+      if (block.overlayGroupId || retainedImageTexts.has(block)) continue
+      for (const run of block.runs) {
+        const color = run.style?.color
+        if (!color || !/^#[\da-f]{6}$/iu.test(color)) continue
+        const channels = [1, 3, 5].map(index => Number.parseInt(color.slice(index, index + 2), 16) / 255)
+          .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+        const luminance = channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722
+        if (1.05 / (luminance + 0.05) < 3) {
+          run.style = { ...run.style, color: '#1f2937' }
+          adjusted = true
+        }
+      }
+    }
+  }
+  return adjusted
+}
+
+/**
+ * 给文本项添加布局空白，同时同步颜色分段，避免换行合并时丢字或粘连。
+ * @param item 原始文本项。
+ * @param prefix 需要补齐的空格、缩进或换行。
+ * @returns 保留原几何信息的文本项副本。
+ * @author zhenghq
+ */
+function prependPdfItemText(item: PdfTextItem, prefix: string): PdfTextItem {
+  return {
+    ...item,
+    str: prefix + item.str,
+    ...(item.colorRuns ? {
+      colorRuns: item.colorRuns.map((run, index) => index === 0 ? { ...run, text: prefix + run.text } : run)
+    } : {})
+  }
+}
+
+/**
+ * 将 PDF 文本项的颜色分段转换成模型片段，同时保留整项的字号和几何排版。
+ * @param item 原始文本项。
+ * @param style 基础样式。
+ * @param blockId 所属区块。
+ * @param startIndex 片段起始序号。
+ * @returns 带稳定标识的文本片段。
+ * @author zhenghq
+ */
+function createPdfItemRuns(
+  item: PdfTextItem, style: DocumentTextStyle, blockId: string, startIndex: number
+): DocumentTextRun[] {
+  return (item.colorRuns ?? [{ text: item.str, color: item.color }]).map((run, index) => ({
+    runId: createTextRunId(blockId, startIndex + index),
+    text: sanitizeDocumentText(run.text),
+    style: { ...style, ...(run.color ? { color: run.color } : {}) }
+  }))
 }
 
 /**
@@ -3787,7 +4238,7 @@ function groupPdfParagraphs(
         ...line,
         items: line.items
       }, codeContentLeft)
-      current.items.push({ ...lineItems[0]!, str: `\n${lineItems[0]!.str}` })
+      current.items.push(prependPdfItemText(lineItems[0]!, '\n'))
       current.items.push(...lineItems.slice(1))
     } else {
       const previousText = current.items.map((item) => item.str).join('')
@@ -3795,7 +4246,7 @@ function groupPdfParagraphs(
       const separator = needsPdfLineSeparator(previousText, currentText) ? ' ' : ''
       line.items.forEach((item, index) => {
         current.items.push(index === 0 && separator
-          ? { ...item, str: `${separator}${item.str}` }
+          ? prependPdfItemText(item, separator)
           : item)
       })
     }
@@ -4182,6 +4633,226 @@ function inferPdfTextAlignment(
 }
 
 /**
+ * 根据单元格边界推断单元格内文本对齐，避免短单元格文本被整页中心线误判。
+ * @param bbox 单元格文本边界。
+ * @param cellLeft 单元格左边界。
+ * @param cellRight 单元格右边界。
+ * @param fontSize 文本字号。
+ * @param text 单元格完整文本，用于排除铺满单元格的长正文误判。
+ * @returns 推断出的单元格对齐方式；无法可靠判断时返回 undefined。
+ * @author zhenghq
+ */
+function inferPdfTableCellTextAlignment(
+  bbox: DocumentBoundingBox,
+  cellLeft: number,
+  cellRight: number,
+  fontSize: number,
+  text = ''
+): DocumentTextAlign | undefined {
+  const cellWidth = cellRight - cellLeft
+  if (!Number.isFinite(cellWidth) || cellWidth <= 0 || bbox.width <= 0) return undefined
+  const tolerance = Math.max(2, Math.min(6, fontSize * 0.45))
+  const textCenter = bbox.x + bbox.width / 2
+  const cellCenter = cellLeft + cellWidth / 2
+  const textRight = bbox.x + bbox.width
+  const leftGap = bbox.x - cellLeft
+  const rightGap = cellRight - textRight
+  const normalizedText = text.replace(/\s+/gu, '')
+  // 长正文铺满单元格时，左右几何关系只说明内容占满宽度，不能作为居中或右对齐证据。
+  // 短右对齐文本不受影响，因为长正文判断同时要求文本长度和横向占比达到阈值。
+  const isLongFullWidthText = normalizedText.length >= 20 && bbox.width >= cellWidth * 0.7
+  // 短文本同时接近单元格中心和右边界时，左右留白是否均衡比单侧距离更可靠。
+  // 必须先判断居中，否则居中文本因字体侧边距贴近右边界时会被误判为右对齐。
+  if (!isLongFullWidthText && Math.abs(textCenter - cellCenter) <= tolerance &&
+    Math.abs(leftGap - rightGap) <= tolerance * 2) return 'center'
+  if (!isLongFullWidthText && Math.abs(textRight - cellRight) <= tolerance) return 'right'
+  if (!isLongFullWidthText && Math.abs(textCenter - cellCenter) <= tolerance) return 'center'
+  return undefined
+}
+
+/**
+ * 判断题注正文是否以“引用图表”的动词开头，避免把 “Table 1 shows...” 误判为表注。
+ * @param text 题注编号后的剩余文本。
+ * @returns 看起来是正文引用时返回 true。
+ * @author zhenghq
+ */
+function pdfCaptionTailStartsReference(text: string): boolean {
+  return /^(?:shows?|illustrates?|presents?|describes?|depicts?|summari[sz]es?|lists?|compares?|reports?|contains?|indicates?|is|are|was|were)\b/iu.test(text) ||
+    /^(?:展示|显示|说明|列出|描述|总结|汇总|给出|表明|证明|呈现|描绘|表示)/u.test(text)
+}
+
+/**
+ * 识别 PDF 中的图注或表注，并区分其应归属图表类型。
+ * 仅接受位于文本开头、带稳定编号的短题注；正文中的 “Table 1 shows...” 会保留为普通段落。
+ * @param text 待识别文本。
+ * @returns 图表题注类型；不是题注时返回 undefined。
+ * @author zhenghq
+ */
+function detectPdfFigureOrTableCaption(text: string): PdfCaptionKind | undefined {
+  const normalized = text.replace(/\s+/gu, ' ').trim()
+  if (!normalized || normalized.length > PDF_CAPTION_MAX_TEXT_LENGTH) return undefined
+  const englishMatch = /^(?:(?:extended\s+data|supplementary)\s+)?(fig(?:ure)?\.?|table)\s*([A-Z]?\d+[A-Z]?|[IVXLC]+)(?=$|[\s.:：|—–-])(.*)$/iu
+    .exec(normalized)
+  const chineseMatch = /^(图|表)\s*([0-9一二三四五六七八九十百]+(?:[-–—][0-9一二三四五六七八九十百]+)?)(?=$|[\s:：.．|—–-])(.*)$/u
+    .exec(normalized)
+  const match = englishMatch ?? chineseMatch
+  if (!match) return undefined
+  const label = match[1]!.toLowerCase()
+  const tail = match[3]!.trim()
+  // 无标点直接接正文动词时通常是“表 1 显示……”之类的引用，不是题注。
+  if (tail && !/^[.:：|—–-]/u.test(tail) && pdfCaptionTailStartsReference(tail)) {
+    return undefined
+  }
+  return label === 'table' || label.charCodeAt(0) === 0x8868 ? 'table' : 'figure'
+}
+
+/**
+ * 判断图表对象是否位于题注附近，避免已有图片或表格被重复回退截图。
+ * @param captionBox 题注边界。
+ * @param objectBox 图表对象边界。
+ * @returns 对象与题注纵向邻近且横向重叠时返回 true。
+ * @author zhenghq
+ */
+function pdfCaptionObjectIsNearby(
+  captionBox: DocumentBoundingBox,
+  objectBox: DocumentBoundingBox
+): boolean {
+  const captionBottom = captionBox.y + captionBox.height
+  const objectBottom = objectBox.y + objectBox.height
+  const verticalGap = objectBottom <= captionBox.y
+    ? captionBox.y - objectBottom
+    : objectBox.y >= captionBottom
+      ? objectBox.y - captionBottom
+      : 0
+  if (verticalGap > PDF_CAPTION_OBJECT_MAX_GAP) return false
+  const horizontalOverlap = Math.min(captionBox.x + captionBox.width, objectBox.x + objectBox.width) -
+    Math.max(captionBox.x, objectBox.x)
+  return horizontalOverlap >= -32
+}
+
+/**
+ * 计算两个边界框的重叠面积占较小区域的比例。
+ * @param left 第一个边界框。
+ * @param right 第二个边界框。
+ * @returns 0 到 1 的重叠比例。
+ * @author zhenghq
+ */
+function pdfBoundingBoxOverlapRatio(
+  left: DocumentBoundingBox,
+  right: DocumentBoundingBox
+): number {
+  const overlapWidth = Math.max(0, Math.min(left.x + left.width, right.x + right.width) -
+    Math.max(left.x, right.x))
+  const overlapHeight = Math.max(0, Math.min(left.y + left.height, right.y + right.height) -
+    Math.max(left.y, right.y))
+  const smallerArea = Math.min(left.width * left.height, right.width * right.height)
+  return smallerArea > 0 ? overlapWidth * overlapHeight / smallerArea : 0
+}
+
+/**
+ * 根据题注类型和相邻正文位置，推导题注附近漏检图表的安全裁切区域。
+ * @param captionBox 题注边界。
+ * @param kind 题注对应的图表类型。
+ * @param textBoxes 页面内其他文本边界，用于限制截图不侵入正文。
+ * @param pageWidth 页面宽度。
+ * @param pageHeight 页面高度。
+ * @param contentArea 页面正文内容区。
+ * @returns 可裁切的页面区域；无法安全推导时返回 undefined。
+ * @author zhenghq
+ */
+function createPdfCaptionFallbackBoundingBox(
+  captionBox: DocumentBoundingBox,
+  kind: PdfCaptionKind,
+  textBoxes: readonly DocumentBoundingBox[],
+  pageWidth: number,
+  pageHeight: number,
+  contentArea?: { left: number; right: number; center: number }
+): DocumentBoundingBox | undefined {
+  if (!Number.isFinite(pageWidth) || pageWidth <= 0 ||
+    !Number.isFinite(pageHeight) || pageHeight <= 0) return undefined
+  const captionBottom = captionBox.y + captionBox.height
+  let top: number
+  let bottom: number
+  if (kind === 'figure') {
+    bottom = captionBox.y - PDF_CAPTION_FALLBACK_GAP
+    const previous = textBoxes
+      .filter((box) => box.y + box.height <= captionBox.y - 2)
+      .sort((left, right) => right.y + right.height - (left.y + left.height))[0]
+    top = previous
+      ? previous.y + previous.height + PDF_CAPTION_FALLBACK_GAP
+      : bottom - PDF_CAPTION_FALLBACK_MAX_HEIGHT
+    top = Math.max(top, bottom - PDF_CAPTION_FALLBACK_MAX_HEIGHT, 0)
+  } else {
+    top = captionBottom + PDF_CAPTION_FALLBACK_GAP
+    const next = textBoxes
+      .filter((box) => box.y >= captionBottom + 2)
+      .sort((left, right) => left.y - right.y)[0]
+    bottom = next ? next.y - PDF_CAPTION_FALLBACK_GAP : top + PDF_CAPTION_FALLBACK_MAX_HEIGHT
+    bottom = Math.min(bottom, top + PDF_CAPTION_FALLBACK_MAX_HEIGHT, pageHeight)
+  }
+  if (bottom - top < PDF_CAPTION_FALLBACK_MIN_HEIGHT) return undefined
+  const contentLeft = contentArea?.left ?? pageWidth * 0.04
+  const contentRight = contentArea?.right ?? pageWidth * 0.96
+  const left = Math.max(4, contentLeft - 6)
+  const right = Math.min(pageWidth - 4, contentRight + 6)
+  if (right - left < PDF_CAPTION_FALLBACK_MIN_HEIGHT) return undefined
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+/**
+ * 为题注存在但图片/表格对象漏检的区域生成回退裁切区域。
+ * @param blocks 当前页已解析出的区块。
+ * @param imageRegions 已从 PDF 操作符提取的图片区域。
+ * @param pageWidth 页面宽度。
+ * @param pageHeight 页面高度。
+ * @param contentArea 页面正文内容区。
+ * @returns 不重复且不覆盖已有图表对象的回退图片区域。
+ * @author zhenghq
+ */
+function createPdfCaptionFallbackRegions(
+  blocks: readonly DocumentBlock[],
+  imageRegions: readonly PdfEmbeddedImageRegion[],
+  pageWidth: number,
+  pageHeight: number,
+  contentArea?: { left: number; right: number; center: number }
+): PdfEmbeddedImageRegion[] {
+  const captionBlocks = blocks.filter((block): block is DocumentTextBlock =>
+    block.kind === 'text' && block.role === 'caption' && block.bbox !== undefined)
+  if (captionBlocks.length === 0) return []
+  const textBoxes = blocks
+    .filter((block): block is DocumentTextBlock =>
+      block.kind === 'text' && block.role !== 'caption' && block.bbox !== undefined)
+    .map((block) => block.bbox!)
+  const existingObjectBoxes = [
+    ...imageRegions.map((region) => region.bbox),
+    ...blocks
+      .filter((block) => block.kind === 'table' && block.bbox !== undefined)
+      .map((block) => block.bbox!)
+  ]
+  const accepted: DocumentBoundingBox[] = []
+  for (const caption of captionBlocks) {
+    const captionText = caption.runs.map((run) => run.text).join('')
+    const kind = detectPdfFigureOrTableCaption(captionText)
+    if (!kind) continue
+    const captionBox = caption.bbox!
+    if (existingObjectBoxes.some((box) => pdfCaptionObjectIsNearby(captionBox, box))) continue
+    const bbox = createPdfCaptionFallbackBoundingBox(
+      captionBox,
+      kind,
+      textBoxes,
+      pageWidth,
+      pageHeight,
+      contentArea
+    )
+    if (!bbox) continue
+    if ([...existingObjectBoxes, ...accepted].some((box) =>
+      pdfBoundingBoxOverlapRatio(bbox, box) >= 0.5)) continue
+    accepted.push(bbox)
+  }
+  return accepted.map((bbox) => ({ bbox }))
+}
+
+/**
  * 将 PDF 文本行转换为统一文本区块。
  * @param items 同一行文本项。
  * @param pageId 页面标识。
@@ -4213,19 +4884,21 @@ function createPdfTextBlock(
   codeFrame?: DocumentBoundingBox
 ): DocumentTextBlock {
   const blockId = createDocumentBlockId(fingerprint, pageId, readingOrder, 'text')
-  const itemRuns: DocumentTextRun[] = items.map((item, index) => {
+  const itemRuns: DocumentTextRun[] = []
+  for (const item of items) {
     const fontStyle = item.fontName ? styles[item.fontName] : undefined
     const style = pdfTextStyle(item, {
       ...fontStyle,
       ...(item.fontName ? { key: item.fontName } : {})
     })
-    return {
-      runId: createTextRunId(blockId, index),
-      text: sanitizeDocumentText(item.str),
-      style: lineHeight === undefined ? style : { ...style, lineHeight }
-    }
-  })
-  const tocEntry = role === 'code'
+    itemRuns.push(...createPdfItemRuns(item,
+      lineHeight === undefined ? style : { ...style, lineHeight }, blockId, itemRuns.length))
+  }
+  const resolvedRole = role === 'paragraph' &&
+    detectPdfFigureOrTableCaption(items.map((item) => item.str).join(''))
+    ? 'caption'
+    : role
+  const tocEntry = resolvedRole === 'code'
     ? undefined
     : parsePdfTableOfContentsLine(items.map((item) => item.str).join(''))
   const runs: DocumentTextRun[] = tocEntry
@@ -4256,7 +4929,7 @@ function createPdfTextBlock(
     blockId,
     readingOrder,
     translatable: true,
-    role,
+    role: resolvedRole,
     bbox,
     ...(textAlign ? { textAlign } : {}),
     runs,
@@ -4299,6 +4972,7 @@ function pdfTextItemInsideRegion(
  * @param styles 字体样式映射。
  * @param lineHeights 文本行行高映射。
  * @param imageRegions 页面内嵌图片区域。
+ * @param rawGridLines 未合并的原始网格线，用于识别合并单元格边界。
  * @param contentArea 页面正文内容区。
  * @returns 表格区块、未落入网格的文本行及实际输出的真实行带。
  * @author zhenghq
@@ -4314,6 +4988,7 @@ function createPdfTableBlock(
   styles: Record<string, PdfTextStyle>,
   lineHeights: ReadonlyMap<PdfLine, number>,
   imageRegions: readonly PdfEmbeddedImageRegion[],
+  rawGridLines: readonly PdfGridLine[],
   contentArea?: { left: number; right: number; center: number }
 ): {
   table: DocumentTableBlock
@@ -4324,6 +4999,19 @@ function createPdfTableBlock(
   const rowBands = pdfGridRowBands(grid)
   const rowCount = Math.max(1, rowBands.length)
   const columnCount = Math.max(1, grid.columns.length - 1)
+  const mergedCells = inferPdfTableMergedCells(grid, rowBands, rawGridLines)
+  const cellOwner = Array.from({ length: rowCount }, (_, rowIndex) =>
+    Array.from({ length: columnCount }, (_, columnIndex) => ({ rowIndex, columnIndex })))
+  for (const mergedCell of mergedCells) {
+    for (let rowOffset = 0; rowOffset < mergedCell.rowSpan; rowOffset += 1) {
+      for (let columnOffset = 0; columnOffset < mergedCell.colSpan; columnOffset += 1) {
+        cellOwner[mergedCell.rowIndex + rowOffset]![mergedCell.columnIndex + columnOffset] = {
+          rowIndex: mergedCell.rowIndex,
+          columnIndex: mergedCell.columnIndex
+        }
+      }
+    }
+  }
   const cellItems = Array.from({ length: rowCount }, () =>
     Array.from({ length: columnCount }, () => [] as Array<{ item: PdfTextItem; bbox: DocumentBoundingBox }>)
   )
@@ -4360,7 +5048,8 @@ function createPdfTableBlock(
         centerY >= band.top - PDF_TABLE_LINE_TOLERANCE &&
         centerY <= band.bottom + PDF_TABLE_LINE_TOLERANCE)
       if (centerColumnIndex < 0 || rowIndex < 0) continue
-      cellItems[rowIndex]![centerColumnIndex]!.push({ item, bbox: itemBbox })
+      const owner = cellOwner[rowIndex]![centerColumnIndex]!
+      cellItems[owner.rowIndex]![owner.columnIndex]!.push({ item, bbox: itemBbox })
       matchedItem = true
     }
     // 只要行内有文本项落入网格，整行就由表格接管，避免同一单元格文本重复输出。
@@ -4383,6 +5072,12 @@ function createPdfTableBlock(
     imageRowIndexes.has(sourceRowIndex)
       ? [sourceRowIndex]
       : [])
+  // 合并单元格可能只占据一个物理行，但文本或图片位于其覆盖区内的其他行。
+  // 稀疏行带裁剪时必须保留所有合并区域的起始行，否则第二行会被提前丢弃。
+  for (const mergedCell of mergedCells) {
+    if (!sourceRowIndexes.includes(mergedCell.rowIndex)) sourceRowIndexes.push(mergedCell.rowIndex)
+  }
+  sourceRowIndexes.sort((left, right) => left - right)
   const outputRowBands = sourceRowIndexes.map((sourceRowIndex) => ({
     ...rowBands[sourceRowIndex]!
   }))
@@ -4391,19 +5086,32 @@ function createPdfTableBlock(
     for (const item of line.items) lineByItem.set(item, line)
   }
   const rows: DocumentTableRow[] = sourceRowIndexes.map((sourceRowIndex, rowIndex) => {
-    const cells = cellItems[sourceRowIndex]!
-    return {
-      rowId: createTableRowId(tableId, rowIndex),
-      cells: cells.map((entries, cellIndex) => {
-        const cellId = createTableCellId(fingerprint, pageId, tableId, rowIndex, cellIndex)
-        const cellLeft = grid.columns[cellIndex]!
-        const cellRight = grid.columns[cellIndex + 1]!
-        const cellTop = rowBands[sourceRowIndex]!.top
-        const cellBottom = rowBands[sourceRowIndex]!.bottom
-        const sortedEntries = [...entries].sort((left, right) =>
-          left.bbox.y - right.bbox.y || left.bbox.x - right.bbox.x)
-        const childBlocks: DocumentTextBlock[] = []
-        if (sortedEntries.length > 0) {
+    const cells: DocumentTableCell[] = []
+    for (let cellIndex = 0; cellIndex < columnCount; cellIndex += 1) {
+      const owner = cellOwner[sourceRowIndex]![cellIndex]!
+      if (owner.rowIndex !== sourceRowIndex || owner.columnIndex !== cellIndex) continue
+      const mergedCell = mergedCells.find((candidate) =>
+        candidate.rowIndex === owner.rowIndex && candidate.columnIndex === owner.columnIndex)
+      const sourceSpanRows = mergedCell?.rowSpan ?? 1
+      const sourceSpanColumns = mergedCell?.colSpan ?? 1
+      const outputSpanRows = sourceRowIndexes.filter((candidate) =>
+        candidate >= sourceRowIndex && candidate < sourceRowIndex + sourceSpanRows).length
+      const cellId = createTableCellId(fingerprint, pageId, tableId, rowIndex, cellIndex)
+      const cellLeft = grid.columns[cellIndex]!
+      const cellRight = grid.columns[cellIndex + sourceSpanColumns]!
+      const cellTop = rowBands[sourceRowIndex]!.top
+      const lastSourceRow = sourceRowIndex + sourceSpanRows - 1
+      const cellBottom = rowBands[lastSourceRow]!.bottom
+      const sortedEntries = [...cellItems[sourceRowIndex]![cellIndex]!].sort((left, right) =>
+        left.bbox.y - right.bbox.y || left.bbox.x - right.bbox.x)
+      const childBlocks: DocumentTextBlock[] = []
+      if (sortedEntries.length > 0) {
+        const pageNumberSplit = findPdfTableCellPageNumberSplit(
+          sortedEntries,
+          lineByItem,
+          cellRight
+        )
+        if (pageNumberSplit === undefined) {
           childBlocks.push(createPdfTableCellTextBlock(
             sortedEntries,
             cellId,
@@ -4419,9 +5127,53 @@ function createPdfTableBlock(
             cellTop,
             cellBottom
           ))
+        } else {
+          childBlocks.push(
+            createPdfTableCellTextBlock(
+              sortedEntries.slice(0, pageNumberSplit),
+              cellId,
+              0,
+              lineByItem,
+              pageWidth,
+              bodyFontSize,
+              styles,
+              lineHeights,
+              contentArea,
+              cellLeft,
+              cellRight,
+              cellTop,
+              cellBottom
+            ),
+            createPdfTableCellTextBlock(
+              sortedEntries.slice(pageNumberSplit),
+              cellId,
+              1,
+              lineByItem,
+              pageWidth,
+              bodyFontSize,
+              styles,
+              lineHeights,
+              contentArea,
+              cellLeft,
+              cellRight,
+              cellTop,
+              cellBottom,
+              true,
+              false
+            )
+          )
         }
-        return { cellId, rowSpan: 1, colSpan: 1, blocks: childBlocks }
+      }
+      cells.push({
+        cellId,
+        rowSpan: Math.max(1, outputSpanRows),
+        colSpan: sourceSpanColumns,
+        blocks: childBlocks
       })
+    }
+    return {
+      rowId: createTableRowId(tableId, rowIndex),
+      cells
     }
   })
 
@@ -4487,6 +5239,49 @@ function pdfTableCellIndexForRegion(
 }
 
 /**
+ * 在表格中按物理行列查找包含该位置的单元格；跨行或跨列单元格会覆盖多个位置。
+ * @param table 目标表格。
+ * @param rowIndex 物理行索引。
+ * @param cellIndex 物理列索引。
+ * @returns 包含该位置的单元格；坐标超出表格结构时返回 undefined。
+ * @author zhenghq
+ */
+function pdfTableCellAtPosition(
+  table: DocumentTableBlock,
+  rowIndex: number,
+  cellIndex: number
+): DocumentTableCell | undefined {
+  if (rowIndex < 0 || cellIndex < 0) return undefined
+  const rowCount = table.rows.length
+  const columnCount = Math.max(1, ...table.rows.map((row) =>
+    row.cells.reduce((sum, cell) => sum + Math.max(1, cell.colSpan), 0)))
+  if (rowIndex >= rowCount || cellIndex >= columnCount) return undefined
+  const occupied = Array.from({ length: rowCount }, () =>
+    Array.from({ length: columnCount }, () => false))
+  for (let currentRow = 0; currentRow < rowCount; currentRow += 1) {
+    let currentColumn = 0
+    for (const cell of table.rows[currentRow]!.cells) {
+      while (currentColumn < columnCount && occupied[currentRow]![currentColumn]) {
+        currentColumn += 1
+      }
+      if (currentColumn >= columnCount) break
+      const colSpan = Math.max(1, Math.min(cell.colSpan, columnCount - currentColumn))
+      const rowSpan = Math.max(1, Math.min(cell.rowSpan, rowCount - currentRow))
+      const containsTarget = rowIndex >= currentRow && rowIndex < currentRow + rowSpan &&
+        cellIndex >= currentColumn && cellIndex < currentColumn + colSpan
+      if (containsTarget) return cell
+      for (let rowOffset = 0; rowOffset < rowSpan; rowOffset += 1) {
+        for (let columnOffset = 0; columnOffset < colSpan; columnOffset += 1) {
+          occupied[currentRow + rowOffset]![currentColumn + columnOffset] = true
+        }
+      }
+      currentColumn += colSpan
+    }
+  }
+  return undefined
+}
+
+/**
  * 将图片区块按页面坐标插入表格单元格，并保持单元格内阅读顺序。
  * @param table 目标表格。
  * @param rowIndex 目标行索引。
@@ -4501,7 +5296,7 @@ function appendPdfTableCellBlock(
   cellIndex: number,
   block: DocumentBlock
 ): boolean {
-  const cell = table.rows[rowIndex]?.cells[cellIndex]
+  const cell = pdfTableCellAtPosition(table, rowIndex, cellIndex)
   if (!cell) return false
   cell.blocks.push(block)
   cell.blocks.sort((left, right) => {
@@ -4540,6 +5335,8 @@ function createPdfTableCellBlockId(cellId: string, readingOrder: number): string
  * @param cellRight 单元格右边界。
  * @param cellTop 单元格上边界。
  * @param cellBottom 单元格下边界。
+ * @param forceRightAlign 是否强制右对齐。
+ * @param protectRuns 是否保护文本片段，受保护片段不参与翻译和手改。
  * @returns 单元格文本区块。
  * @author zhenghq
  */
@@ -4556,7 +5353,9 @@ function createPdfTableCellTextBlock(
   cellLeft: number,
   cellRight: number,
   cellTop: number,
-  cellBottom: number
+  cellBottom: number,
+  forceRightAlign = false,
+  protectRuns = false
 ): DocumentTextBlock {
   const blockId = createPdfTableCellBlockId(cellId, readingOrder)
   const runs: DocumentTextRun[] = []
@@ -4579,11 +5378,11 @@ function createPdfTableCellTextBlock(
       ...(item.fontName ? { key: item.fontName } : {})
     })
     const lineHeight = line ? lineHeights.get(line) : undefined
-    runs.push({
-      runId: createTextRunId(blockId, runs.length),
-      text: sanitizeDocumentText(item.str),
-      style: lineHeight === undefined ? style : { ...style, lineHeight }
-    })
+    runs.push(...createPdfItemRuns(item,
+      lineHeight === undefined ? style : { ...style, lineHeight }, blockId, runs.length).map(run => ({
+      ...run,
+      ...(protectRuns ? { protected: true } : {})
+    })))
   }
   const bbox = {
     x: Math.max(cellLeft, Math.min(...entries.map((entry) => entry.bbox.x))),
@@ -4594,7 +5393,10 @@ function createPdfTableCellTextBlock(
       Math.max(cellTop, Math.min(...entries.map((entry) => entry.bbox.y))))
   }
   const primaryFontSize = runs[0]?.style?.fontSize ?? 0
-  const textAlign = inferPdfTextAlignment(bbox, pageWidth, primaryFontSize, bodyFontSize, contentArea)
+  const text = runs.map((run) => run.text).join('')
+  const textAlign = forceRightAlign
+    ? 'right' as const
+    : inferPdfTableCellTextAlignment(bbox, cellLeft, cellRight, primaryFontSize, text)
   return {
     kind: 'text',
     blockId,
@@ -4605,6 +5407,79 @@ function createPdfTableCellTextBlock(
     ...(textAlign ? { textAlign } : {}),
     runs
   }
+}
+
+/**
+ * 判断表格单元格文本项之间是否足以证明正文和页码属于两个独立文本块。
+ * @param entries 单元格内按阅读顺序排列的文本项。
+ * @param lineByItem 文本项到原始视觉行的映射。
+ * @param cellRight 单元格右边界。
+ * @returns 需要拆分时返回页码起始索引；否则返回 undefined。
+ * @author zhenghq
+ */
+function findPdfTableCellPageNumberSplit(
+  entries: ReadonlyArray<{ item: PdfTextItem; bbox: DocumentBoundingBox }>,
+  lineByItem: ReadonlyMap<PdfTextItem, PdfLine>,
+  cellRight: number
+): number | undefined {
+  if (entries.length < 2) return undefined
+  for (let index = entries.length - 1; index > 0; index -= 1) {
+    const pageNumberText = entries.slice(index).map((entry) => entry.item.str).join('').trim()
+    if (!/^\d+\s*[页⻚]$/u.test(pageNumberText)) continue
+    // 表格中的页码拆分只适用于“实质正文 + 页码”。只有破折号、分隔线或空白时，
+    // 页数本身就是单元格内容，不能拆成正文与页码，否则会破坏翻译和手改。
+    const textBeforePageNumber = entries.slice(0, index)
+      .map((entry) => entry.item.str)
+      .join('')
+    if (!/[\p{L}\p{N}]/u.test(textBeforePageNumber)) continue
+    // 正文和页数只有存在明显视觉间距时才是同一单元格内的两个独立文本块；
+    // 紧邻文本属于正文句子的一部分，拆块会让用户无法按原语义整块编辑。
+    const previousBeforePageNumber = entries[index - 1]!
+    const textPageGap = entries[index]!.bbox.x -
+      (previousBeforePageNumber.bbox.x + previousBeforePageNumber.bbox.width)
+    if (textPageGap < 24) continue
+    const pageNumber = entries[index]!
+    const pageNumberLine = lineByItem.get(pageNumber.item)
+    if (!pageNumberLine) continue
+    // 页码后缀必须完整位于同一视觉行；跨行的数字和“页”不是页码。
+    if (entries.slice(index).some((entry) => lineByItem.get(entry.item) !== pageNumberLine)) continue
+    // “程序鉴别材料-一般交存60页 / 文档鉴别材料-一般交存17页”这类多行正文
+    // 每行都可能以页数结尾。若前一行也以页数结尾，当前项属于正文材料页数，
+    // 不能按单元格页码保护，否则会破坏正文的翻译与重排。
+    const earlierLineTexts = new Map<PdfLine, string>()
+    for (const entry of entries.slice(0, index)) {
+      const line = lineByItem.get(entry.item)
+      if (!line || line === pageNumberLine) continue
+      earlierLineTexts.set(line, `${earlierLineTexts.get(line) ?? ''}${entry.item.str}`)
+    }
+    if ([...earlierLineTexts.values()].some((text) => /\d+\s*[页⻚]\s*$/u.test(text))) continue
+    // 页码本身也可能被 PDF.js 拆成数字和“页”两个相邻片段，因此从右侧
+    // 页码片段向左查找真正的大间隙，不能只比较紧邻的前一个文本项。
+    let splitIndex = index
+    let previous = entries[splitIndex - 1]
+    while (previous && lineByItem.get(previous.item) === pageNumberLine) {
+      const current = entries[splitIndex]!
+      const gap = current.bbox.x - (previous.bbox.x + previous.bbox.width)
+      if (gap >= Math.max(24, (current.item.height ?? 0) * 2.5)) break
+      splitIndex -= 1
+      previous = entries[splitIndex - 1]
+    }
+    if (!previous) continue
+    const gap = entries[splitIndex]!.bbox.x - (previous.bbox.x + previous.bbox.width)
+    const fontSize = Math.max(
+      previous.item.height ?? 0,
+      pageNumber.item.height ?? 0,
+      previous.item.transform?.[0] ?? 0,
+      pageNumber.item.transform?.[0] ?? 0
+    )
+    // 页码可能被拆成数字和“页”多个片段，必须使用整段后缀的最右边界判断是否贴右。
+    const pageNumberRight = Math.max(...entries.slice(index).map((entry) =>
+      entry.bbox.x + entry.bbox.width))
+    if (gap < Math.max(24, fontSize * 2.5)) continue
+    if (Math.abs(pageNumberRight - cellRight) > Math.max(6, fontSize * 0.8)) continue
+    return splitIndex
+  }
+  return undefined
 }
 
 /**
@@ -4786,13 +5661,16 @@ function transformedImageBoundingBox(
 
 /**
  * 从 PDF 操作符列表中提取图片绘制区域，并跟踪 save/restore 与 Form XObject 变换。
+ * 软掩膜组（beginGroup 携带 smask）内的图片绘制是亮度掩膜内容，不是可见图片，
+ * 必须排除，否则这些灰度掩膜会被当成不透明图片渲染成黑框。
+ * 该函数同时被单元测试直接调用以验证掩膜组过滤行为。
  * @param operatorList PDF.js 操作符列表。
  * @param runtime PDF.js 运行时。
  * @param viewport 页面视口。
  * @returns 去重后的图片区域。
  * @author zhenghq
  */
-function extractPdfImageRegions(
+export function extractPdfImageRegions(
   operatorList: { fnArray: number[]; argsArray: unknown[][] },
   runtime: PdfJsRuntime,
   viewport: { width: number; height: number; transform?: number[] }
@@ -4800,6 +5678,8 @@ function extractPdfImageRegions(
   const initial = asPdfMatrix(viewport.transform) ?? [1, 0, 0, -1, 0, viewport.height]
   let current = initial
   const stack: PdfMatrix[] = []
+  // 软掩膜组嵌套栈：记录每层 beginGroup 是否携带 smask。
+  const smaskGroupStack: boolean[] = []
   const regions: PdfEmbeddedImageRegion[] = []
   const seen = new Set<string>()
   const saveOperation = runtime.OPS['save']
@@ -4807,20 +5687,30 @@ function extractPdfImageRegions(
   const transformOperation = runtime.OPS['transform']
   const formBeginOperation = runtime.OPS['paintFormXObjectBegin']
   const formEndOperation = runtime.OPS['paintFormXObjectEnd']
+  const beginGroupOperation = runtime.OPS['beginGroup']
+  const endGroupOperation = runtime.OPS['endGroup']
   const imageOperations = new Set([
     runtime.OPS['paintImageXObject'],
     runtime.OPS['paintInlineImageXObject']
   ].filter((value): value is number => typeof value === 'number'))
   const repeatOperation = runtime.OPS['paintImageXObjectRepeat']
   const inlineGroupOperation = runtime.OPS['paintInlineImageXObjectGroup']
+  const imageMaskOperation = runtime.OPS['paintImageMaskXObject']
+  const imageMaskGroupOperation = runtime.OPS['paintImageMaskXObjectGroup']
+  const imageMaskRepeatOperation = runtime.OPS['paintImageMaskXObjectRepeat']
 
-  const addRegion = (matrix: PdfMatrix, objectId?: string): void => {
+  const addRegion = (matrix: PdfMatrix, objectId?: string, operationIndex?: number): void => {
+    // 软掩膜组内的图片绘制只作为遮罩内容存在，不能生成可见图片区块。
+    if (smaskGroupStack.some(Boolean)) return
     const bbox = transformedImageBoundingBox(matrix, viewport.width, viewport.height)
     if (bbox.width < PDF_MIN_IMAGE_SIZE || bbox.height < PDF_MIN_IMAGE_SIZE ||
       bbox.width * bbox.height < PDF_MIN_IMAGE_AREA) return
+    // 同一个图片对象可以在同一位置重复绘制，不同对象也可能完全重合。
+    // 因此 bbox 只能用于过滤几何重复，不能作为图片对象身份的唯一依据。
     const key = [bbox.x, bbox.y, bbox.width, bbox.height]
       .map((value) => value.toFixed(2))
       .join(':')
+      .concat(`:${objectId ?? 'inline'}:${operationIndex ?? 'unknown'}`)
     if (seen.has(key)) return
     seen.add(key)
     regions.push({ bbox, ...(objectId ? { objectId } : {}) })
@@ -4844,11 +5734,18 @@ function extractPdfImageRegions(
       if (transform) current = multiplyPdfMatrix(current, transform)
     } else if (operation === formEndOperation) {
       current = stack.pop() ?? initial
+    } else if (operation === beginGroupOperation) {
+      const groupOptions = args[0] as { smask?: unknown } | undefined
+      smaskGroupStack.push(
+        Boolean(groupOptions && typeof groupOptions === 'object' && groupOptions.smask)
+      )
+    } else if (operation === endGroupOperation) {
+      smaskGroupStack.pop()
     } else if (imageOperations.has(operation)) {
       const objectId = operation === runtime.OPS['paintImageXObject'] && typeof args[0] === 'string'
         ? args[0]
         : undefined
-      addRegion(current, objectId)
+      addRegion(current, objectId, index)
     } else if (operation === repeatOperation) {
       const scaleX = typeof args[1] === 'number' ? args[1] : 1
       const scaleY = typeof args[2] === 'number' ? args[2] : 1
@@ -4858,13 +5755,37 @@ function extractPdfImageRegions(
         const x = positions[position]
         const y = positions[position + 1]
         if (typeof x !== 'number' || typeof y !== 'number') continue
-        addRegion(multiplyPdfMatrix(current, [scaleX, 0, 0, scaleY, x, y]), objectId)
+        addRegion(multiplyPdfMatrix(current, [scaleX, 0, 0, scaleY, x, y]), objectId, index)
       }
     } else if (operation === inlineGroupOperation && Array.isArray(args[1])) {
       for (const entry of args[1]) {
         if (!entry || typeof entry !== 'object' || !('transform' in entry)) continue
         const transform = asPdfMatrix((entry as { transform?: unknown }).transform)
-        if (transform) addRegion(multiplyPdfMatrix(current, transform))
+        if (transform) addRegion(multiplyPdfMatrix(current, transform), undefined, index)
+      }
+    } else if (operation === imageMaskOperation) {
+      // ImageMask 与普通图片一样绘制在当前单位正方形中，只是像素表示透明度。
+      // 不传 objectId，后续统一从整页渲染结果裁切，保留其真实填充色。
+      addRegion(current, undefined, index)
+    } else if (operation === imageMaskGroupOperation && Array.isArray(args[0])) {
+      for (const entry of args[0]) {
+        if (!entry || typeof entry !== 'object' || !('transform' in entry)) continue
+        const transform = asPdfMatrix((entry as { transform?: unknown }).transform)
+        if (transform) addRegion(multiplyPdfMatrix(current, transform), undefined, index)
+      }
+    } else if (operation === imageMaskRepeatOperation) {
+      // mask repeat 的参数依次为图片、scaleX、skewX、skewY、scaleY、positions，
+      // 与普通图片 repeat 的参数顺序不同，不能复用上面的分支。
+      const scaleX = typeof args[1] === 'number' ? args[1] : 1
+      const skewX = typeof args[2] === 'number' ? args[2] : 0
+      const skewY = typeof args[3] === 'number' ? args[3] : 0
+      const scaleY = typeof args[4] === 'number' ? args[4] : 1
+      const positions = Array.from(args[5] as ArrayLike<unknown> | undefined ?? [])
+      for (let position = 0; position + 1 < positions.length; position += 2) {
+        const x = positions[position]
+        const y = positions[position + 1]
+        if (typeof x !== 'number' || typeof y !== 'number') continue
+        addRegion(multiplyPdfMatrix(current, [scaleX, skewX, skewY, scaleY, x, y]), undefined, index)
       }
     }
   }
@@ -4945,6 +5866,194 @@ async function createEmbeddedImageBlock(
 }
 
 /**
+ * 计算两个页面边界框的交集面积。
+ * @param left 第一个边界框。
+ * @param right 第二个边界框。
+ * @returns 交集面积；没有交集时返回 0。
+ * @author zhenghq
+ */
+function pdfBoundingBoxIntersectionArea(
+  left: DocumentBoundingBox,
+  right: DocumentBoundingBox
+): number {
+  const width = Math.max(0, Math.min(left.x + left.width, right.x + right.width) - Math.max(left.x, right.x))
+  const height = Math.max(0, Math.min(left.y + left.height, right.y + right.height) - Math.max(left.y, right.y))
+  return width * height
+}
+
+/**
+ * 为页面顶层图片生成稳定的叠放分组元数据。
+ * 只有显著重叠的图片才进入同一组，并允许通过传递重叠形成完整图层组。
+ * @param blocks 当前页的全部区块，数组顺序保持 PDF 原始绘制顺序。
+ * @param pageId 页面稳定标识。
+ * @param fingerprint 文档指纹。
+ * @returns 图片区块到叠放组标识与组内顺序的映射。
+ * @author zhenghq
+ */
+function resolvePdfImageStacks(
+  blocks: readonly DocumentBlock[],
+  pageId: string,
+  fingerprint: string
+): {
+  stacks: Map<DocumentImageBlock, { stackGroupId: string; stackOrder: number }>
+  components: DocumentImageBlock[][]
+} {
+  const candidates: PdfImageStackCandidate[] = []
+  blocks.forEach((block, sourceIndex) => {
+    if (block.kind === 'image' && block.bbox) candidates.push({ block, sourceIndex })
+  })
+  const parents = candidates.map((_, index) => index)
+  const findRoot = (index: number): number => {
+    let root = index
+    while (parents[root] !== root) root = parents[root]!
+    let current = index
+    while (parents[current] !== current) {
+      const next = parents[current]!
+      parents[current] = root
+      current = next
+    }
+    return root
+  }
+  const union = (left: number, right: number): void => {
+    const leftRoot = findRoot(left)
+    const rightRoot = findRoot(right)
+    if (leftRoot === rightRoot) return
+    // 固定保留较小根节点，保证相同输入生成相同的组标识。
+    parents[Math.max(leftRoot, rightRoot)] = Math.min(leftRoot, rightRoot)
+  }
+  for (let left = 0; left < candidates.length; left += 1) {
+    for (let right = left + 1; right < candidates.length; right += 1) {
+      const leftBox = candidates[left]!.block.bbox!
+      const rightBox = candidates[right]!.block.bbox!
+      const intersection = pdfBoundingBoxIntersectionArea(leftBox, rightBox)
+      const smallerArea = Math.min(leftBox.width * leftBox.height, rightBox.width * rightBox.height)
+      if (smallerArea <= 0 || intersection / smallerArea < PDF_IMAGE_STACK_MIN_OVERLAP_RATIO) continue
+      union(left, right)
+    }
+  }
+  const groups = new Map<number, PdfImageStackCandidate[]>()
+  candidates.forEach((candidate, index) => {
+    const root = findRoot(index)
+    const group = groups.get(root) ?? []
+    group.push(candidate)
+    groups.set(root, group)
+  })
+  const stacks = new Map<DocumentImageBlock, { stackGroupId: string; stackOrder: number }>()
+  const components: DocumentImageBlock[][] = []
+  for (const group of groups.values()) {
+    group.sort((left, right) => left.sourceIndex - right.sourceIndex)
+    components.push(group.map((candidate) => candidate.block))
+    if (group.length < 2) continue
+    const first = group[0]!
+    const stackGroupId = `stack-${createDocumentBlockId(
+      fingerprint,
+      pageId,
+      first.sourceIndex,
+      'image'
+    ).replace(/^block-/u, '')}`
+    group.forEach((candidate, stackOrder) => {
+      stacks.set(candidate.block, { stackGroupId, stackOrder })
+    })
+  }
+  return { stacks, components }
+}
+
+/**
+ * 计算图片集合的并集边界。
+ * @param blocks 图片区块集合。
+ * @returns 并集边界；没有有效坐标时返回 undefined。
+ * @author zhenghq
+ */
+function resolvePdfImageGroupBounds(
+  blocks: readonly DocumentImageBlock[]
+): DocumentBoundingBox | undefined {
+  const bounds = blocks
+    .map((block) => block.bbox)
+    .filter((bbox): bbox is DocumentBoundingBox => bbox !== undefined)
+  if (bounds.length === 0) return undefined
+  const left = Math.min(...bounds.map((bbox) => bbox.x))
+  const top = Math.min(...bounds.map((bbox) => bbox.y))
+  const right = Math.max(...bounds.map((bbox) => bbox.x + bbox.width))
+  const bottom = Math.max(...bounds.map((bbox) => bbox.y + bbox.height))
+  return {
+    x: left,
+    y: top,
+    width: Math.max(1, right - left),
+    height: Math.max(1, bottom - top)
+  }
+}
+
+/**
+ * 将明显落在图片并集内部的 PDF 原生文字归入图片覆盖组。
+ * 使用文字中心与文字面积覆盖率双重约束，图注和图片外部正文仍保留普通流语义。
+ * @param blocks 已按阅读顺序排列的页面区块。
+ * @param imageComponents 图片叠放连通分量。
+ * @param pageId 页面稳定标识。
+ * @param fingerprint 文档指纹。
+ * @returns 文字和图片到各自覆盖组标识的映射。
+ * @author zhenghq
+ */
+function resolvePdfImageOverlayTextGroups(
+  blocks: readonly DocumentBlock[],
+  imageComponents: readonly DocumentImageBlock[][],
+  pageId: string,
+  fingerprint: string
+): {
+  textGroups: Map<DocumentTextBlock, string>
+  imageGroups: Map<DocumentImageBlock, string>
+} {
+  const textGroups = new Map<DocumentTextBlock, string>()
+  const imageGroups = new Map<DocumentImageBlock, string>()
+  const candidates = imageComponents
+    .map((images) => {
+      const bounds = resolvePdfImageGroupBounds(images)
+      const firstImage = images[0]
+      const sourceIndex = firstImage ? blocks.indexOf(firstImage) : -1
+      if (!bounds || !firstImage || sourceIndex < 0) return undefined
+      return {
+        images,
+        bounds,
+        sourceIndex,
+        overlayGroupId: `overlay-${createDocumentBlockId(
+          fingerprint,
+          pageId,
+          sourceIndex,
+          'image'
+        ).replace(/^block-/u, '')}`
+      }
+    })
+    .filter((entry): entry is {
+      images: DocumentImageBlock[]
+      bounds: DocumentBoundingBox
+      sourceIndex: number
+      overlayGroupId: string
+    } => entry !== undefined)
+  for (const block of blocks) {
+    if (block.kind !== 'text' || block.role === 'caption' || !block.bbox) continue
+    const textCenterX = block.bbox.x + block.bbox.width / 2
+    const textCenterY = block.bbox.y + block.bbox.height / 2
+    let best: (typeof candidates)[number] & { ratio: number } | undefined
+    for (const entry of candidates) {
+      if (textCenterX < entry.bounds.x || textCenterX > entry.bounds.x + entry.bounds.width ||
+        textCenterY < entry.bounds.y || textCenterY > entry.bounds.y + entry.bounds.height) continue
+      const intersection = pdfBoundingBoxIntersectionArea(block.bbox, entry.bounds)
+      const textArea = block.bbox.width * block.bbox.height
+      if (textArea <= 0) continue
+      const ratio = intersection / textArea
+      if (ratio < PDF_IMAGE_OVERLAY_MIN_TEXT_OVERLAP_RATIO) continue
+      if (!best || ratio > best.ratio ||
+        ratio === best.ratio && entry.sourceIndex < best.sourceIndex) {
+        best = { ...entry, ratio }
+      }
+    }
+    if (!best) continue
+    textGroups.set(block, best.overlayGroupId)
+    for (const image of best.images) imageGroups.set(image, best.overlayGroupId)
+  }
+  return { textGroups, imageGroups }
+}
+
+/**
  * 按页面坐标合并排序文本与图片区块，并同步重建阅读顺序相关标识。
  * @param blocks 当前页提取出的全部区块。
  * @param pageId 页面稳定标识。
@@ -4958,6 +6067,8 @@ function orderPdfPageBlocks(
   fingerprint: string,
   columnLayout?: PdfColumnLayout
 ): DocumentBlock[] {
+  const imageResolution = resolvePdfImageStacks(blocks, pageId, fingerprint)
+  const imageStacks = imageResolution.stacks
   const topBandBottom = blocks.reduce((bottom, block) => block.bbox
     ? Math.min(bottom, block.bbox.y + block.bbox.height)
     : bottom, Number.POSITIVE_INFINITY) + PDF_TABLE_LINE_TOLERANCE
@@ -4992,6 +6103,14 @@ function orderPdfPageBlocks(
       return left.sourceIndex - right.sourceIndex
     })
 
+  const imageOverlayGroups = resolvePdfImageOverlayTextGroups(
+    ordered.map((entry) => entry.block),
+    imageResolution.components,
+    pageId,
+    fingerprint
+  )
+  const overlayTextGroups = imageOverlayGroups.textGroups
+
   // 页面顶部小图片与紧邻文字共享一行；网页导出的同一视觉行文字被拆成多个
   // 独立块时也共享 flowGroupId，让译文预览横向排布而不是每项各占一行。
   let flowGroupIndex = 0
@@ -4999,6 +6118,11 @@ function orderPdfPageBlocks(
   for (let index = 0; index < ordered.length - 1; index += 1) {
     const current = ordered[index]!
     const next = ordered[index + 1]!
+    // 叠放图片和图内覆盖文字由独立图层容器统一布局，不能同时进入横向 flowGroup。
+    if (current.block.kind === 'image' && current.block.stackGroupId ||
+      next.block.kind === 'image' && next.block.stackGroupId ||
+      overlayTextGroups.has(current.block as DocumentTextBlock) ||
+      overlayTextGroups.has(next.block as DocumentTextBlock)) continue
     const sharesRow = pdfBlocksShareVisualRow(current.block, next.block) ||
       pdfBlocksShareVisualTextRow(current.block, next.block)
     if (!sharesRow) continue
@@ -5017,13 +6141,15 @@ function orderPdfPageBlocks(
 
   return ordered.map(({ block }, readingOrder) => {
     const flowGroupId = flowGroups.get(readingOrder)
+    const imageStack = block.kind === 'image' ? imageStacks.get(block) : undefined
+    const overlayGroupId = block.kind === 'text' ? overlayTextGroups.get(block) : undefined
     const blockId = createDocumentBlockId(fingerprint, pageId, readingOrder, block.kind)
     if (block.kind === 'text') {
       return {
         ...block,
         blockId,
         readingOrder,
-        ...(flowGroupId ? { flowGroupId } : {}),
+        ...(overlayGroupId ? { overlayGroupId } : flowGroupId ? { flowGroupId } : {}),
         runs: block.runs.map((run, index) => ({ ...run, runId: createTextRunId(blockId, index) }))
       }
     }
@@ -5038,13 +6164,21 @@ function orderPdfPageBlocks(
           rowId: createTableRowId(blockId, rowIndex),
           cells: row.cells.map((cell, cellIndex) => {
             const cellId = createTableCellId(fingerprint, pageId, blockId, rowIndex, cellIndex)
+            // 单元格内的图片使用单元格标识建立独立叠放组，避免不同单元格的组标识互相冲突。
+            const cellImageStacks = resolvePdfImageStacks(cell.blocks, cellId, fingerprint).stacks
             return {
               ...cell,
               cellId,
               blocks: cell.blocks.map((child, childIndex) => {
                 const childBlockId = createPdfTableCellBlockId(cellId, childIndex)
                 if (child.kind === 'image') {
-                  return { ...child, blockId: childBlockId, readingOrder: childIndex }
+                  const imageStack = cellImageStacks.get(child)
+                  return {
+                    ...child,
+                    blockId: childBlockId,
+                    readingOrder: childIndex,
+                    ...(imageStack ?? {})
+                  }
                 }
                 if (child.kind !== 'text') return child
                 return {
@@ -5061,7 +6195,18 @@ function orderPdfPageBlocks(
         }))
       }
     }
-    return { ...block, blockId, readingOrder, ...(flowGroupId ? { flowGroupId } : {}) }
+    const imageOverlayGroupId = block.kind === 'image'
+      ? imageOverlayGroups.imageGroups.get(block)
+      : undefined
+    return {
+      ...block,
+      blockId,
+      readingOrder,
+      ...(imageStack
+        ? { stackGroupId: imageStack.stackGroupId, stackOrder: imageStack.stackOrder }
+        : flowGroupId ? { flowGroupId } : {}),
+      ...(imageOverlayGroupId ? { overlayGroupId: imageOverlayGroupId } : {})
+    }
   })
 }
 
@@ -5114,7 +6259,10 @@ export async function parsePdfDocument(
       let columnLayout: PdfColumnLayout | undefined
       const tableGridTargets: PdfTableGridTarget[] = []
       if (hasNativeText) {
-        applyPdfTextColors(textContent.items, extractPdfTextColors(operatorList, runtime))
+        if (!applyPdfTextColors(textContent.items, extractPdfTextColors(operatorList, runtime))) {
+          warnings.push(createDocumentWarning('pdf-text-color-unavailable',
+            'Text colors could not be aligned reliably; readable default colors were used.', { pageId }))
+        }
         const styles = enrichPdfFontStyles(page, textContent.items, textContent.styles ?? {})
         const lines = groupPdfTextItems(textContent.items, viewport.height)
         nativeLines = lines
@@ -5194,6 +6342,7 @@ export async function parsePdfDocument(
             styles,
             lineHeights,
             imageRegions,
+            rawGridLines,
             contentArea
           )
           if (parsed.table.rows.some((row) => row.cells.some((cell) => cell.blocks.length > 0))) {
@@ -5291,6 +6440,17 @@ export async function parsePdfDocument(
             'pdf-rotated-text',
             'Rotated text was detected and preserved in its original orientation.',
             { pageId }
+          ))
+        }
+        // 题注通常比普通正文更可靠地指示图表位置。仅当附近没有已提取的图片或表格时，
+        // 才按图注上方、表注下方回退裁切，避免模型式版面检测缺失时图表直接丢失。
+        if (options.renderPageRegionToImage) {
+          imageRegions.push(...createPdfCaptionFallbackRegions(
+            blocks,
+            imageRegions,
+            viewport.width,
+            viewport.height,
+            contentArea
           ))
         }
       }
@@ -5391,6 +6551,11 @@ export async function parsePdfDocument(
           warnings.push(createDocumentWarning('embedded-image-ocr-required', 'The PDF page contains images whose text will be recognized during OCR.', { pageId }))
         }
       }
+      const orderedBlocks = orderPdfPageBlocks(blocks, pageId, input.sha256, columnLayout)
+      if (ensurePdfTextContrast(orderedBlocks)) {
+        warnings.push(createDocumentWarning('pdf-text-contrast-adjusted',
+          'Low-contrast text was darkened for reflow; vector backgrounds may not be preserved.', { pageId }))
+      }
       pages.push({
         pageId,
         index: pageIndex,
@@ -5398,7 +6563,7 @@ export async function parsePdfDocument(
         height: viewport.height,
         ...(contentArea ? { contentArea } : {}),
         ...(isBlankPage ? { background: { kind: 'solid' as const, color: '#ffffff' } } : {}),
-        blocks: orderPdfPageBlocks(blocks, pageId, input.sha256, columnLayout)
+        blocks: orderedBlocks
       })
       if (options.signal?.aborted) throw createPdfAbortError()
     }

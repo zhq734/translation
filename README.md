@@ -25,6 +25,7 @@
 - [Run Locally](#run-locally)
 - [Grant Accessibility Permission](#grant-accessibility-permission)
 - [Quick Start](#quick-start)
+- [Real-time Subtitles](#real-time-subtitles)
 - [Web Page Translation](#web-page-translation)
 - [Document Translation Workspace](#document-translation-workspace)
 - [Configuration](#configuration)
@@ -54,7 +55,7 @@ Typical use cases include:
 - Reading English websites, technical documentation, papers, and PDFs;
 - Looking up words or short phrases in an IDE, terminal, Office app, or chat client;
 - Reviewing translations repeatedly without leaving the current workflow;
-- Using Microsoft Translator, a self-hosted DeepLX service, or an enterprise DingTalk translation application.
+- Using Bilibili Index-Translate out of the box, or connecting Microsoft Translator, a self-hosted DeepLX service, or an enterprise DingTalk translation application.
 
 ## Features
 
@@ -69,9 +70,14 @@ Typical use cases include:
 - **Configurable auto-hide**: disabled, 3, 5, 8, or 15 seconds.
 - **Automatic Chinese/English direction**: Chinese text defaults to English; other text defaults to Chinese when the target language is set to automatic mode.
 - **Manual source and target language selection** with a built-in list of 29 languages.
-- **Provider fallback** across DingTalk, Microsoft Translator, self-hosted DeepLX, public DeepLX, Google, and MyMemory.
+- **Provider fallback** across AI Translation, Bilibili Index-Translate, DingTalk, Microsoft Translator, self-hosted DeepLX, public DeepLX, Google, and MyMemory.
+- **Bilibili Index-Translate** is built in and enabled by default with no API key required. Choose between the 2B, 9B, and 35B models and check online availability from Settings.
 - **Translation cache and circuit breaker** to reuse successful results and temporarily skip failing providers.
 - **Clipboard protection** that preserves existing text or image content whenever possible and avoids overwriting a newer user copy action.
+- **Quick OCR translation**: press `Alt+S`, drag a region with the left mouse button, and release to start OCR and translation automatically. It is intended for fast lookups in images, video subtitles, and interfaces whose text cannot be selected.
+- **Screenshot OCR workspace**: press `Alt+O` to adjust the region, preview OCR, annotate, copy, or save the image before manually submitting translation. Clipboard-image OCR is also supported.
+- **Real-time subtitles**: press `Alt+L` (default) to open a floating subtitle window that recognizes system audio or microphone speech live and shows source, translated, or bilingual captions. ASR channels include Deepgram, Whisper-compatible services, generic WebSocket ASR, Alibaba DashScope, and custom OpenAI Realtime endpoints. The settings page reserves Google Gemini Live configuration and secure storage, but the audio sidecar does not yet implement its connection, so that channel is not usable yet.
+- **Screenshot annotation** with rectangles, ellipses, arrows, freehand brush, text, mosaic, highlight, Gaussian blur, and spotlight tools, plus contextual color, stroke, font, and blur controls.
 - **Proxy configuration** for system proxy, direct connection, or custom HTTP/HTTPS/SOCKS4/SOCKS5 proxy rules.
 - **DingTalk enterprise translation integration** with configuration checks and encrypted ClientSecret storage.
 - **Microsoft Translator integration** through the Bing web translator flow, with no Azure account, subscription key, or region required.
@@ -82,7 +88,7 @@ Typical use cases include:
 
 ## Screenshots
 
-The following screenshots show the selection translation workflow, the translation result popup, the tabbed settings interface, Microsoft Translator configuration, and the menu-bar/tray controls.
+The following screenshots show the selection translation workflow, the translation result popup, the tabbed settings interface, Microsoft Translator configuration, the menu-bar/tray controls, and the real-time subtitle window.
 
 ### Selection translation
 
@@ -112,6 +118,12 @@ The following screenshots show the selection translation workflow, the translati
 
 <p align="center">
   <img src="./docs/images/截图5.png" alt="Menu-bar and tray controls" width="360">
+</p>
+
+### Real-time subtitles
+
+<p align="center">
+  <img src="./docs/images/截图6.png" alt="Real-time subtitle window showing bilingual captions" width="100%">
 </p>
 
 ## Promotional Video
@@ -197,36 +209,54 @@ $env:GROKBUILD_VERSION = 'v0.2.0'
 irm https://raw.githubusercontent.com/zhq734/translation/master/scripts/install.ps1 | iex
 ```
 
-Linux installs an AppImage at `~/.local/bin/selection-translator` and creates a desktop entry. macOS installs to `~/Applications` by default. Windows silently runs the NSIS installer and creates Start Menu/desktop shortcuts. macOS still requires Accessibility permission on first launch.
+Linux installs an AppImage at `~/.local/bin/selection-translator` and creates a desktop entry. macOS installs to `~/Applications` by default. Windows silently runs the NSIS installer and creates Start Menu/desktop shortcuts. macOS still requires Accessibility permission on first launch. In-app automatic upgrades require the fixed `/Applications/划词翻译.app` path; when the one-click script installed to `~/Applications`, move the app to that path first.
 
 ### Option 2: Download a GitHub Release
 
 For manual installation, download the matching asset from GitHub [Releases](../../releases):
 
-- **macOS**: `SelectionTranslator-<version>-mac-<arch>.zip` or `.dmg`;
+- **macOS**: `SelectionTranslator-<version>-mac-<arch>.zip` or `.dmg`; install it at `/Applications/划词翻译.app`. Running from a DMG, Downloads, or any other location falls back to manual upgrades;
 - **Linux**: use `SelectionTranslator-<version>-x86_64.AppImage` for x64 or `SelectionTranslator-<version>-arm64.AppImage` for ARM64;
 - **Windows 10/11**: `SelectionTranslator-<version>-Setup-<arch>.exe`.
+- **Windows 10/11 portable (x64/arm64)**: `SelectionTranslator-<version>-Portable-<arch>.zip`; fully extract it into a writable folder, then run `划词翻译.exe`. No installer is required; see the portable guide below.
 - **Windows 7 SP1 x64**: use the dedicated `SelectionTranslator-<version>-Setup-win7-x64.exe` installer.
 
 Publish `SHA256SUMS` alongside the installers in the same Release. Modern Windows builds support both `x64` and `arm64`; Windows 7 is supported only on 64-bit systems and has no 32-bit build. The Win7 package uses the Electron 22 compatibility runtime and Tesseract.js running in WebAssembly for OCR; it does not include PaddleOCR, system OCR, or native OCR runtimes. Simplified Chinese, Traditional Chinese, and English language models are bundled, so the default Chinese/English OCR works offline; only other languages may need to download language data on first use. Set `TESSERACT_LANG_PATH` to override the bundled model source with an absolute local directory or an HTTP(S) mirror. In-app update checks use a lightweight GitHub Release API request and does not load `electron-updater`; the package never downloads or installs updates automatically. When a newer version is found, the app opens the Release page so the user can manually download the new `Setup-win7-x64.exe` package. Electron 22 no longer receives security updates, so use this package only when the operating system cannot be upgraded. See [Development, Testing, and Packaging](#development-testing-and-packaging).
 
 > Windows 7 requires SP1 x64 plus SHA-2 code-signing support updates, the Universal C Runtime, and any required Visual C++ runtime. Because both Windows 7 and Electron 22 are end-of-life, the Win7 package cannot receive the same security-update guarantees as modern Windows builds.
 
+### Windows Portable ZIP (Windows 10/11)
+
+Choose `Portable-x64.zip` for Intel/AMD 64-bit PCs or `Portable-arm64.zip` for Windows on ARM. Verify the ZIP against `SHA256SUMS` from the same trusted Release (`Get-FileHash .\SelectionTranslator-<version>-Portable-x64.zip -Algorithm SHA256`), fully extract it into a writable local folder, and run `划词翻译.exe` next to `portable.json`. Do not run inside the ZIP, copy only the EXE, delete the marker, or use a protected folder such as Program Files. This is a folder-portable package, not a single-EXE application; Windows 7 and 32-bit Windows are not supported. The one-click PowerShell installer still installs NSIS, not the portable ZIP.
+
+- **Data and moving folders:** app-managed data lives beside the EXE in `data/user-data`, `data/session`, `data/logs`, `data/temp`, and `data/crash-dumps`. Quit the app completely, including its tray process, before backing up or moving the entire extracted folder. Settings and history move with `data`; installed-version AppData is not imported automatically. If the folder is not writable or the marker is invalid, startup fails with an error instead of falling back to AppData.
+- **Keys across computers/users:** API keys and secrets remain protected by Electron `safeStorage` and the Windows user/machine context. Copying `data` does not make those credentials portable across machines or Windows users. Re-enter keys if decryption fails; there is no plaintext fallback. Keep backups private.
+- **Startup and coexistence:** launch-at-login is disabled in portable mode; the app does not create or remove the installed version's login items. Installed and portable copies keep separate data; running both can still cause global-shortcut conflicts.
+- **Manual upgrades only:** **Settings → About** checks for a newer version with a matching-architecture Portable ZIP and opens the trusted GitHub Release page. It does not download/run NSIS or replace the running folder. Quit, back up the complete old folder, verify and extract the new ZIP into a **new** writable folder, then copy the old `data` into it before first launch. Keep the old program **and its pre-upgrade data backup** for rollback; do not use newer data with an older executable. Portable checks currently compare newer SemVer versions, not same-version rebuilds.
+- **Boundaries:** original external documents, exports, user-selected download locations, and custom external model paths are not relocated automatically; restore those files or update their paths after moving. Windows recent-file lists, DNS/network caches, Defender/SmartScreen, crash reporting and other OS traces are outside the app's control. “Portable” does not mean trace-free or a security sandbox. Unsigned packages may trigger security warnings; verify the source rather than disabling system protection globally.
+
+See [Windows portable build and smoke-test checklist](docs/windows-portable.md) for artifact checks, migration/rollback steps, and the Windows x64/arm64 acceptance matrix. Automated fixture tests are not evidence of a successful Windows launch.
+
 ### In-app update checks and upgrades
 
+The download/install behavior below applies to installed distributions; Windows Portable only opens a matching ZIP release for manual upgrading as described above.
+
 - Packaged builds silently check GitHub Releases about five seconds after startup, but never download or install an update without user confirmation;
-- Open **Settings → About** to view the current version, check manually, and monitor download progress. Platforms that support automatic installation can restart into a downloaded update;
+- Open **Settings → About** to view the current version, check manually, and monitor download progress. When macOS is installed at `/Applications/划词翻译.app`, the app quits, replaces itself, and relaunches automatically after download and verification;
 - Windows NSIS builds support in-app download and restart installation. Linux supports automatic replacement only when running as an AppImage; other Linux installations open the GitHub Release page;
 - Windows 7 packages use a lightweight GitHub Release API check and does not load `electron-updater`. They never download or install updates automatically; use **Settings → About** to open the Release page and manually download the latest `Setup-win7-x64.exe` package;
-- On macOS, automatic installation is enabled only when the `.app` passes code-signature verification. In manual mode, clicking update downloads the DMG for the current architecture into Downloads and opens it. After dragging Selection Translator into Applications and replacing the old copy, return to Settings and click **Remove macOS quarantine attribute**;
+- On macOS, automatic installation requires the fixed `/Applications/划词翻译.app` location. Clicking update downloads the matching-architecture DMG and verifies its sha512, Bundle ID, version, and code signature. Only when all checks pass does the app quit, back up the old bundle, replace it, remove quarantine, and relaunch without opening the DMG or dragging;
+- Running macOS from a DMG, Downloads, or another path falls back to manual installation so the wrong bundle is never replaced. Automatic replacement is also refused when sha512 is missing or `SHA256SUMS` reports a mismatch;
 - Update checks and package downloads share the app's proxy session, using the same proxy configuration as translation requests;
 - Downloads probe the source for HTTP Range support: when supported, the package is fetched with up to 4 concurrent segments; otherwise the download falls back to a single connection;
 - Interrupted downloads resume from the completed bytes on retry, restarting only when the version, package size, or checksum changes;
 - Update checks also read `SHA256SUMS` from the same Release and compare it with GitHub Release asset digests; even when the version is unchanged, a missing or mismatched checksum prompts an upgrade;
-- Manual macOS updates verify the DMG's sha512 before opening it. A mismatch deletes the file and reports the failure; when the update manifest has no matching checksum, the status explicitly states the package was not integrity-checked;
+- macOS automatic updates require a matching sha512. A missing digest or a `SHA256SUMS` mismatch blocks automatic replacement. Manual downloads also verify an available sha512 before opening the DMG; a mismatch deletes the file and reports the failure;
 - If a direct DMG cannot be resolved from the update metadata, the app opens GitHub Releases as a fallback. Source development mode does not access the update service, and the Release-page fallback remains available after check or download failures.
 
 #### Same-version rebuild detection
+
+This installed-distribution feature does not apply to Windows Portable, which currently detects newer SemVer releases only.
 
 Every official pipeline build generates `build-info.json` with a fixed shape: `schemaVersion`, `version`, `buildId`, `sourceCommit`, `workflowRunId`, and `workflowRunAttempt`. The `buildId` is derived from the GitHub Actions run ID and run attempt (`github-run-<run_id>-attempt-<attempt>`), so re-running or retrying the same commit still yields a different build identity. The same file is embedded in the resources directory of every platform installer and uploaded as a Release asset.
 
@@ -331,6 +361,12 @@ Select text → press Option + T（⌥T）
 
 The shortcut can be changed in settings. Do not use `Command+C` or `Control+C` as the translation shortcut; the app rejects system copy shortcuts to avoid interfering with normal copy behavior.
 
+### Quick OCR translation
+
+For text that cannot be selected, press `Alt+S`, drag a region with the left mouse button, and release. The app waits for the screen snapshot if necessary, then runs OCR and translation automatically. Quick mode shows only the screenshot background and selection border, without the screenshot toolbar, annotations, resize handles, or OCR sidebar. On macOS, `Alt` maps to `Option`.
+
+Use `Alt+O` instead when you want the full screenshot workspace: adjust the selection, preview OCR, annotate, copy, or save the image, then submit translation manually. Both OCR shortcuts can be changed or cleared under **Settings → OCR**. A click, a move/resize of an existing selection, or a toolbar action does not trigger the quick path.
+
 ### Popup controls
 
 - **Manual translation**: use the document icon to switch between selection translation and manual text input;
@@ -342,6 +378,17 @@ The shortcut can be changed in settings. Do not use `Command+C` or `Control+C` a
 - **Language selectors**: change the source/target preference and translate again;
 - **Settings**: open the settings window;
 - **Close**: close the popup with `×` or `Esc`.
+
+## Real-time Subtitles
+
+Real-time subtitles overlay bilingual captions on any video or meeting. The app captures system audio or microphone input, recognizes speech through a configurable ASR channel, translates the recognized text with the existing translation providers, and renders captions in a floating window on top of the video.
+
+- **Entry and hotkey**: press `Alt+L` (default) to start or stop the subtitle window, or click **Start subtitles** under **Settings → Real-time subtitles**; the hotkey can be changed or cleared in settings.
+- **Audio sources**: choose system audio, microphone, or both. System audio requires screen recording permission; microphone or mixed sources also require microphone permission.
+- **ASR channels**: Deepgram, Whisper/OpenAI-compatible transcription services, generic WebSocket ASR, Alibaba Cloud DashScope ASR, custom DashScope ASR, and custom OpenAI Realtime ASR. API keys are encrypted in system secure storage; see `docs/realtime-subtitle-providers.md` for channel capabilities and conventions. Google Gemini Live configuration in Settings is reserved only; the audio sidecar does not yet implement its connection, so it is not an available channel yet.
+- **Display modes**: source-only, translation-only, or bilingual. Long sentences are split into multiple cues by pauses, punctuation, and semantics; translations appear in source order, and the original text is kept when translation fails.
+- **Window behavior**: the window can be dragged into position and is click-through by default so it never blocks video controls; font size, text color, and the auto-hide timeout are configurable.
+- **Platform support**: macOS 14.2+ (ScreenCaptureKit audio tap), Windows 10+ (WASAPI loopback), and Linux (default-output monitor capture via PulseAudio/PipeWire).
 
 ## Web Page Translation
 
@@ -441,7 +488,9 @@ Settings are saved automatically and take effect immediately.
 | Proxy mode | System proxy, direct connection, or custom proxy | System proxy |
 | Self-hosted DeepLX | DeepLX `/translate` endpoint; empty means disabled | Not configured |
 | DingTalk translation | Enterprise translation provider | Disabled |
-| Microsoft Translator | Key-free Bing web translator channel | Disabled |
+| Microsoft Translator | Key-free Bing web translator channel | Enabled |
+| Quick OCR hotkey | Release-to-translate OCR selection | `Alt+S` |
+| Screenshot hotkey | Editable screenshot OCR workspace | `Alt+O` |
 | Web translation | Built-in reader and full-page translation entry | Enabled |
 | Web translation scope | Body content only or all visible extracted text | Body only |
 | Web translation limits | Maximum translated blocks and total characters | 1,000 blocks / 500,000 characters |
@@ -483,16 +532,17 @@ Translation requests are attempted in this order:
 | Priority | Provider | Enabled when | Notes |
 | ---: | --- | --- | --- |
 | 1 | AI Translation | Enabled, protocol/base URL/model configured, and API Key is set when required | Supports Ollama, OpenAI-compatible, and Claude Code (Anthropic)-compatible HTTP protocols; falls back automatically on failure |
-| 2 | DingTalk | Enabled, fully configured, and the language pair is supported | Enterprise provider; falls back automatically on failure |
-| 3 | Microsoft Translator | Enabled and the language pair is supported | Uses temporary parameters obtained from the Bing translator page; no Azure key or region is required |
-| 4 | Self-hosted DeepLX | An endpoint is configured | Recommended for stable personal or internal use |
-| 5 | Public DeepLX | Always available as a default fallback | Free public service; may be rate-limited |
-| 6 | Google | The Google translation endpoint is reachable | Unofficial endpoint; a proxy may be required |
-| 7 | MyMemory | Earlier providers fail | Free fallback with provider-side limits |
+| 2 | Bilibili Index-Translate | Enabled by default | Uses the balanced `index-mt-9b` model by default; 2B and 35B are also available. No API key is required, and requests use a browser User-Agent without an Origin header |
+| 3 | DingTalk | Enabled, fully configured, and the language pair is supported | Enterprise provider; falls back automatically on failure |
+| 4 | Microsoft Translator | Enabled and the language pair is supported | Uses temporary parameters obtained from the Bing translator page; no Azure key or region is required |
+| 5 | Self-hosted DeepLX | An endpoint is configured | Recommended for stable personal or internal use |
+| 6 | Public DeepLX | Always available as a default fallback | Free public service; may be rate-limited |
+| 7 | Google | The Google translation endpoint is reachable | Unofficial endpoint; a proxy may be required |
+| 8 | MyMemory | Earlier providers fail | Free fallback with provider-side limits |
 
 The runtime also caches results by text and language pair, displays the active provider in the popup, and temporarily trips failing providers before retrying them after a cooldown. A single request processes at most 5,000 characters; Microsoft splits it into chunks of up to 1,000 characters, while Google and MyMemory are truncated further according to their own limits.
 
-Availability, rate limits, quotas, and terms of public translation services can change. The Microsoft channel depends on an unofficial Bing web interface and automatically falls back when that interface is unavailable. For more predictable personal use, configure a self-hosted DeepLX instance.
+Bilibili Index-Translate uses an online demo endpoint and offers no long-term stability guarantee for developer use; it may stop working when Bilibili changes the service. Availability, rate limits, quotas, and terms of public translation services can also change. The Microsoft channel depends on an unofficial Bing web interface and automatically falls back when that interface is unavailable. For more predictable personal use, configure a self-hosted DeepLX instance.
 
 ## Configure Self-hosted DeepLX
 
@@ -696,6 +746,9 @@ npm run dist:linux
 # Build Windows x64/arm64 NSIS installers
 npm run dist:win
 
+# Build Windows 10/11 x64/arm64 portable ZIPs (run on Windows)
+npm run dist:win:portable
+
 # Build the Windows 7 SP1 x64 installer (Electron 22, Tesseract.js WASM OCR, manual updates only)
 npm run dist:win:win7
 
@@ -709,10 +762,11 @@ npm run release:checksums
 - `npm run dist:mac` creates macOS x64/arm64 `dmg` and `zip` packages;
 - `npm run dist:linux` creates Linux x64/arm64 AppImage packages and prepares/validates the `sharp`/`libvips` OCR runtime for both architectures; the x64 artifact uses `x86_64` in its file name;
 - `npm run dist:win` creates `SelectionTranslator-<version>-Setup-<arch>.exe` NSIS installers and prepares/validates the `sharp` OCR runtime for both architectures;
+- `npm run dist:win:portable` reuses the modern Windows build and OCR/UIA preparation, creates `dist-portable/SelectionTranslator-<version>-Portable-x64.zip` and `SelectionTranslator-<version>-Portable-arm64.zip`, and validates both ZIPs for the EXE-adjacent marker and required native resources. Its independent configuration disables publishing and contains no NSIS target;
 - `npm run dist:win:win7` creates `dist-win7/SelectionTranslator-<version>-Setup-win7-x64.exe` for Windows 7 SP1 x64, pins Electron `22.3.27`, keeps the Tesseract.js WebAssembly OCR runtime, excludes PaddleOCR/system OCR/Sharp/ONNX native dependencies, emits no `app-update.yml`, `latest*.yml`, or `.blockmap`, and compiles/validates `windows-uia-reader.exe` before packaging;
-- Every modern platform package creates a `latest*.yml` update manifest. macOS and modern Windows also create standalone `.blockmap` files, while Linux AppImage embeds its differential block data. The Windows 7 compatibility package intentionally creates neither;
+- Modern installed distributions create a `latest*.yml` update manifest. macOS and Windows NSIS also create standalone `.blockmap` files, while Linux AppImage embeds its differential block data. Windows Portable and Windows 7 intentionally create neither; Portable also forbids `resources/app-update.yml`;
 - `npm run release:checksums` creates `SHA256SUMS` for `.AppImage`, `.dmg`, `.zip`, and `.exe` files; upload it alongside all installers in the same Release;
-- All packaged files are written to `dist/`;
+- Standard packages are written to `dist/`; Windows Portable uses `dist-portable/`, and Win7 uses `dist-win7/`. Use `npm run release:checksums -- --directory dist-portable` for local portable checksums;
 - Platform packaging commands explicitly use `--publish never`, so electron-builder only creates local artifacts and cannot implicitly publish during a tag build;
 - Install-test each target package on a matching real device before release. Cross-building may download target Electron, NSIS, or AppImage toolchains.
 
@@ -720,11 +774,11 @@ npm run release:checksums
 
 The repository includes `.github/workflows/package.yml`. Run it manually from **Actions → Multi-Platform Packaging → Run workflow**. An optional version such as `V1.0.3` can be supplied; otherwise, the version from `package.json` is used.
 
-The workflow runs unit tests and type checking first, then builds modern x64/arm64 installers on native macOS, Windows, and Linux runners, additionally builds the Win7 x64 compatibility package on Windows, and uploads the platform artifacts to the workflow run. macOS is split between the `macos-15-intel` (x64) and `macos-14` (arm64) runners so PaddleOCR's `sharp` native binding is never copied across architectures. Pushing a version tag beginning with `v` or `V` also performs the release flow automatically:
+The workflow runs unit tests and type checking first, then builds modern x64/arm64 installers on native macOS, Windows, and Linux runners, additionally builds the Win7 x64 compatibility package on Windows, and uploads the platform artifacts to the workflow run. macOS is split between the `macos-15-intel` (x64) and `macos-15` (arm64) runners so PaddleOCR's `sharp` native binding is never copied across architectures. Pushing a version tag beginning with `v` or `V` also performs the release flow automatically:
 
 1. Synchronize the package version from the tag;
-2. Collect installers from all three platforms;
-3. Generate `SHA256SUMS`;
+2. Collect installers from all three platforms and both Windows Portable ZIPs from the independent Windows matrix job (`packages-windows-portable`); that job uploads ZIPs only, never the installed version's update metadata;
+3. Generate `SHA256SUMS` over the merged release assets, including both Portable ZIPs;
 4. Create new Releases as drafts, upload installers, `latest*.yml`, `.blockmap`, and checksums, then publish only after every asset is available so clients never observe an incomplete update.
 
 The two macOS jobs first produce `latest-mac-x64.yml` and `latest-mac-arm64.yml`; the release job merges them into the `latest-mac.yml` consumed by electron-updater.
@@ -753,25 +807,25 @@ Convert the `.p12` to a single-line Base64 value with:
 base64 < DeveloperIDApplication.p12 | tr -d '\n'
 ```
 
-Unsigned mode explicitly disables certificate auto-discovery and notarization, then applies an ad-hoc signature that requires no Apple certificate so Apple Silicon bundles do not retain an invalid signature. This mode needs neither a developer certificate nor an Apple account. Its artifacts may be published to GitHub Releases, but Gatekeeper may block them and they cannot use in-app automatic installation. When the app detects a new version, clicking update in Settings downloads the DMG for the current architecture into Downloads and opens it. GitHub Releases is opened only as a fallback when the update metadata does not provide a directly resolvable DMG.
+Unsigned mode explicitly disables certificate auto-discovery and notarization, then applies an ad-hoc signature that requires no Apple certificate so Apple Silicon bundles do not retain an invalid signature. This mode needs neither a developer certificate nor an Apple account. Its artifacts may be published to GitHub Releases, but Gatekeeper may block them. Unsigned packages can still be installed manually; automatic replacement requires code-signature verification, so unsigned or signature-mismatched updates fall back to manual installation. GitHub Releases is opened only as a fallback when the update metadata does not provide a directly resolvable DMG.
 
-If an older release used `Apple Development`, another signature, or no signature, the native macOS updater may reject the replacement because its signing requirement changed. Do not keep retrying the in-app installer: download the DMG from GitHub Releases and manually replace the old app. In-app automatic installation is enabled only when releases consistently use the same team's `Developer ID Application` signature.
+If an older release used `Apple Development`, another signature, or no signature, the native macOS updater may reject the replacement because its signing requirement changed. Download the DMG from GitHub Releases and manually replace the old app. Automatic replacement requires both the installed app and the downloaded bundle to pass code-signature verification, with a matching Bundle ID, expected version, and the fixed target path.
 
 #### Install an unsigned macOS package
 
 Use the following steps only when the package came from this repository's trusted GitHub Actions run or Release and you have verified its origin:
 
-1. In **Settings → About**, click **Download and open DMG** and wait for the app to save the update in Downloads and open the installer. If automatic resolution fails, use **Open release page** to download it manually;
-2. Drag Selection Translator into Applications and choose Replace when an older version already exists;
-3. Return to Settings, click **Remove macOS quarantine attribute**, and confirm that replacement is complete;
-4. Launch the application again. You can also run the fixed command below manually in Terminal.
+1. Install Selection Translator manually at `/Applications/划词翻译.app`; when running from a DMG or another path, the app automatically falls back to manual upgrades;
+2. In **Settings → About**, click **Download and open DMG** and wait for the update to download and open. If automatic resolution fails, use **Open release page** to download it manually;
+3. Drag Selection Translator into Applications and choose Replace when an older version already exists;
+4. Return to Settings, click **Remove macOS quarantine attribute**, and confirm before launching the app again. You can also run the fixed command below manually in Terminal.
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/划词翻译.app"
 open "/Applications/划词翻译.app"
 ```
 
-This command must run after the downloaded application has replaced the old copy. GitHub Actions cannot permanently remove an attribute that the receiving Mac adds later. The Settings page shows **Remove macOS quarantine attribute** only after the DMG has downloaded successfully and opened. After the user completes the drag-and-replace step and explicitly clicks the button, the app asks for confirmation and runs the command only for `/Applications/划词翻译.app`. It never invokes `sudo`, and a failure still shows the manual command. Configuring all Apple credentials avoids most Gatekeeper work and restores in-app automatic installation, but it is not required to generate Release installers.
+This command must run after the downloaded application has replaced the old copy. GitHub Actions cannot permanently remove an attribute that the receiving Mac adds later. The Settings page shows **Remove macOS quarantine attribute** only after the DMG has downloaded successfully and opened. After the user completes the drag-and-replace step and explicitly clicks the button, the app asks for confirmation and runs the command only for `/Applications/划词翻译.app`. It never invokes `sudo`, and a failure still shows the manual command. When the fixed install path, a matching sha512, and code-signature verification all pass, the newer app clears quarantine and relaunches automatically without manual steps.
 
 Prefer lowercase version tags. For example, to publish `v1.0.4`:
 
@@ -832,7 +886,7 @@ xattr -dr com.apple.quarantine "/Applications/划词翻译.app"
 open "/Applications/划词翻译.app"
 ```
 
-Previously generated unsigned artifacts do not become signed automatically. They can still be published and installed manually; configure all five secrets and rebuild only if you want fewer Gatekeeper prompts and in-app automatic installation.
+Previously generated unsigned artifacts do not become signed automatically. They can still be published and installed manually. Automatic replacement requires code-signature verification; configure all five secrets and rebuild if you want fewer Gatekeeper prompts and automatic upgrades.
 
 To diagnose an extracted application, run:
 
@@ -844,11 +898,18 @@ spctl --assess --type execute --verbose=4 "/Applications/划词翻译.app"
 
 GitHub Actions and local development packages created without Apple release credentials may still be blocked by Gatekeeper and are not Apple-verified releases. They can be installed manually after their origin has been verified.
 
-If the in-app updater reports `Code signature ... did not pass validation` or says the code did not satisfy its designated requirement, the installed app and update package use incompatible signing requirements. Click update in Settings; the app downloads the DMG for the current architecture into Downloads and opens it. Drag Selection Translator into Applications, replace the old version, return to Settings, and click **Remove macOS quarantine attribute**. This only removes Gatekeeper's download quarantine attribute; it does not repair a signing-requirement mismatch, so the updater still uses the manual replacement flow. Use **Open release page** if the DMG cannot be resolved automatically.
+If the in-app updater reports `Code signature ... did not pass validation` or says the code did not satisfy its designated requirement, the installed app and update package use incompatible signing requirements. Automatic replacement is refused; click update in Settings, and the app downloads the matching-architecture DMG into Downloads and opens it. Drag Selection Translator into Applications, replace the old version, return to Settings, and click **Remove macOS quarantine attribute**. This only removes Gatekeeper's download quarantine attribute and does not repair a signing-requirement mismatch. Use **Open release page** if the DMG cannot be resolved automatically.
 
 ### DingTalk Secret cannot be saved
 
 When Electron `safeStorage` is unavailable, the app refuses to write a plaintext credential. Check that the system keychain/security storage is available, relaunch the app, and configure the Secret again. Never put the Secret into `settings.json` manually.
+
+### Bilibili Index-Translate availability check fails
+
+- No API key is required. First verify that the current network and proxy can reach `index-translate.bilibili.com`;
+- The app explicitly uses a browser User-Agent and omits `Origin` and `Authorization` to avoid Bilibili WAF blocking extension-origin requests;
+- An HTTP 412 usually means a proxy, network middlebox, or browser extension has reintroduced the `Origin` header;
+- This is an online demo endpoint and may be rate-limited, changed, or discontinued. The runtime automatically falls back to later providers when it fails.
 
 ### Microsoft availability check fails
 
@@ -864,10 +925,10 @@ When Electron `safeStorage` is unavailable, the app refuses to write a plaintext
 - The in-app UI is currently Simplified Chinese; English `README.md` and Simplified Chinese `README.zh-CN.md` are maintained separately;
 - Selection capture depends on normal system copy behavior and may not work in custom-rendered, remote-desktop, or restricted applications;
 - Screenshot OCR requires a usable local OCR engine. On Windows 7 it uses Tesseract.js WebAssembly with bundled Simplified Chinese, Traditional Chinese, and English language models; only other languages may need network access to download language data on first use. Accuracy depends on screenshot resolution, fonts, and background complexity;
-- Translation depends on network access and third-party providers, including DingTalk, Microsoft Translator, DeepLX, Google, and MyMemory; the Microsoft channel specifically uses an unofficial Bing web interface that may change or stop working without notice;
+- Translation depends on network access and third-party providers, including AI Translation, Bilibili Index-Translate, DingTalk, Microsoft Translator, DeepLX, Google, and MyMemory; Bilibili Index-Translate uses an online demo endpoint, and the Microsoft channel uses an unofficial Bing web interface. Both may change or stop working without notice;
 - A single input is limited to 5,000 processed characters, with shorter limits for some fallback providers;
 - GitHub Actions creates unsigned macOS test packages when all Apple release credentials are absent. Those packages and the currently unsigned Windows installers may still show system security warnings; production macOS releases still require signing and notarization;
-- No account system or cloud sync is included. Automatic updates depend on GitHub Release metadata; locally unsigned macOS builds and non-AppImage Linux builds fall back to manual installation;
+- No account system or cloud sync is included. Automatic updates depend on GitHub Release metadata; macOS builds outside the fixed `/Applications/划词翻译.app` path, unsigned or signature-mismatched macOS builds, and non-AppImage Linux builds fall back to manual installation;
 - Windows 7 compatibility is limited to SP1 x64 and has no 32-bit build. OCR uses Tesseract.js WebAssembly with bundled Simplified Chinese, Traditional Chinese, and English models; only other languages may download language data on first use. `TESSERACT_LANG_PATH` can override the model source. Update checks use the GitHub Release API without loading `electron-updater`, and updates require manually downloading and installing the new package. Electron 22 is end-of-life, so upgrading to Windows 10/11 is still recommended.
 
 ## Roadmap

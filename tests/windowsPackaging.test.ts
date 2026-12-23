@@ -92,8 +92,8 @@ test('Windows 打包配置应排除非 Windows 的 N-API Canvas 平台包', () =
     assert.ok(files.includes(pattern), `Windows 打包应排除 ${pattern}`)
   }
   assert.ok(
-    !files.some((pattern) => pattern.startsWith('!node_modules/@napi-rs/canvas-win32-')),
-    '一次构建同时产出 x64/arm64，不能排除任一 Windows 架构包'
+    files.includes('!node_modules/@napi-rs/canvas-win32-!(${arch}-msvc)/**/*'),
+    '每个安装包只保留当前目标架构的 Windows Canvas 平台包'
   )
 })
 
@@ -148,7 +148,7 @@ test('Windows 桌面与开始菜单快捷方式应显式使用安装后的应用
     { from: 'build/icon.ico', to: 'app-icon.ico' },
     { from: 'helpers/windows-uia-reader', to: '.', filter: ['windows-uia-reader.exe'] },
     { from: 'build/build-info.json', to: 'build-info.json' },
-    { from: 'assets/fonts', to: 'assets/fonts' }
+    { from: 'build/windows-subtitle-audio.exe', to: 'windows-subtitle-audio.exe' },
   ])
   assert.equal(packageJson.build?.nsis?.include, 'build/installer.nsh')
   assert.equal(existsSync('build/installer.nsh'), true)

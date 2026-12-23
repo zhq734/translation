@@ -21,9 +21,12 @@ import { translateMain } from './messages'
 import {
   getSelectionCapturePlan,
   parseMacosAxCopyOutput,
+  parseMacosAxEnhancementOutput,
+  parseMacosAxReaderFocusDiagnostic,
   parseMacosAxReaderWindowDiagnostic,
   resolveSelectionCaptureStrategy,
   type MacosAxCopyStatus,
+  type MacosAxEnhancementResult,
   type NativeSelectionReadResult
 } from '../shared/platformCapture'
 import {
@@ -31,6 +34,11 @@ import {
   resolveMacosAxReaderPath,
   resolveWindowsUiaReaderPath
 } from './nativeReaderHost'
+import {
+  createMacosAxAddonLoader,
+  type MacosAxAddon,
+  type MacosAxAddonLoadFailure
+} from './macosAxAddon'
 import { parseNativeReaderResponseLine, type NativeReaderResult } from '../shared/nativeReaderProtocol'
 import {
   resolveCopyRetryPlan,
@@ -52,17 +60,49 @@ import {
   activateMacosWindowSnapshot,
   enumerateMacosWindows,
   isFailedWindowActivation,
+  retryMacosNativeSelectionAfterApplicationActivation,
   type MacosWindowActivationResult
 } from './macosWindowActivation'
+import { chromiumProcessDetector } from './chromiumProcessDetector'
 
 const execFileP = promisify(execFile)
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+/** 主进程 AX addon 单例；加载失败时旧 CLI helper 继续作为兼容降级。 */
+const macosAxAddonLoader = createMacosAxAddonLoader({
+  resourcesPath: typeof process.resourcesPath === 'string' && process.resourcesPath
+    ? process.resourcesPath
+    : undefined
+})
 const CLIPBOARD_STABILITY_DELAY_MS = 120
+/** Chromium 应用 bundle id 白名单；用于限定 Chromium 专用 AX 门禁。 */
+const CHROMIUM_BUNDLE_ID_PATTERN =
+  /^(com\.google\.chrome|com\.microsoft\.edge|com\.brave\.browser|org\.chromium\.Chromium)$/i
+/**
+ * 判断 bundle id 是否属于 Chromium 应用。
+ * @param bundleId 源应用 bundle id。
+ * @returns 命中 Chromium 白名单时返回 true。
+ * @author zhenghq
+ */
+function isChromiumBundleId(bundleId?: string): boolean {
+  return Boolean(bundleId && CHROMIUM_BUNDLE_ID_PATTERN.test(bundleId))
+}
 /** 单次命令（helper 或脚本）允许的最长耗时。 */
 export const SELECTION_INSPECTION_TIMEOUT_MS = 1500
 /** 原生直读在选区刚建立时的最大尝试次数（含首次）。 */
 export const NATIVE_SELECTION_RETRY_COUNT = 2
 const NATIVE_SELECTION_RETRY_DELAY_MS = 40
+/**
+ * Chromium 增强 AX 后在同一轮内允许的重读次数（含首次）。
+ * Chromium/Electron 的完整 AX 模式有约 2 秒防抖，本轮不做长等待；
+ * 首次增强主要依赖后续取词命中，短探测命中则直接返回。
+ */
+export const CHROMIUM_AX_ENHANCE_RETRY_COUNT = 1
+/** Chromium 增强 AX 后单次短探测前的等待时间（毫秒）。 */
+export const CHROMIUM_AX_ENHANCE_RETRY_DELAY_MS = 80
+/** Chromium 门禁命中后等待页面异步写剪贴板的最长时间（毫秒）。 */
+export const CHROMIUM_LATE_SETTLE_TIMEOUT_MS = 600
+/** Chromium 门禁迟读的轮询间隔（毫秒）。 */
+export const CHROMIUM_LATE_SETTLE_POLL_INTERVAL_MS = 50
 /** macOS 模拟复制脚本的最长执行时间，防止偶发阻塞让取词一直等不到复制键。 */
 const MACOS_COPY_SCRIPT_TIMEOUT_MS = 2000
 /** macOS 快捷键触发后保留 Command 已按下状态的短窗口，超时后按已释放处理。 */
@@ -73,8 +113,81 @@ const MODIFIER_RELEASE_SETTLE_MS = 24
 const NATIVE_DIRECT_READ_TIMEOUT_MS = 300
 /** Windows WM_COPY 向焦点控件发送复制消息的超时（毫秒）。 */
 const WM_COPY_TIMEOUT_MS = 500
+/** Windows WM_COPY PowerShell 脚本进程的最长执行时间；需覆盖 PowerShell 冷启动。 */
+const WM_COPY_SCRIPT_TIMEOUT_MS = 2000
 /** 哨兵回读校验不一致时的重试次数。 */
 const SENTINEL_VERIFY_RETRY_COUNT = 1
+
+/** 进程内 AX 调用结果；只有 unavailable 允许回退旧 CLI helper。 */
+type MacosAxAddonOutcome<T> =
+  | { state: 'completed'; value: T }
+  | { state: 'unavailable'; failure: MacosAxAddonLoadFailure }
+  | { state: 'failed'; reason: 'aborted' | 'timeout' | 'error' }
+
+/**
+ * 将 addon 加载失败分类转换为固定日志标签。
+ * @param failure addon 加载失败分类。
+ * @returns 可安全写入日志的固定标签。
+ * @author zhenghq
+ */
+function resolveMacosAxAddonFailureLabel(failure: MacosAxAddonLoadFailure): string {
+  if (failure === 'missing') return 'addon-missing'
+  if (failure === 'load-error') return 'addon-load-error'
+  return 'addon-invalid-export'
+}
+
+/**
+ * 在固定超时与取消信号约束下执行进程内 AX 操作。
+ *
+ * Node-API 工作线程本身无法取消，因此超时或中止后只放弃等待，不再次执行
+ * 同一 AX 动作。调用方仅在返回 unavailable 时回退 CLI helper，避免重复 AXPress。
+ * @param operation 用于脱敏日志的操作名。
+ * @param invoke 实际调用 addon 的函数。
+ * @param signal 可选的取消信号。
+ * @param timeoutMs 最长等待时间（毫秒）。
+ * @returns 完成、addon 不可用或调用失败的结构化结果。
+ * @author zhenghq
+ */
+async function runMacosAxAddonOperation<T>(
+  operation: 'read' | 'copy' | 'enhance',
+  invoke: (addon: MacosAxAddon) => Promise<T>,
+  signal?: AbortSignal,
+  timeoutMs = SELECTION_INSPECTION_TIMEOUT_MS
+): Promise<MacosAxAddonOutcome<T>> {
+  const addon = macosAxAddonLoader.load()
+  if (!addon) {
+    const failure = macosAxAddonLoader.getLastFailure() ?? 'missing'
+    console.log(
+      `[capture] macos-ax-addon operation=${operation} status=unavailable ` +
+      `reason=${resolveMacosAxAddonFailureLabel(failure)} fallback=helper-fallback elapsedMs=0`
+    )
+    return { state: 'unavailable', failure }
+  }
+  if (signal?.aborted) return { state: 'failed', reason: 'aborted' }
+
+  let timeout: NodeJS.Timeout | undefined
+  let handleAbort: (() => void) | undefined
+  const interrupted = new Promise<MacosAxAddonOutcome<T>>((resolve) => {
+    timeout = setTimeout(() => resolve({ state: 'failed', reason: 'timeout' }), timeoutMs)
+    handleAbort = () => resolve({ state: 'failed', reason: 'aborted' })
+    signal?.addEventListener('abort', handleAbort, { once: true })
+  })
+
+  try {
+    return await Promise.race([
+      Promise.resolve()
+        .then(() => invoke(addon))
+        .then(
+          (value): MacosAxAddonOutcome<T> => ({ state: 'completed', value }),
+          (): MacosAxAddonOutcome<T> => ({ state: 'failed', reason: 'error' })
+        ),
+      interrupted
+    ])
+  } finally {
+    if (timeout) clearTimeout(timeout)
+    if (handleAbort) signal?.removeEventListener('abort', handleAbort)
+  }
+}
 
 /**
  * 将取词上下文转换为窗口激活模块可消费的快照。
@@ -150,6 +263,165 @@ async function activateWindowBeforeCopy(
   }
 }
 
+/** 按 PID 复用正在进行的 Chromium AX 增强请求，避免并发重复设置属性。 */
+const chromiumAxEnhancementRequests = new Map<number, Promise<boolean>>()
+/** 已成功增强的 Chromium PID；进程退出前不再重复请求，避免重置 2 秒防抖。 */
+const chromiumAxEnhancementsAccepted = new Set<number>()
+
+/**
+ * 等待指定时长，并在取消信号触发时立即结束等待。
+ * @param delayMs 等待时长（毫秒）。
+ * @param signal 可选的取消信号。
+ * @returns 等待结束后的 Promise。
+ * @author zhenghq
+ */
+function waitForAbortableDelay(delayMs: number, signal?: AbortSignal): Promise<void> {
+  if (delayMs <= 0 || signal?.aborted) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    let settled = false
+    const timer = setTimeout(finish, delayMs)
+
+    /**
+     * 清理定时器与取消监听并结束等待。
+     * @returns 无返回值。
+     * @author zhenghq
+     */
+    function finish(): void {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', finish)
+      resolve()
+    }
+
+    signal?.addEventListener('abort', finish, { once: true })
+    if (signal?.aborted) finish()
+  })
+}
+
+/**
+ * 通过 AX helper 为 Chromium 请求完整辅助功能树。
+ * 同一 PID 的并发请求复用同一个 Promise，成功后不再重复设置属性；
+ * 属性生效可能有约 2 秒延迟，因此调用方不得同步等待增强完成。
+ * @param pid 目标应用进程号。
+ * @param signal 用于在取词失效后中止 helper 的取消信号。
+ * @returns 系统接受属性时返回 true。
+ * @author zhenghq
+ */
+async function performChromiumEnhancedAx(
+  pid: number,
+  signal?: AbortSignal
+): Promise<boolean> {
+  if (chromiumAxEnhancementsAccepted.has(pid)) return true
+  const inFlight = chromiumAxEnhancementRequests.get(pid)
+  if (inFlight) return inFlight
+
+  const request = requestChromiumEnhancedAx(pid, signal)
+  chromiumAxEnhancementRequests.set(pid, request)
+  try {
+    return await request
+  } finally {
+    chromiumAxEnhancementRequests.delete(pid)
+  }
+}
+
+/**
+ * 实际调用 helper 设置 Chromium AX 增强属性。
+ * @param pid 目标应用进程号。
+ * @param signal 用于在取词失效后中止 helper 的取消信号。
+ * @returns 系统接受属性时返回 true。
+ * @author zhenghq
+ */
+async function requestChromiumEnhancedAx(
+  pid: number,
+  signal?: AbortSignal
+): Promise<boolean> {
+  const addonOutcome = await performMacosAxEnhancementViaAddon(pid, signal)
+  if (addonOutcome.state === 'completed') {
+    const result = addonOutcome.value
+    console.log(
+      `[capture] chromium-enhanced-ax enhancedAx=${result.accepted ? 'enhanced-ui' : 'rejected'} ` +
+      `mode=${result.mode} pid=${pid}` +
+      (result.reason ? ` reason=${result.reason}` : '')
+    )
+    if (result.accepted) chromiumAxEnhancementsAccepted.add(pid)
+    return result.accepted
+  }
+  if (addonOutcome.state === 'failed') {
+    console.log(
+      `[capture] chromium-enhanced-ax enhancedAx=rejected mode=none pid=${pid} ` +
+      `reason=addon-${addonOutcome.reason}`
+    )
+    return false
+  }
+
+  const helperPath = resolveMacosAxReaderPath({
+    resourcesPath: typeof process.resourcesPath === 'string' && process.resourcesPath
+      ? process.resourcesPath
+      : undefined
+  })
+  if (!helperPath) return false
+  try {
+    const { stdout } = await execFileP(
+      helperPath,
+      ['--enhance', String(pid)],
+      { timeout: SELECTION_INSPECTION_TIMEOUT_MS, signal }
+    )
+    const result = parseMacosAxEnhancementOutput(stdout)
+    console.log(
+      `[capture] chromium-enhanced-ax enhancedAx=${result.accepted ? 'enhanced-ui' : 'rejected'} ` +
+      `mode=${result.mode} pid=${pid}` +
+      (result.reason ? ` reason=${result.reason}` : '')
+    )
+    if (result.accepted) chromiumAxEnhancementsAccepted.add(pid)
+    return result.accepted
+  } catch {
+    console.log(
+      `[capture] chromium-enhanced-ax enhancedAx=rejected mode=none pid=${pid} reason=helper-error`
+    )
+    return false
+  }
+}
+
+/**
+ * 通过主进程 N-API addon 为 Chromium 请求完整辅助功能树。
+ * @param pid 目标应用进程号。
+ * @param signal 用于在请求失效后停止等待的取消信号。
+ * @returns addon 结果；addon 不可用时由调用方回退旧 helper。
+ * @author zhenghq
+ */
+async function performMacosAxEnhancementViaAddon(
+  pid: number,
+  signal?: AbortSignal
+): Promise<MacosAxAddonOutcome<MacosAxEnhancementResult>> {
+  return runMacosAxAddonOperation(
+    'enhance',
+    (addon) => addon.enhanceAccessibility(pid),
+    signal
+  )
+}
+
+/**
+ * 为已记录为源窗口的 Chromium/Electron 应用后台预热 AX 树。
+ * 通过 bundle id 快速路径或进程可执行文件探测识别 Chromium 内核；调用后立即
+ * 返回，不阻塞划词入口或窗口快照。探测失败时静默跳过，不影响普通 AX 与复制兜底。
+ * @param bundleId 源应用 bundle id。
+ * @param pid 源应用进程号。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+export function warmChromiumAccessibility(bundleId?: string, pid?: number): void {
+  if (process.platform !== 'darwin' || pid === undefined) return
+  void chromiumProcessDetector
+    .isChromiumLikeProcess(bundleId, pid)
+    .then((chromiumLike) => {
+      if (chromiumLike) void performChromiumEnhancedAx(pid)
+    })
+    .catch(() => {
+      // 进程探测属于优化路径，失败时保持普通 AX + 受控复制兜底。
+    })
+}
+
 /**
  * Windows 常驻 UIA helper 宿主单例；非 Windows 平台或 helper 不存在时为 null。
  * 惰性初始化，首次调用 readSelectionByNative 时才创建。
@@ -209,12 +481,34 @@ function withWindowDiagnostics(
 }
 
 /**
+ * 判断原生直读结果是否可作为本次取词的可靠文本。
+ *
+ * 无窗口上下文的旧调用仍接受 PRESENT；一旦调用方提供窗口编号或边界，
+ * 就必须由 helper 精确匹配目标窗口，禁止把系统级焦点或应用级回退读到的
+ * 同进程其它窗口文本误当成当前选区。
+ * @param native 原生直读结果。
+ * @param context 本次取词的源窗口上下文。
+ * @returns 结果非空且窗口约束满足时返回 true。
+ * @author zhenghq
+ */
+function isTrustedNativeSelection(
+  native: NativeSelectionReadResult | null | undefined,
+  context?: SelectionCaptureContext
+): boolean {
+  if (!native || native.status !== 'present' || !native.text.trim()) return false
+  const hasWindowContext = context?.windowNumber !== undefined || context?.bounds !== undefined
+  if (!hasWindowContext) return true
+  return native.windowLocate === 'exact' && native.windowMatched === true
+}
+
+/**
  * macOS 常驻 AX helper 直读：调用预编译的 macos-ax-reader 二进制读取选区文本。
  * 传入窗口编号或边界时优先读取该窗口内焦点元素的选区；无效窗口由 helper 回退旧路径。
  * @param signal 用于在请求失效后中止子进程的取消信号。
  * @param windowNumber 可选目标窗口编号。
  * @param pid 可选目标进程号；与窗口编号同时传入时绕过短暂焦点漂移。
  * @param bounds 可选目标窗口边界；窗口编号在 AX 中缺失时用于二级匹配。
+ * @param selectionPoint 本次划选的固定屏幕坐标。
  * @param titleFingerprint 可选窗口标题哈希指纹；用于消除同边界窗口歧义。
  * @returns 直读结果；helper 不存在或不可用时返回 null 以触发降级。
  * @author zhenghq
@@ -224,8 +518,20 @@ async function readSelectionViaMacosHelper(
   windowNumber?: number,
   pid?: number,
   bounds?: SelectionCaptureContext['bounds'],
-  titleFingerprint?: string
+  titleFingerprint?: string,
+  selectionPoint?: SelectionCaptureContext['selectionPoint']
 ): Promise<NativeSelectionReadResult | null> {
+  const addonOutcome = await readSelectionViaMacosAxAddon(
+    signal,
+    windowNumber,
+    pid,
+    bounds,
+    titleFingerprint,
+    selectionPoint
+  )
+  if (addonOutcome.state === 'completed') return addonOutcome.value
+  if (addonOutcome.state === 'failed') return null
+
   const helperPath = resolveMacosAxReaderPath({
     resourcesPath: typeof process.resourcesPath === 'string' && process.resourcesPath
       ? process.resourcesPath
@@ -243,7 +549,8 @@ async function readSelectionViaMacosHelper(
           windowNumber === undefined ? '-' : String(windowNumber),
           pid === undefined ? '-' : String(pid),
           bounds === undefined ? '-' : JSON.stringify(bounds),
-          titleFingerprint ?? '-'
+          titleFingerprint ?? '-',
+          selectionPoint === undefined ? '-' : JSON.stringify(selectionPoint)
         ]
     const { stdout, stderr } = await execFileP(
       helperPath,
@@ -251,16 +558,19 @@ async function readSelectionViaMacosHelper(
       { timeout: SELECTION_INSPECTION_TIMEOUT_MS, signal }
     )
     const windowDiagnostics = parseMacosAxReaderWindowDiagnostic(stderr)
+    const focusStatus = parseMacosAxReaderFocusDiagnostic(stderr)
     console.log(
       `[capture] macos-ax-helper status=${classifyMacosAxHelperStatus(stdout)} ` +
       `elapsedMs=${Date.now() - startedAt} fallback=false ` +
       `windowLocate=${windowDiagnostics.windowLocate ?? 'unknown'} ` +
       `windowCount=${windowDiagnostics.windowCount ?? 'unknown'} ` +
-      `windowMatched=${windowDiagnostics.windowMatched ?? 'unknown'}`
+      `windowMatched=${windowDiagnostics.windowMatched ?? 'unknown'} ` +
+      `focus=${focusStatus ?? 'unknown'}`
     )
     return {
       ...parseNativeSelectionReadOutput(stdout),
-      ...windowDiagnostics
+      ...windowDiagnostics,
+      focusStatus
     }
   } catch (error) {
     console.log(
@@ -272,20 +582,83 @@ async function readSelectionViaMacosHelper(
 }
 
 /**
+ * 通过主进程 N-API addon 读取 AX 选区。
+ * @param signal 用于在请求失效后停止等待的取消信号。
+ * @param windowNumber 可选目标窗口编号。
+ * @param pid 可选目标进程号。
+ * @param bounds 可选目标窗口边界。
+ * @param selectionPoint 本次划选的固定屏幕坐标。
+ * @param titleFingerprint 可选窗口标题哈希指纹。
+ * @returns addon 结果；addon 不可用时由调用方回退旧 helper。
+ * @author zhenghq
+ */
+async function readSelectionViaMacosAxAddon(
+  signal?: AbortSignal,
+  windowNumber?: number,
+  pid?: number,
+  bounds?: SelectionCaptureContext['bounds'],
+  titleFingerprint?: string,
+  selectionPoint?: SelectionCaptureContext['selectionPoint']
+): Promise<MacosAxAddonOutcome<NativeSelectionReadResult>> {
+  const startedAt = Date.now()
+  const outcome = await runMacosAxAddonOperation(
+    'read',
+    (addon) => addon.readSelection({
+      windowNumber,
+      pid,
+      bounds,
+      titleFingerprint,
+      selectionPoint
+    }),
+    signal
+  )
+  if (outcome.state === 'completed') {
+    const result = outcome.value
+    console.log(
+      `[capture] macos-ax-addon operation=read status=${result.status.toUpperCase()} ` +
+      `elapsedMs=${Date.now() - startedAt} fallback=false ` +
+      `windowLocate=${result.windowLocate ?? 'unknown'} ` +
+      `windowCount=${result.windowCount ?? 'unknown'} ` +
+      `windowMatched=${result.windowMatched ?? 'unknown'} ` +
+      `focus=${result.focusStatus ?? 'unknown'}` +
+      (result.reason ? ` reason=${result.reason}` : '')
+    )
+  } else if (outcome.state === 'failed') {
+    console.log(
+      `[capture] macos-ax-addon operation=read status=UNKNOWN ` +
+      `elapsedMs=${Date.now() - startedAt} fallback=false reason=${outcome.reason}`
+    )
+  }
+  return outcome
+}
+
+/**
  * Windows 常驻 helper 直读：通过 nativeReaderHost 向 UIA helper 发送取词请求。
- * @param signal 用于在请求失效后中止的取消信号（当前未直连子进程，仅占位）。
+ * @param signal 用于在请求失效后立即回收阻塞 helper 的取消信号。
  * @returns 直读结果；helper 不存在或不可用时返回 null 以触发降级。
  * @author zhenghq
  */
 async function readSelectionViaWindowsHelper(signal?: AbortSignal): Promise<NativeSelectionReadResult | null> {
-  void signal
   const host = getWindowsReaderHost()
   if (!host) return null
+  const startedAt = Date.now()
   try {
-    const result = await host.readSelection()
+    const result = await host.readSelection(signal, NATIVE_DIRECT_READ_TIMEOUT_MS)
+    console.log(
+      `[capture] windows-uia status=${result.status} elapsedMs=${Date.now() - startedAt} ` +
+      `fallback=${result.status !== 'present'}`
+    )
+    if (result.reason === 'helper-disabled') return null
     return convertHelperResult(result)
-  } catch {
-    return null
+  } catch (error) {
+    const reason = signal?.aborted ? 'helper-aborted'
+      : error instanceof Error && /timeout/iu.test(error.message) ? 'helper-timeout' : 'helper-error'
+    console.log(
+      `[capture] windows-uia status=unknown reason=${reason} ` +
+      `elapsedMs=${Date.now() - startedAt} fallback=true`
+    )
+    // 已执行过 UIA 的失败不能再次冷启动脚本查询同一 API，否则短预算形同虚设。
+    return { status: 'unknown', text: '', reason }
   }
 }
 
@@ -441,7 +814,8 @@ export async function readSelectionByNative(
         context?.windowNumber,
         context?.pid,
         context?.bounds,
-        context?.titleFingerprint
+        context?.titleFingerprint,
+        context?.selectionPoint
       )
       if (helperResult) return withWindowDiagnostics(helperResult, context)
       const { stdout } = await execFileP(
@@ -491,6 +865,8 @@ async function readSelectionByNativeWithRetry(
   let result = await readSelectionByNative(signal, context)
   for (let attempt = 1; attempt < NATIVE_SELECTION_RETRY_COUNT; attempt += 1) {
     if (signal?.aborted || (result.status === 'present' && result.text.trim())) return result
+    // 阻塞或失败的 UIA 不属于选区刚建立的同步延迟，不应在后台预取中立即重试。
+    if (process.platform === 'win32' && /^helper-(?:timeout|error|aborted)$/u.test(result.reason ?? '')) return result
     await sleep(NATIVE_SELECTION_RETRY_DELAY_MS)
     if (signal?.aborted) return result
     result = await readSelectionByNative(signal, context)
@@ -499,14 +875,15 @@ async function readSelectionByNativeWithRetry(
 }
 
 /**
- * 检测当前应用是否已获得「辅助功能」权限，并在 macOS 未授权时触发系统授权提示。
+ * 检测当前应用是否已获得「辅助功能」权限，并按需触发 macOS 系统授权提示。
+ * @param prompt 未授权时是否触发系统授权提示；轮询恢复流程必须传 false 避免重复弹窗。
  * @returns 是否已获得辅助功能权限。
  * @author zhenghq
  */
-export async function checkAccessibilityPermission(): Promise<boolean> {
+export async function checkAccessibilityPermission(prompt = true): Promise<boolean> {
   const strategy = resolveSelectionCaptureStrategy(process.platform)
   if (strategy === 'macos-command-copy') {
-    return systemPreferences.isTrustedAccessibilityClient(true)
+    return systemPreferences.isTrustedAccessibilityClient(prompt)
   }
   return strategy !== 'unsupported'
 }
@@ -621,22 +998,42 @@ async function tryWmCopyPoll(
   timeoutMs: number,
   sentinel: string
 ): Promise<string | null> {
-  if (process.platform !== 'win32') return null
+  if (process.platform !== 'win32' || signal?.aborted) return null
+  const startedAt = Date.now()
   try {
-    // 通过 PowerShell 向焦点控件发送 WM_COPY。
+    // 直接查询前台线程焦点 HWND，不重复调用可能挂起的 UI Automation。
+    // PowerShell 的反斜杠不转义引号，C# 定义必须放在单引号字符串中。
     const psScript = [
-      'Add-Type -AssemblyName UIAutomationClient',
-      '$element = [System.Windows.Automation.AutomationElement]::FocusedElement',
-      "if ($null -eq $element) { exit 1 }",
-      '$hwnd = [IntPtr]::Zero',
-      'try { $hwnd = [IntPtr]::new($element.GetCurrentPropertyValue([System.Windows.Automation.AutomationElement]::NativeWindowHandleProperty)) } catch {}',
+      "$ErrorActionPreference = 'Stop'",
+      `Add-Type -Namespace User32 -Name User32 -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+      [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+      [StructLayout(LayoutKind.Sequential)] public struct GUITHREADINFO {
+        public uint cbSize; public uint flags;
+        public IntPtr hwndActive; public IntPtr hwndFocus; public IntPtr hwndCapture;
+        public IntPtr hwndMenuOwner; public IntPtr hwndMoveSize; public IntPtr hwndCaret;
+        public int left; public int top; public int right; public int bottom;
+      }
+      [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+      public static extern bool GetGUIThreadInfo(uint threadId, ref GUITHREADINFO info);
+      [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam, uint fuFlags, uint uTimeout, ref IntPtr lpdwResult);'`,
+      '$foreground = [User32.User32]::GetForegroundWindow()',
+      'if ($foreground -eq [IntPtr]::Zero) { exit 1 }',
+      '[uint32]$targetPid = 0',
+      '$threadId = [User32.User32]::GetWindowThreadProcessId($foreground, [ref]$targetPid)',
+      'if ($threadId -eq 0) { exit 1 }',
+      '$guiInfo = New-Object User32.User32+GUITHREADINFO',
+      '$guiInfo.cbSize = [System.Runtime.InteropServices.Marshal]::SizeOf($guiInfo)',
+      'if (-not [User32.User32]::GetGUIThreadInfo($threadId, [ref]$guiInfo)) { exit 1 }',
+      '$hwnd = $guiInfo.hwndFocus',
       'if ($hwnd -eq [IntPtr]::Zero) { exit 1 }',
-      '[User32]::SendMessageTimeout($hwnd, 0x0301, [IntPtr]::Zero, [IntPtr]::Zero, 0x0001, 500, [ref]([IntPtr]::Zero)) | Out-Null',
-      'Add-Type -Namespace User32 -Name User32 -MemberDefinition "[DllImport(\"user32.dll\")] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam, uint fuFlags, uint uTimeout, ref IntPtr lpdwResult);"'
+      // SMTO_ABORTIFHUNG：目标窗口挂起时立即放弃并回退全局 Ctrl+C；SMTO_BLOCK 会被挂起窗口拖满超时。
+      '$copyResult = [IntPtr]::Zero',
+      '$sent = [User32.User32]::SendMessageTimeout($hwnd, 0x0301, [IntPtr]::Zero, [IntPtr]::Zero, 0x0002, 500, [ref]$copyResult)',
+      'if ($sent -eq [IntPtr]::Zero) { exit 1 }'
     ].join('\n')
     await execFileP('powershell.exe', [
       '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psScript
-    ], { timeout: WM_COPY_TIMEOUT_MS, windowsHide: true, signal })
+    ], { timeout: WM_COPY_SCRIPT_TIMEOUT_MS, windowsHide: true, signal })
 
     // 轮询剪贴板，等待 WM_COPY 写入内容。
     const start = Date.now()
@@ -645,8 +1042,13 @@ async function tryWmCopyPoll(
       if (current !== sentinel && current.trim()) return current
       await sleep(40)
     }
+    console.log(`[capture] windows-wm-copy status=no-text elapsedMs=${Date.now() - startedAt} fallback=true`)
   } catch {
     // WM_COPY 不可用或超时，返回 null 让调用方回退到全局 Ctrl+C。
+    console.log(
+      `[capture] windows-wm-copy status=${signal?.aborted ? 'aborted' : 'unavailable'} ` +
+      `elapsedMs=${Date.now() - startedAt} fallback=true`
+    )
   }
   return null
 }
@@ -711,6 +1113,20 @@ async function performMacosAxCopy(pid: number, signal?: AbortSignal): Promise<Ma
   if (process.platform !== 'darwin' || !Number.isInteger(pid) || pid <= 0 || signal?.aborted) {
     return 'unavailable'
   }
+  const addonOutcome = await performMacosAxCopyViaAddon(pid, signal)
+  if (addonOutcome.state === 'completed') {
+    const status = addonOutcome.value
+    console.log(`[capture] ax-copy-menu status=${status} elapsedMs=0 source=addon`)
+    return status
+  }
+  if (addonOutcome.state === 'failed') {
+    console.log(
+      `[capture] ax-copy-menu status=unknown elapsedMs=0 source=addon ` +
+      `reason=${addonOutcome.reason}`
+    )
+    return 'unknown'
+  }
+
   const helperPath = resolveMacosAxReaderPath({
     resourcesPath: typeof process.resourcesPath === 'string' && process.resourcesPath
       ? process.resourcesPath
@@ -740,6 +1156,24 @@ async function performMacosAxCopy(pid: number, signal?: AbortSignal): Promise<Ma
   }
 }
 
+/**
+ * 通过主进程 N-API addon 执行目标应用的原生 Command+C 菜单动作。
+ * @param pid 目标应用进程号。
+ * @param signal 用于在请求失效后停止等待的取消信号。
+ * @returns addon 结果；addon 不可用时由调用方回退旧 helper。
+ * @author zhenghq
+ */
+async function performMacosAxCopyViaAddon(
+  pid: number,
+  signal?: AbortSignal
+): Promise<MacosAxAddonOutcome<MacosAxCopyStatus>> {
+  return runMacosAxAddonOperation(
+    'copy',
+    (addon) => addon.performCopy(pid),
+    signal
+  )
+}
+
 
 /**
  * 通过模拟复制快捷键从剪贴板读取当前选中文字，并在用户未主动复制时恢复取词前的剪贴板内容。
@@ -754,6 +1188,16 @@ async function captureByCopy(
   context?: SelectionCaptureContext
 ): Promise<SelectionCaptureOutcome> {
   const captureStartedAt = Date.now()
+  // Chrome/Chromium 最近一次 AX 直读是否无法确认目标窗口或焦点可读。
+  let chromeAxUnavailable = false
+  // 本轮是否明确观察到源应用 AX 接口被系统禁用（AXError -25211）。
+  let apiDisabledDetected = false
+  // 最近一次 AX 菜单复制状态，用于区分应用未提供菜单与系统无法读取菜单。
+  let menuItem: MacosAxCopyStatus = 'unknown'
+  // 当前失败阶段；只用于脱敏诊断，不参与非 Chrome 平台决策。
+  let failurePhase: 'ax-read' | 'menu-copy' | 'shortcut-copy' | 'clipboard' = 'clipboard'
+  // Chromium 增强 AX 设置结果；none 表示本轮未尝试。
+  let enhancedAx: 'none' | 'enhanced-ui' | 'rejected' = 'none'
   const windowActivation = await activateWindowBeforeCopy(context)
   if (signal?.aborted) return { text: '' }
   // 无法再次确认源窗口时不得继续写哨兵或注入 Cmd+C：同进程的微信/Chrome
@@ -784,19 +1228,109 @@ async function captureByCopy(
   // 触碰剪贴板，避免为了兜底取词再次拉长取词链路或覆盖用户剪贴板。
   if (process.platform === 'darwin' && !signal?.aborted) {
     const nativeStartedAt = Date.now()
-    const native = await readSelectionViaMacosHelper(
+    let native = await readSelectionViaMacosHelper(
       signal,
       context?.windowNumber,
       context?.pid,
       context?.bounds,
-      context?.titleFingerprint
+      context?.titleFingerprint,
+      context?.selectionPoint
     )
-    const nativeStatus = native?.status ?? 'unknown'
+    let nativeStatus = native?.status ?? 'unknown'
+    if (native?.reason === 'api-disabled') apiDisabledDetected = true
+    if (nativeStatus === 'unknown' || native?.windowMatched === false) {
+      chromeAxUnavailable = true
+      failurePhase = 'ax-read'
+      // Chromium 首次 AX UNKNOWN 常见原因是辅助功能树未启用；这里只做一次
+      // 可取消短探测。完整 AX 模式有约 2 秒防抖，本轮不等待它，未命中立即
+      // 进入受控 Cmd+C 兜底；后续取词会复用已预热的 AX 树。
+      if (context?.pid !== undefined && !signal?.aborted) {
+        const chromiumLike = await chromiumProcessDetector.isChromiumLikeProcess(
+          context.bundleId,
+          context.pid
+        )
+        if (chromiumLike && !signal?.aborted) {
+          const accepted = await performChromiumEnhancedAx(context.pid, signal)
+          enhancedAx = accepted ? 'enhanced-ui' : 'rejected'
+          for (let attempt = 0;
+               attempt < CHROMIUM_AX_ENHANCE_RETRY_COUNT && !signal?.aborted;
+               attempt += 1) {
+            await waitForAbortableDelay(CHROMIUM_AX_ENHANCE_RETRY_DELAY_MS, signal)
+            if (signal?.aborted) break
+            const retried = await readSelectionViaMacosHelper(
+              signal,
+              context?.windowNumber,
+              context.pid,
+              context?.bounds,
+              context?.titleFingerprint,
+              context?.selectionPoint
+            )
+            const retriedStatus = retried?.status ?? 'unknown'
+            if (retried?.reason === 'api-disabled') apiDisabledDetected = true
+            console.log(
+              `[capture] post-enhance-native-read status=${retriedStatus} ` +
+              `attempt=${attempt + 1} elapsedMs=${Date.now() - nativeStartedAt}`
+            )
+            if (isTrustedNativeSelection(retried, context)) {
+              native = retried
+              nativeStatus = retriedStatus
+              break
+            }
+            nativeStatus = retriedStatus
+          }
+        }
+      }
+      // Safari 等应用的后台窗口可以 raise，但 AXFocusedUIElement 不可读。
+      // 首次直读仍未可信时，按源进程激活应用并重新确认同一目标窗口，再做
+      // 一次有界重读。最终结果仍走统一可信判断，避免读到同进程其它窗口。
+      if (context?.pid !== undefined && !signal?.aborted &&
+          !isTrustedNativeSelection(native, context)) {
+        const snapshot = toWindowSnapshot(context)
+        if (snapshot) {
+          const applicationRetry = await retryMacosNativeSelectionAfterApplicationActivation(
+            native,
+            {
+              isTrustedSelection: (result) => isTrustedNativeSelection(result, context),
+              isAborted: () => signal?.aborted === true,
+              activateAndConfirmWindow: () => activateMacosApplicationAndConfirmWindow(snapshot, {
+                activateApplication: activateMacosApplication,
+                enumerateWindows: enumerateMacosWindows,
+                now: Date.now,
+                sleep
+              }),
+              readSelection: () => readSelectionViaMacosHelper(
+                signal,
+                context.windowNumber,
+                context.pid,
+                context.bounds,
+                context.titleFingerprint,
+                context.selectionPoint
+              )
+            }
+          )
+          console.log(
+            `[capture] post-application-activate-native-read ` +
+            `status=${applicationRetry.result?.status ?? 'unknown'} ` +
+            `activation=${applicationRetry.activation?.outcome ?? 'skipped'} ` +
+            `elapsedMs=${Date.now() - nativeStartedAt}`
+          )
+          const retried = applicationRetry.result
+          if (retried && isTrustedNativeSelection(retried, context)) {
+            native = retried
+            nativeStatus = retried.status
+            if (retried.reason === 'api-disabled') apiDisabledDetected = true
+          } else if (retried) {
+            nativeStatus = retried.status
+            if (retried.reason === 'api-disabled') apiDisabledDetected = true
+          }
+        }
+      }
+    }
     console.log(
       `[capture] post-activate-native-read status=${nativeStatus} ` +
       `elapsedMs=${Date.now() - nativeStartedAt}`
     )
-    if (native?.status === 'present' && native.text.trim()) {
+    if (native && isTrustedNativeSelection(native, context)) {
       console.log(
         `[capture] copy-finish status=native-read textLength=${native.text.length} ` +
         `elapsedMs=${Date.now() - captureStartedAt}`
@@ -898,7 +1432,6 @@ async function captureByCopy(
   // 本轮模拟复制事件是否被全局事件钩子观测到。
   // undefined 表示未启用事件观测，不能等同于“已观测但未收到事件”。
   let syntheticCopyObserved: boolean | undefined
-
   /**
    * 发送一次复制快捷键，并在观测窗口内区分内部模拟复制与用户主动复制。
    * @param retryTargetPid 重试时用于定向注入的源进程号；首轮省略以保持全局注入。
@@ -906,6 +1439,7 @@ async function captureByCopy(
    * @author zhenghq
    */
   const injectCopyShortcut = async (retryTargetPid?: number): Promise<void> => {
+    if (signal?.aborted) return
     /**
      * 实际注入一次复制快捷键并记录诊断日志。
      * @param observed 本次注入是否登记了内部模拟复制观测。
@@ -917,7 +1451,7 @@ async function captureByCopy(
         await simulateCopy(retryTargetPid)
         copyAttempts += 1
         console.log(
-          `[capture] copy-shortcut-sent attempt=${copyAttempts} observed=${observed} ` +
+          `[capture] copy-shortcut-sent attempt=${copyAttempts} expectationRegistered=${observed} ` +
           `elapsedMs=${Date.now() - captureStartedAt}`
         )
       } catch (error) {
@@ -937,14 +1471,21 @@ async function captureByCopy(
       return
     }
 
-    // 只有登记观测窗口后才能把状态视为已知；先置 false 可避免首次未收到事件时
-    // 仍保留 undefined，从而丢失真实的 event tap 故障信号。
-    syntheticCopyObserved = false
+    // 只有登记观测窗口后才能把状态视为已知；仅首次置 false 可避免首次未收到
+    // 事件时仍保留 undefined，同时防止后续观测窗口漏事件覆写已成功观测的结果。
+    if (syntheticCopyObserved === undefined) {
+      syntheticCopyObserved = false
+    }
     const expectation = copyShortcutGuard.expectSyntheticCopyShortcut()
     try {
       await sendCopyShortcut(true)
     } finally {
-      syntheticCopyObserved = (await expectation.finish()) || syntheticCopyObserved
+      // 同一轮可能注入多次，任一次观测到事件都足以证明 event tap 正常。
+      syntheticCopyObserved = (await expectation.finish()) || syntheticCopyObserved === true
+      console.log(
+        `[capture] copy-event eventObserved=${syntheticCopyObserved} ` +
+        `elapsedMs=${Date.now() - captureStartedAt}`
+      )
     }
   }
 
@@ -957,6 +1498,7 @@ async function captureByCopy(
         text = wmCopyText
       }
     }
+    if (signal?.aborted) return { text: '' }
 
     if (!text) {
       /**
@@ -993,7 +1535,58 @@ async function captureByCopy(
           !copyShortcutGuard.hasExternalCopySince(externalCopyVersion) &&
           context?.pid !== undefined
         ) {
-          axCopyPerformed = (await performMacosAxCopy(context.pid, signal)) === 'performed'
+          menuItem = await performMacosAxCopy(context.pid, signal)
+          axCopyPerformed = menuItem === 'performed'
+          if (menuItem === 'unavailable') failurePhase = 'menu-copy'
+        }
+      }
+
+      // Chrome/Chromium 在 AX 树不可读且菜单无法读取时，快捷键大概率不会被
+      // 目标窗口消费。这里在菜单尝试后安全停止本轮盲发，避免继续放大等待。
+      const shouldBlockChromiumShortcut = process.platform === 'darwin' &&
+        isChromiumBundleId(context?.bundleId) &&
+        chromeAxUnavailable &&
+        menuItem === 'unavailable'
+      if (shouldBlockChromiumShortcut) {
+        // 豆包等页面会拦截 Cmd+C（copy 事件 preventDefault）并自行异步写剪贴板，
+        // 首轮轮询经常等不到写入。门禁禁止继续盲发快捷键，这里只做一次有界
+        // 迟读等待晚到写入；不注入按键、不重写哨兵，避免放大剪贴板改写窗口。
+        const lateSettleStart = Date.now()
+        while (
+          !signal?.aborted &&
+          Date.now() - lateSettleStart < CHROMIUM_LATE_SETTLE_TIMEOUT_MS
+        ) {
+          await sleep(CHROMIUM_LATE_SETTLE_POLL_INTERVAL_MS)
+          text = clipboard.readText()
+          hasImage = !clipboard.readImage().isEmpty()
+          if (hasClipboardCaptureCompleted(text, hasImage, sentinel)) break
+        }
+        console.log(
+          `[capture] copy-late-settle ` +
+          `hit=${hasClipboardCaptureCompleted(text, hasImage, sentinel)} ` +
+          `elapsedMs=${Date.now() - captureStartedAt}`
+        )
+        // 迟读仍未命中才返回 AX 不可用失败；命中时放行到稳定期与成功返回，
+        // 不再进入后续盲发重试轮次。
+        if (!hasClipboardCaptureCompleted(text, hasImage, sentinel)) {
+          const failureReason: SelectionFailureReason =
+            apiDisabledDetected ? 'api-disabled' : 'timeout'
+          console.log(
+            `[capture] copy-finish status=chromium-ax-unavailable phase=ax-read|menu-copy ` +
+            `menu=${menuItem} elapsedMs=${Date.now() - captureStartedAt}`
+          )
+          return {
+            text: '',
+            reason: failureReason,
+            diagnostics: {
+              level: 'failed',
+              reason: failureReason,
+              ...(syntheticCopyObserved === undefined ? {} : { copyObserved: syntheticCopyObserved }),
+              windowLocate: windowActivation?.outcome,
+              windowCount: windowActivation?.windowCount,
+              windowMatched: windowActivation?.windowMatched
+            }
+          }
         }
       }
 
@@ -1014,16 +1607,23 @@ async function captureByCopy(
             `[capture] copy-fallback-retry retry=${copyRetries} ` +
             `timeoutMs=${plan.retryTimeoutMs} elapsedMs=${Date.now() - captureStartedAt}`
           )
-          if (!axCopyPerformed) {
-            // 盲重试前重写哨兵，确保上一轮残留内容不会让重试误判为已捕获。
-            // AX 已执行时不得重写，否则可能覆盖应用刚异步写入的复制结果。
-            clipboard.clear()
-            clipboard.writeText(sentinel)
-            const retrySentinelFailure = verifySentinelWrite()
-            if (retrySentinelFailure) return retrySentinelFailure
-            await injectCopyShortcut(context?.pid)
+          // 上一轮最后一次轮询读取与超时判定之间存在空窗，应用可能刚异步写入
+          // 复制结果。与 macOS AX 复制路径的约束一致：补读命中时不得重写哨兵、
+          // 不得重复注入，直接按已捕获放行，避免晚到内容被哨兵覆盖而取词超时。
+          text = clipboard.readText()
+          hasImage = !clipboard.readImage().isEmpty()
+          if (!hasClipboardCaptureCompleted(text, hasImage, sentinel)) {
+            if (!axCopyPerformed) {
+              // 盲重试前重写哨兵，确保上一轮残留内容不会让重试误判为已捕获。
+              // AX 已执行时不得重写，否则可能覆盖应用刚异步写入的复制结果。
+              clipboard.clear()
+              clipboard.writeText(sentinel)
+              const retrySentinelFailure = verifySentinelWrite()
+              if (retrySentinelFailure) return retrySentinelFailure
+              await injectCopyShortcut(context?.pid)
+            }
+            await pollForCapture(plan.retryTimeoutMs)
           }
-          await pollForCapture(plan.retryTimeoutMs)
         }
       }
     }
@@ -1094,18 +1694,23 @@ async function captureByCopy(
     }
   }
   if (!text) {
+    const failureReason: SelectionFailureReason = apiDisabledDetected ? 'api-disabled' : 'timeout'
     console.log(
       `[capture] copy-finish status=timeout attempts=${copyAttempts} retries=${copyRetries} ` +
       `${syntheticCopyObserved === undefined ? '' : `copyObserved=${syntheticCopyObserved} `}` +
+      `eventObserved=${syntheticCopyObserved === undefined ? 'unknown' : syntheticCopyObserved} ` +
+      `menuItem=${menuItem} phase=${failurePhase} enhancedAx=${enhancedAx} ` +
       `elapsedMs=${Date.now() - captureStartedAt}`
     )
   return {
     text: '',
-    reason: 'timeout',
+    reason: failureReason,
     diagnostics: {
       level: 'failed',
-      reason: 'timeout',
+      reason: failureReason,
       ...(syntheticCopyObserved === undefined ? {} : { copyObserved: syntheticCopyObserved }),
+      eventObserved: syntheticCopyObserved,
+      phase: failurePhase,
       windowLocate: windowActivation?.outcome,
       windowCount: windowActivation?.windowCount,
       windowMatched: windowActivation?.windowMatched
@@ -1147,7 +1752,7 @@ export async function captureSelectionByNativeOnly(
   // “译”按钮显示期间的后台预取：只做原生直读，不注入复制键、不写剪贴板，
   // 避免在用户尚未点击按钮时干扰前台应用或占用剪贴板。
   const native = await readSelectionByNativeWithRetry(signal, context)
-  if (native.status === 'present' && native.text.trim()) {
+  if (isTrustedNativeSelection(native, context)) {
     return {
       text: native.text,
       diagnostics: {
@@ -1229,8 +1834,12 @@ export async function captureSelection(
 
   // 第一级：平台原生直读，不触碰剪贴板。
   if (plan.supportsNativeRead) {
-    const native = await readSelectionByNative(signal, resolvedContext)
-    if (native.status === 'present' && native.text.trim()) {
+    // Linux 没有复制兜底，直读失败即终局；选区刚建立时主选区可能尚未同步，
+    // 这里复用带短重试的读取入口。有复制兜底的平台保持单次读取，由兜底链路处理。
+    const native = plan.copyFallback
+      ? await readSelectionByNative(signal, resolvedContext)
+      : await readSelectionByNativeWithRetry(signal, resolvedContext)
+    if (isTrustedNativeSelection(native, resolvedContext)) {
       return {
         text: native.text,
         diagnostics: {

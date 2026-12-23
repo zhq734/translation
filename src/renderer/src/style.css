@@ -8,8 +8,8 @@ body {
   width: 100%;
   height: 100%;
   background: transparent;
-  border-radius: 12px;
-  clip-path: inset(0 round 12px);
+  border-radius: var(--radius-window);
+  clip-path: inset(0 round var(--radius-window));
 }
 
 body {
@@ -44,14 +44,52 @@ body {
   height: 100%;
   display: flex;
   flex-direction: column;
+  /* zhenghq：音标卡浮层以弹窗根节点为定位基准。 */
+  position: relative;
   min-height: 0;
+  min-width: 0;
   padding: 4px 18px 12px;
   background: var(--popup-bg);
   border: 1px solid var(--popup-border);
-  border-radius: 12px;
+  border-radius: var(--radius-window);
   overflow: hidden;
-  clip-path: inset(0 round 12px);
+  clip-path: inset(0 round var(--radius-window));
   box-shadow: var(--shadow-overlay);
+}
+
+/* zhenghq：所有隐藏控件优先于 flex/grid；朗读停止图标保留既有 aria-pressed 切换。 */
+#popup [hidden]:not(.speak-stop-icon) {
+  display: none !important;
+}
+
+/* zhenghq：右下角角标是独立手动缩放热区，避免与窗口移动和底部操作冲突。 */
+#popup-resize-handle {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 22px;
+  height: 22px;
+  z-index: 4;
+  cursor: nwse-resize;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+}
+
+#popup-resize-handle::after {
+  content: '';
+  position: absolute;
+  /* zhenghq：避开圆角裁切，保证三角角标完整可见。 */
+  right: 8px;
+  bottom: 8px;
+  width: 11px;
+  height: 11px;
+  background: repeating-linear-gradient(135deg, transparent 0 3px, var(--text-muted) 3px 4px);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+#popup-resize-handle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 /* Win7 + Electron 22 的透明窗口合成不稳定，不透明平面外观可消除图标与弹窗黑边。 */
@@ -92,6 +130,8 @@ body {
 
 #popup.auto-size-measuring .selection-view,
 #popup.auto-size-measuring .manual-view,
+#popup.auto-size-measuring .manual-source-section,
+#popup.auto-size-measuring .manual-result-section,
 #popup.auto-size-measuring .result,
 #popup.auto-size-measuring .manual-result,
 #popup.auto-size-measuring .original,
@@ -100,6 +140,15 @@ body {
   min-height: 0;
   max-height: none;
   overflow: visible;
+}
+
+#popup.auto-size-measuring .manual-view {
+  grid-template-rows: auto;
+}
+
+/* zhenghq：测量时解除译文尺寸隔离，恢复自然高度供窗口测量。 */
+#popup.auto-size-measuring .manual-result {
+  contain: none;
 }
 
 .drag-handle::before {
@@ -112,9 +161,10 @@ body {
   pointer-events: none;
 }
 
-/* 顶部标题与右侧操作区：图标在翻译 API 左侧，关闭按钮独占最右端。 */
+/* zhenghq：高频模式入口常驻，低频操作用可键盘展开的菜单收敛。 */
 .header {
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
   margin-bottom: 8px;
 }
@@ -126,16 +176,27 @@ body {
   flex-wrap: nowrap;
   gap: 8px;
   min-width: 0;
+  min-height: var(--titlebar-height, 40px);
 }
 
-.popup-title {
+.history-title {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--text-primary);
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.footer-status {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -145,19 +206,60 @@ body {
   align-items: center;
   flex-wrap: nowrap;
   flex: 0 0 auto;
-  gap: 2px;
+  min-width: 0;
+  gap: 4px;
 }
 
-/* 翻译 API 位于图标组左侧，用右分隔线与其后的操作图标区隔。 */
+/* zhenghq：底栏右侧操作组不换行，窄窗允许标签收缩但保留图标和入口。 */
+.footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* zhenghq：长英文操作文案在右侧网格内省略，不侵入居中状态区。 */
+.footer-actions #speak {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.footer-actions .toolbar-action-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* zhenghq：窗口内提示不参与布局和自动高度测量，适配明暗主题。 */
+.popup-tooltip {
+  position: fixed;
+  z-index: 30;
+  /* zhenghq：先确定换行后的尺寸，避免调整坐标时浮层宽度二次变化。 */
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  padding: 6px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  background: var(--overlay-bg);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-overlay);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  pointer-events: none;
+}
+
 .provider-bar {
   display: flex;
   align-items: center;
-  flex: 0 1 auto;
   gap: 4px;
   min-width: 0;
-  margin-right: 4px;
-  padding-right: 8px;
-  border-right: 1px solid var(--divider);
   color: var(--text-muted);
   font-size: 12px;
   white-space: nowrap;
@@ -167,19 +269,18 @@ body {
   color: var(--text-muted);
 }
 
-/* 翻译来源以下拉框承载切换能力，外观弱化为内联文本。 */
+/* zhenghq：引擎下拉保持中性正文与原生箭头，不伪装成不可点击文本。 */
 #translation-provider {
   flex: 0 1 auto;
   max-width: 148px;
   min-width: 0;
-  height: 22px;
+  height: var(--control-height);
   min-height: 0;
-  padding: 0 2px;
+  padding: 0 6px;
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
-  appearance: none;
-  color: var(--button-bg);
+  color: var(--text-primary);
   cursor: pointer;
   font-size: 12px;
   font-weight: 500;
@@ -213,23 +314,25 @@ body {
 .language-picker {
   display: flex;
   align-items: center;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
   gap: 4px;
 }
 
 .language-picker select {
+  flex: 0 1 auto;
   max-width: 116px;
   min-width: 0;
-  height: 24px;
+  height: var(--control-height);
   min-height: 0;
   padding: 0 4px;
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-primary);
   cursor: pointer;
-  font-size: 12px;
+  font-size: 14px;
+  font-weight: 600;
   outline: none;
 }
 
@@ -256,14 +359,77 @@ body {
 }
 
 .header-action-button {
-  width: 30px;
-  height: 30px;
+  width: var(--control-height);
+  height: var(--control-height);
+  flex: 0 0 auto;
   border-radius: 9px;
   transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 120ms ease;
   min-height: var(--control-height);
 }
 
+.mode-action {
+  flex: 0 0 auto;
+  padding: 0;
+}
+
+.popup-menu-anchor {
+  position: relative;
+  flex: 0 0 auto;
+  -webkit-app-region: no-drag;
+}
+
+.popup-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  max-width: calc(100vw - 72px);
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-panel, 12px);
+  background: var(--overlay-bg);
+  box-shadow: var(--shadow-overlay);
+}
+
+.popup-menu .header-action-button {
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  gap: 10px;
+  padding: 8px 10px;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.popup-menu .header-action-icon {
+  flex: 0 0 auto;
+}
+
+#popup-menu-toggle[aria-expanded='true'],
+#history-menu-toggle[aria-expanded='true'] {
+  background: var(--accent-soft);
+  color: var(--button-bg);
+}
+
+#history-clear-unfavorited:not(:disabled) {
+  color: var(--status-error);
+}
+
+#history-clear-unfavorited:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
 .header-action-icon {
+  flex: 0 0 auto;
   width: 18px;
   height: 18px;
   fill: none;
@@ -276,6 +442,7 @@ body {
 }
 
 #close {
+  flex: 0 0 auto;
   width: var(--control-height);
   height: var(--control-height);
   min-height: var(--control-height);
@@ -291,6 +458,11 @@ body {
 }
 
 .header-action-button:focus-visible,
+#translation-provider:focus-visible,
+.language-picker select:focus-visible,
+#copy:focus-visible,
+.history-action:focus-visible,
+.history-clear-button:focus-visible,
 #close:focus-visible {
   outline: 2px solid var(--focus-outline);
   outline-offset: 2px;
@@ -307,6 +479,12 @@ body {
   box-shadow: inset 0 0 0 1px var(--focus-ring);
 }
 
+#open-history[aria-pressed='true'] {
+  background: var(--bg-secondary);
+  color: var(--button-bg);
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
+}
+
 #open-settings:hover .settings-icon {
   transform: rotate(18deg);
 }
@@ -314,6 +492,10 @@ body {
 /* 各操作图标在光标悬停时播放与设置图标一致的轻量动画，统一交互反馈。 */
 #manual-mode:hover .manual-icon {
   transform: translateY(-1px) scale(1.08);
+}
+
+#open-history:hover .history-icon {
+  transform: rotate(-14deg);
 }
 
 #open-web-reader:hover .web-reader-icon {
@@ -382,20 +564,22 @@ body {
 }
 
 #speak[aria-pressed='true'] .speak-stop-icon {
-  display: block;
+  display: block !important;
 }
 
 #speak:not([aria-pressed='true']) .speak-stop-icon {
   display: none;
 }
 
-/* 内容区：原文在上、译文在下，中间以分隔线区隔。 */
+/* zhenghq：双语阅读卡以次级原文和主要译文区分层级，不用强调色装饰标题。 */
 .selection-view {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
+  /* 原文与译文各自滚动；外层再滚动会在长内容时叠出第二条滚动条。 */
+  overflow: hidden;
 }
 
 .selection-view[hidden] {
@@ -409,18 +593,25 @@ body {
 }
 
 .translation-section-source {
+  /* zhenghq：音标卡浮层化后原文区只承载自身内容，保持自然高度不被压缩。 */
   flex: 0 0 auto;
+  padding: 10px 12px;
+  border-radius: var(--radius-panel, 12px);
+  background: var(--surface-subtle);
 }
 
 .translation-section-target {
   flex: 1 1 auto;
   min-height: 76px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--divider);
+  margin-top: 14px;
+  padding: 0 2px;
 }
 
 .section-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   margin-bottom: 6px;
 }
 
@@ -432,16 +623,127 @@ body {
 
 .section-label-accent {
   display: inline-block;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--focus-ring);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+/* zhenghq：窄窗优先收缩 API 下拉，必要时整组换行，不挤压图标。 */
+#selection-source-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 4px;
+  min-width: 0;
+}
+
+.result-provider-slot {
+  flex: 1 1 6rem;
+  min-width: 0;
+}
+
+.result-provider-slot:empty,
+.result-toolbar:empty {
+  display: none;
+}
+
+.selection-action-group {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.result-toolbar,
+#selection-source-actions > #favorite-selection {
+  margin-inline-start: auto;
+}
+
+.source-toolbar button,
+.result-toolbar button {
+  -webkit-app-region: no-drag;
+}
+
+.source-toolbar .header-action-button,
+.result-toolbar .header-action-button,
+.result-toolbar #speak,
+.result-toolbar #copy {
+  flex: 0 0 auto;
+  justify-content: center;
+  width: var(--control-height-compact);
+  height: var(--control-height-compact);
+  min-height: var(--control-height-compact);
+  padding: 0;
+  border-radius: var(--radius-control);
+}
+
+.result-toolbar .toolbar-action-label {
+  display: none;
+}
+
+.result-toolbar #speak:not([aria-pressed='true']),
+.result-toolbar #copy {
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.result-toolbar #speak:hover:not(:disabled),
+.result-toolbar #copy:hover:not(:disabled) {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.source-toolbar .header-action-button:disabled,
+.result-toolbar #speak:disabled,
+.result-toolbar #copy:disabled,
+.result-toolbar button:disabled {
+  background: transparent;
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 0.55;
+  transform: none;
+}
+
+.result-toolbar #copy:disabled .copy-icon {
+  transform: none;
+}
+
+#read-original[aria-pressed='true'],
+#favorite-selection[aria-pressed='true'] {
+  background: var(--bg-secondary);
   color: var(--button-bg);
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
+}
+
+#read-original[aria-pressed='true'] .source-speech-play-icon {
+  display: none;
+}
+
+#read-original:not([aria-pressed='true']) .source-speech-stop-icon {
+  display: none;
+}
+
+#favorite-selection[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+
+#toggle-translation[aria-expanded='false'] svg {
+  transform: rotate(180deg);
+}
+
+/* zhenghq：折叠后只保留标题栏自然高度，让自动测量不为正文预留空间。 */
+#popup .translation-section-target:has(> #result[hidden]) {
+  flex: 0 0 auto;
+  min-height: 0;
 }
 
 .original {
+  /* zhenghq：保底一行高度，译文再长原文也不会被挤压到消失。 */
+  min-height: 1.55em;
   max-height: 96px;
   overflow-y: auto;
-  color: var(--text-primary);
+  color: var(--text-secondary);
   font-size: 14px;
   line-height: 1.55;
   user-select: text;
@@ -470,14 +772,17 @@ body {
   text-decoration-color: var(--button-bg);
 }
 
-/* 音标卡固定在原文下方，采用可换行布局适配窄窗口与长单词。 */
+/* 音标卡浮层挂在弹窗根节点，跟随触发词定位，不占据文档流高度。 */
 .pronunciation-card {
   display: flex;
+  position: absolute;
+  z-index: 30;
+  max-width: calc(100% - 24px);
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
   min-width: 0;
-  margin-top: 8px;
+  box-shadow: var(--shadow-overlay);
   padding: 8px 10px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-control);
@@ -530,8 +835,7 @@ body {
 }
 
 .pronunciation-close:focus-visible,
-.pronunciation-play:focus-visible,
-.pronunciation-read-source:focus-visible {
+.pronunciation-play:focus-visible {
   outline: 2px solid var(--focus-outline);
   outline-offset: 1px;
 }
@@ -586,17 +890,6 @@ body {
 
 .pronunciation-definition-text {
   min-width: 0;
-}
-
-.translation-pronunciation-card {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
-.translation-pronunciation-card:empty {
-  display: none;
 }
 
 .pronunciation-variant {
@@ -658,18 +951,13 @@ body {
   line-height: 1.4;
 }
 
-.pronunciation-read-source {
-  margin-left: auto;
-  flex: 0 0 auto;
-}
-
 .result {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  color: var(--text-primary);
-  font-size: 17px;
-  line-height: 1.6;
+  color: var(--text-reading);
+  font-size: 16px;
+  line-height: var(--reading-line-height, 1.75);
   user-select: text;
   white-space: pre-wrap;
   word-break: break-word;
@@ -698,35 +986,18 @@ body {
   50.01%, 100% { opacity: 0; }
 }
 
-/* 底部操作栏：左侧朗读、右侧固定，复制按钮在结果可用时出现。 */
-.footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--divider);
-}
-
-.footer-spacer {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 .toolbar-action-label {
   font-size: 12px;
   white-space: nowrap;
 }
 
-#speak,
-#pin {
+#speak {
   width: auto;
   height: auto;
   min-height: 34px;
-  padding: 0 12px;
+  padding: 0 10px;
   gap: 6px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   color: var(--text-muted);
 }
 
@@ -735,9 +1006,23 @@ body {
   color: var(--text-secondary);
 }
 
+/* zhenghq：图钉作为左上角独立角标，避开圆角裁切、正文和中央拖动热区。 */
 #pin {
-  background: var(--focus-ring);
-  color: var(--button-bg);
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  z-index: 4;
+  padding: 0;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+/* zhenghq：角标焦点环向内绘制，避免被窗口圆角裁切。 */
+#pin:focus-visible {
+  outline-offset: -2px;
 }
 
 #pin:hover {
@@ -753,34 +1038,31 @@ body {
   padding: 0 12px;
   border: none;
   min-height: var(--control-height);
-  border-radius: var(--radius-pill);
-  background: var(--accent-gradient);
-  color: var(--button-text);
+  border-radius: var(--radius-control);
+  background: var(--button-bg);
+  color: var(--text-on-accent);
   cursor: pointer;
   font-size: 12px;
 }
 
-#manual-copy,
 #manual-submit {
   flex: 0 0 auto;
   border: none;
   min-height: var(--control-height);
   border-radius: var(--radius-control);
-  background: var(--accent-gradient);
-  color: var(--button-text);
+  background: var(--button-bg);
+  color: var(--text-on-accent);
   cursor: pointer;
   font-size: 13px;
   padding: 5px 14px;
 }
 
 #copy:hover,
-#manual-copy:hover,
 #manual-submit:hover {
   background: var(--button-bg-hover);
 }
 
 #copy:disabled,
-#manual-copy:disabled,
 #manual-submit:disabled,
 .text-action:disabled {
   background: var(--control-disabled-bg);
@@ -789,25 +1071,413 @@ body {
 }
 
 #copy[hidden],
-#manual-copy[hidden],
 .toolbar-action[hidden],
 .manual-view[hidden] {
   display: none;
 }
 
-/* 手动翻译视图沿用同一套留白与输入控件。 */
+/* zhenghq：所有窗口固定原文在上、译文在下；矮窗滚动工作区，文本仍独立滚动。 */
 .manual-view {
   flex: 1;
   min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(2, minmax(min-content, 1fr));
+  gap: 12px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.manual-source-section {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* zhenghq：历史首屏仅保留分类、搜索和摘要，详情按需展开。 */
+.history-view {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#popup.history-open > .footer {
+  display: none;
+}
+
+.history-header {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.history-icon-button {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-control);
+}
+
+.history-view .history-icon {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.history-view button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.history-icon-button,
+.history-summary {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.history-icon-button:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.history-switch {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+}
+
+.history-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.history-switch button:hover {
+  color: var(--text-primary);
+}
+
+.history-switch button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--button-bg);
+  font-weight: 650;
+}
+
+.history-count {
+  padding-inline: 4px;
+  border-radius: var(--radius-control);
+  background: var(--surface-hover);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.history-search-wrap {
+  display: flex;
+  flex: 1 0 155px;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--control-bg);
+}
+
+.history-search-wrap:focus-within {
+  border-color: var(--focus-outline);
+  outline: 2px solid var(--focus-outline);
+  outline-offset: -2px;
+}
+
+.history-search-wrap .history-icon {
+  color: var(--text-muted);
+}
+
+#history-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--control-height);
+  border: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-primary);
+  font: inherit;
+  outline: none;
+}
+
+/* 复合字段仅由包含图标的外层绘制焦点，覆盖共享字段描边。@author zhenghq */
+#history-search:focus {
+  outline: none !important;
+}
+
+/* 关闭 Chromium 原生搜索控件装饰，焦点边框只由外层容器统一绘制。@author zhenghq */
+#history-search::-webkit-search-decoration,
+#history-search::-webkit-search-cancel-button,
+#history-search::-webkit-search-results-button,
+#history-search::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+#history-search::placeholder {
+  color: var(--text-muted);
+}
+
+.history-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scroll-padding-block: 4px;
+}
+
+.history-day + .history-day {
+  margin-top: 8px;
+}
+
+.history-day-label {
+  padding: 6px 6px 3px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.history-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 3px;
+  padding-inline-end: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+}
+
+.history-item:hover,
+.history-item:focus-within {
+  background: var(--surface-hover);
+}
+
+.history-view .history-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 3px 7px 6px;
+  text-align: start;
+}
+
+.history-preview {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.history-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.history-meta .history-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.history-summary[aria-expanded='true'] .history-meta .history-icon {
+  transform: rotate(180deg);
+}
+
+.history-favorite[aria-pressed='true'] {
+  color: var(--button-bg);
+}
+
+.history-favorite[aria-pressed='true'] .history-icon {
+  fill: currentColor;
+}
+
+.history-source,
+.history-translation {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-source {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.history-translation {
+  color: var(--text-reading);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.history-details {
+  display: grid;
+  grid-column: 1 / -1;
+  min-width: 0;
+  gap: 10px;
+  margin: 0 0 8px 6px;
+  padding: 9px 10px;
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+}
+
+.history-detail-label {
+  margin-bottom: 3px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.history-detail-text {
+  color: var(--text-reading);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.history-actions,
+.history-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.history-confirm {
+  flex: 0 0 auto;
+  justify-content: space-between;
+  padding: 7px 9px;
+  border-radius: var(--radius-control);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.history-view .history-action {
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--button-secondary-bg);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.history-view .history-action:hover:not(:disabled) {
+  background: var(--button-secondary-hover);
+}
+
+.history-view .history-delete {
+  color: var(--status-error);
+}
+
+.history-view button:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.history-view button:focus-visible {
+  outline-offset: -2px;
+}
+
+.history-empty {
+  padding: 14px 8px;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.history-status {
+  position: absolute;
+  z-index: 2;
+  inset-inline: 24px;
+  bottom: 12px;
+  width: fit-content;
+  max-width: calc(100% - 48px);
+  margin-inline: auto;
+  padding: 4px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--overlay-bg);
+  color: var(--text-primary);
+  font-size: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.history-status:empty {
+  display: none;
+}
+
+/* zhenghq：左右等宽网格确保状态始终位于整栏正中，API 在左、操作在右。 */
+.footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1fr);
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* zhenghq：划词和手动的引擎与操作位于译文栏，状态使用底栏的整行宽度。 */
+.footer:has(#footer-provider-slot:empty) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.footer:has(#footer-provider-slot:empty) > :not(.footer-status) {
+  display: none;
 }
 
 .manual-source-header,
 .manual-source-footer,
 .manual-result-header {
   display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
   align-items: center;
   gap: 8px;
 }
@@ -831,25 +1501,25 @@ body {
 
 .text-action:focus-visible,
 #manual-source:focus-visible,
-#manual-submit:focus-visible,
-#manual-copy:focus-visible {
+#manual-submit:focus-visible {
   outline: 2px solid var(--button-bg);
   outline-offset: 1px;
 }
 
 #manual-source {
-  flex: 1 1 42%;
-  min-height: 72px;
+  flex: 1 1 auto;
+  min-height: 5em;
   width: 100%;
   resize: none;
   border: 1px solid var(--border-control);
   border-radius: 8px;
-  background: var(--control-bg);
+  background: var(--surface-subtle);
   color: var(--text-primary);
   font: inherit;
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.75;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 9px 10px;
   user-select: text;
 }
@@ -859,37 +1529,54 @@ body {
 }
 
 .manual-source-footer {
-  justify-content: flex-end;
+  flex-wrap: wrap;
   color: var(--text-muted);
   font-size: 11px;
 }
 
+/* zhenghq：收藏、字数、翻译保持成组；宽度不足时整组换行并右对齐。 */
+#manual-source-end {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
 #manual-hint {
-  margin-right: auto;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-align: end;
+}
+
+.manual-result-header {
+  flex-wrap: wrap;
 }
 
 .manual-result-section {
-  flex: 1 1 58%;
-  min-height: 72px;
+  min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--divider);
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel, 12px);
 }
 
 .manual-stale {
-  color: var(--text-muted);
+  color: var(--text-secondary);
   text-align: right;
 }
 
 .manual-result {
   flex: 1;
-  min-height: 0;
+  /* zhenghq：轨道下限只计可读高度，长译文不撑开轨道，剩余高度仍由 flex 填充。 */
+  contain: size;
+  min-height: 3.5em;
   overflow-y: auto;
-  color: var(--text-primary);
-  font-size: 15px;
-  line-height: 1.55;
+  overscroll-behavior: contain;
+  color: var(--text-reading);
+  font-size: 16px;
+  line-height: var(--reading-line-height, 1.75);
   user-select: text;
   white-space: pre-wrap;
   word-break: break-word;
@@ -902,7 +1589,7 @@ body {
 }
 
 .manual-result.error {
-  color: var(--text-secondary);
+  color: var(--status-error);
 }
 
 /* OCR 原始识别内容占用原文区域，仅在 OCR 翻译时展示。 */
@@ -943,90 +1630,153 @@ body {
   flex-shrink: 0;
 }
 
-.ocr-source-text {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-  word-break: break-word;
-  white-space: pre-wrap;
-  min-height: 18px;
-  max-height: min(140px, 32vh);
-  overflow-y: auto;
-}
-
 .ocr-source-text.ocr-error {
   color: var(--status-error);
   font-style: italic;
 }
 
-#ocr-copy {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--text-muted);
-  background: none;
-  border: none;
-  padding: 0 2px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-#ocr-copy:hover {
-  color: var(--text-primary);
-}
-
-@media (max-width: 420px) {
+@media (max-width: 520px) {
   #popup {
     padding: 4px 12px 10px;
   }
 
-  .footer {
-    flex-wrap: wrap;
-    row-gap: 6px;
+  .footer,
+  .footer-actions {
+    gap: 6px;
   }
 
-  .language-picker {
-    flex: 1 1 auto;
+  /* zhenghq：窄窗压缩长标签而不换行，底栏状态、引擎和操作保持同一行。 */
+  .footer-actions #speak {
+    flex: 0 1 auto;
+    min-width: 0;
+    padding-inline: 6px;
+    max-width: 104px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .manual-source-footer {
-    flex-wrap: wrap;
+  .toolbar-action-label {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.3;
+  }
+
+  .provider-label {
+    display: none;
+  }
+
+}
+
+@media (max-width: 400px) {
+  .history-origin {
+    display: none;
+  }
+}
+
+/* zhenghq：主动减少动画时关闭图标过渡与流式光标闪烁，不影响文本增量。 */
+@media (prefers-reduced-motion: reduce) {
+  #popup *,
+  #popup *::after {
+    animation: none !important;
+    transition: none !important;
   }
 }
 
 /* 最小窗口高度下收紧纵向留白，保证原文与译文都保留可见空间。 */
-@media (max-height: 300px) {
-  .drag-handle {
-    flex-basis: 12px;
-    min-height: 12px;
-  }
+/* zhenghq：紧凑布局改由渲染进程类名驱动而非视口媒体查询：自适应测量必须按 */
+/* 普通布局进行，若沿用媒体查询，矮窗测得的高度越过阈值后样式失效会再次溢出。 */
+/* zhenghq：使用平铺选择器；重复嵌套根节点会错误地要求另一个弹窗祖先。 */
+/* zhenghq：紧凑模式保留计数和全部操作，快捷键说明让位于至少一行输入文本。 */
+#popup.compact-height #manual-hint {
+  display: none;
+}
 
-  .header {
-    gap: 4px;
-    margin-bottom: 4px;
-  }
+#popup.compact-height .manual-source-section,
+#popup.compact-height .manual-result-section {
+  gap: 4px;
+}
 
-  .section-head {
-    margin-bottom: 3px;
-  }
+#popup.compact-height .manual-result-section {
+  padding: 6px;
+}
 
-  .translation-section-target {
-    margin-top: 6px;
-    padding-top: 6px;
-    min-height: 40px;
-  }
+#popup.compact-height #manual-source {
+  padding: 4px 6px;
+}
 
-  .original {
-    max-height: 42px;
-  }
+#popup.compact-height .manual-source-footer {
+  gap: 4px;
+}
 
-  .footer {
-    min-height: 32px;
-    margin-top: 6px;
-    padding-top: 6px;
-  }
+#popup.compact-height #manual-submit {
+  padding-inline: 8px;
+}
 
-  #speak,
-  #pin {
-    min-height: 30px;
-  }
+#popup.compact-height .manual-result-header {
+  gap: 2px;
+}
+
+#popup.compact-height .manual-stale {
+  flex: 1 1 100%;
+  font-size: 11px;
+  line-height: 1.3;
+  text-align: left;
+}
+
+#popup.compact-height .drag-handle {
+  flex-basis: 12px;
+  min-height: 12px;
+}
+
+#popup.compact-height .header {
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+/* zhenghq：矮窗顶部拖动区收紧后，为左上角图钉预留横向空间，避免覆盖标题。 */
+#popup.compact-height .header-top {
+  padding-inline-start: 20px;
+}
+
+#popup.compact-height .section-head {
+  margin-bottom: 3px;
+}
+
+#popup.compact-height .translation-section-target {
+  margin-top: 6px;
+  padding-top: 6px;
+  min-height: 56px;
+}
+
+/* zhenghq：矮窗口保留固定顶栏，让分类、搜索和记录整体滚动，避免列表被挤至零高度。 */
+#popup.compact-height .history-view {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+#popup.compact-height .history-list {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+#popup.compact-height .translation-section-source {
+  padding: 6px 8px;
+}
+
+#popup.compact-height .original {
+  max-height: 42px;
+}
+
+#popup.compact-height .footer {
+  min-height: 32px;
+  margin-top: 6px;
+  padding-top: 6px;
+}
+
+#popup.compact-height .footer-actions #speak {
+  min-height: 30px;
 }

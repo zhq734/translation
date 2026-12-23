@@ -47,7 +47,7 @@ export interface OcrEngine {
    * 当前环境是否可用（平台、模型、运行时是否就绪）。
    * @returns 是否可用。
    */
-  isAvailable(): Promise<boolean> | boolean
+  isAvailable(allowDownload?: boolean): Promise<boolean> | boolean
   /**
    * 返回引擎不可用的具体原因，用于状态展示和调度错误诊断。
    * @returns 不可用原因；可用或未知时返回 undefined。

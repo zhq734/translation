@@ -180,6 +180,25 @@ test('Edge 客户端应把多段音频按到达顺序完整拼接', async () => 
   assert.deepEqual([...(result.audio ?? [])], [1, 2, 3, 4, 5])
 })
 
+test('Edge 连接失败日志应按 IPC 请求 ID 区分握手和合成阶段，不记录文本', async (context) => {
+  const log = context.mock.method(console, 'log', () => {})
+  for (const stage of ['handshake', 'synthesis']) {
+    const socket = new FakeSocket()
+    const client = createEdgeSpeechClient({ socketFactory: () => socket })
+    const ipcRequestId = `ipc-${stage}`
+    const result = client.synthesize('私密朗读文本', 'EN', undefined, undefined, ipcRequestId)
+    if (stage === 'synthesis') socket.open()
+    socket.onerror?.()
+
+    assert.equal((await result).error, tForTest('zh-CN', 'speech.error.connectionFailed'))
+    assert.deepEqual(log.mock.calls.at(-1)?.arguments, [
+      '[edge-speech] WebSocket 请求结束',
+      { requestId: ipcRequestId, stage, ok: false, audioBytes: 0, error: tForTest('zh-CN', 'speech.error.connectionFailed') }
+    ])
+  }
+  assert.doesNotMatch(JSON.stringify(log.mock.calls.map((call) => call.arguments)), /私密朗读文本/u)
+})
+
 test('Edge 客户端超时、空音频和取消都应返回脱敏错误', async () => {
   const timeoutSocket = new FakeSocket()
   const timeoutClient = createEdgeSpeechClient({

@@ -293,14 +293,17 @@ function hasSuccessfulTranslation(translation: DocumentModel, target: PartialExp
     return target.cellRuns.every((cellRange) => {
       const cell = row.cells[cellRange.cellIndex]
       if (!cell) return false
-      return cellRange.blocks.every((range) => {
+      let translated = ''
+      for (const range of cellRange.blocks) {
         const textBlock = resolveBlock(cell.blocks, range.path)
         if (!textBlock || textBlock.kind !== 'text') return false
         const runIds = new Set(range.runIds)
-        return textBlock.runs
+        translated += textBlock.runs
           .filter((run) => runIds.has(run.runId))
-          .some((run) => Boolean(run.text.trim()))
-      })
+          .map((run) => run.text)
+          .join('')
+      }
+      return Boolean(translated.trim())
     })
   }
   return false
@@ -329,6 +332,10 @@ function restoreTextTarget(
   let restored = false
   targetBlock.runs = targetBlock.runs.map((run) => {
     if (!runIds.has(run.runId)) return run
+    if (run.manuallyEdited === true) {
+      restored = true
+      return run
+    }
     const sourceRun = sourceRuns.get(run.runId)
     if (!sourceRun) throw new DocumentPartialExportError('text-run-missing')
     restored = true
@@ -349,6 +356,7 @@ function restoreOcrTarget(targetModel: DocumentModel, target: PartialExportTarge
   if (block?.kind !== 'image') throw new DocumentPartialExportError('ocr-target-missing')
   const region = block.ocrRegions?.find((candidate) => candidate.regionId === target.regionId)
   if (!region) throw new DocumentPartialExportError('ocr-region-missing')
+  if (region.manuallyEdited === true) return
   delete region.translatedText
 }
 
@@ -387,6 +395,7 @@ function restoreTableRowTarget(
       const runIds = new Set(range.runIds)
       targetText.runs = targetText.runs.map((run) => {
         if (!runIds.has(run.runId)) return run
+        if (run.manuallyEdited === true) return run
         const sourceRun = sourceRuns.get(run.runId)
         if (!sourceRun) throw new DocumentPartialExportError('table-run-missing')
         return { ...run, text: sourceRun.text }

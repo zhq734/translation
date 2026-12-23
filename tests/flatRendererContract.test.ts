@@ -12,16 +12,26 @@ const toast = readFileSync('src/renderer/toast.html', 'utf8')
 const toastSource = readFileSync('src/renderer/src/toast.ts', 'utf8')
 const toastCss = readFileSync('src/renderer/src/toast.css', 'utf8')
 
-test('翻译弹窗应按标题、语言、内容和底部状态操作区组织结构', () => {
+/** 校验顶部语言导航、划词标题操作区与其他模式底栏插槽的顺序；无参数、无返回值。@author zhenghq */
+test('翻译弹窗应按顶部语言、内容和底部状态操作区组织结构', () => {
   assert.match(popup, new RegExp(`class="drag-handle"[^>]+aria-label="${tForTest('en-US', 'popup.dragHandle.ariaLabel')}"`, 'u'))
   assert.match(popup, new RegExp(`class="language-picker"[^>]+aria-label="${tForTest('en-US', 'popup.languageToolbar')}"`, 'u'))
   assert.match(popup, new RegExp(`class="footer popup-status-actions"[^>]*aria-label="${tForTest('en-US', 'popup.statusActions')}"`, 'u'))
   assert.ok(popup.indexOf('class="drag-handle"') < popup.indexOf('class="header"'))
   assert.ok(popup.indexOf('id="selection-view"') < popup.indexOf('class="footer popup-status-actions"'))
-  // 底部栏中朗读按钮应在语言下拉框左侧，保持最左位置。
-  assert.ok(popup.indexOf('id="speak"') < popup.indexOf('class="language-picker"'))
-  // 顶部栏中翻译 API 应位于操作图标组左侧，关闭按钮独占最右端。
-  assert.ok(popup.indexOf('class="provider-bar"') < popup.indexOf('id="manual-mode"'))
+  assert.ok(popup.indexOf('class="language-picker"') < popup.indexOf('id="manual-mode"'))
+  assert.ok(popup.indexOf('class="language-picker"') < popup.indexOf('class="provider-bar"'))
+  const resultHeadStart = popup.indexOf('id="selection-result-head"')
+  const resultStart = popup.indexOf('id="result"')
+  for (const id of ['selection-provider-slot', 'popup-provider-bar', 'selection-result-actions', 'speak', 'copy']) {
+    const actionStart = popup.indexOf(`id="${id}"`)
+    assert.ok(resultHeadStart < actionStart && actionStart < resultStart, `${id} 应位于划词译文标题栏`)
+  }
+  const footerStart = popup.indexOf('class="footer popup-status-actions"')
+  assert.ok(resultStart < footerStart)
+  assert.ok(footerStart < popup.indexOf('id="footer-provider-slot"'))
+  assert.ok(footerStart < popup.indexOf('id="footer-actions"'))
+  assert.ok(popup.indexOf('id="speak"') < popup.indexOf('id="copy"'))
   assert.ok(popup.indexOf('id="open-settings"') < popup.indexOf('id="close"'))
   assert.match(popupCss, /#popup\s*\{[\s\S]*box-shadow:\s*var\(--shadow-overlay\)/u)
   assert.match(popupCss, /\.header-action-button\s*\{[\s\S]*min-height:\s*var\(--control-height\)/u)
@@ -47,9 +57,12 @@ test('Toast 应以内容自适应尺寸和语义图标表达成功、警告与�
   assert.match(toastCss, /prefers-reduced-motion:\s*reduce/u)
 })
 
-test('截图关键交互应具备语义名称、共享浮层和降低动态效果规则', () => {
+/** 验证截图工具岛保留语义名称、共享主题与降低动态效果规则；无参数、无返回值。@author zhenghq */
+test('截图关键交互应具备语义名称、分组浮层和降低动态效果规则', () => {
   assert.match(selection, /id="ocr-selection-box"[^>]*>/u)
-  assert.match(selection, /id="ocr-toolbar"[^>]+class="ocr-toolbar flat-overlay"/u)
+  assert.match(selection, /id="ocr-toolbar"[^>]+class="ocr-toolbar"/u)
+  assert.match(selection, /class="ocr-toolbar-island ocr-toolbar-drawing"/u)
+  assert.match(selection, /class="ocr-toolbar-island ocr-toolbar-actions"/u)
   assert.match(selection, /id="ocr-tip"[^>]+role="status"/u)
   const css = readFileSync('src/renderer/src/selection.css', 'utf8')
   assert.match(css, /\.ocr-toolbar\s*\{[\s\S]*max-width:\s*calc\(100vw - 16px\)/u)

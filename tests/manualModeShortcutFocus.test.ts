@@ -27,8 +27,11 @@ test('划词与 OCR 快捷键应把弹窗切回划词视图', () => {
   const showStart = popupMain.indexOf('export function showPopup(')
   assert.ok(showStart >= 0)
   const showSource = popupMain.slice(showStart, popupMain.indexOf('\n}', showStart))
-  assert.match(showSource, /payload\.origin !== 'manual'/u)
-  assert.match(showSource, /selection-mode/u)
+  assert.match(showSource, /deliverPopupPayload\(payload\)/u)
+  const deliverStart = popupMain.indexOf('function deliverPopupPayload(')
+  assert.ok(deliverStart >= 0)
+  const deliverSource = popupMain.slice(deliverStart, popupMain.indexOf('\n}', deliverStart))
+  assert.match(deliverSource, /if \(payload\.origin !== 'manual'\) target\.webContents\.send\('popup:selection-mode'\)/u)
 })
 
 test('手动模式应支持回车提交，避免用户必须移动鼠标点击', () => {

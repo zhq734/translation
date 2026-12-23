@@ -159,6 +159,12 @@ export interface UpdateManagerOptions {
   /** 下载并打开手动 macOS 更新包的受限服务。 */
   manualUpdate?: ManualMacUpdateService
   /**
+   * 请求主进程退出，让后台安装 helper 替换应用并重新启动。
+   * @returns 无返回值。
+   * @author zhenghq
+   */
+  quitForInstall?(): void
+  /**
    * 获取当前界面语言翻译器；语言变化后返回新实例，用于状态文案热切换。
    * @returns 当前界面语言翻译器。
    * @author zhenghq
@@ -397,6 +403,8 @@ export class UpdateManager {
   private manualDownloadIntegrity: { sha512?: string; size?: number } | undefined
   /** 手动 DMG 下载的取消控制器；仅下载期间存在。 */
   private manualDownloadAbort: AbortController | undefined
+  /** 是否已经触发过安装，防止重复下载事件或用户点击再次退出。 */
+  private installTriggered = false
 
   /**
    * 创建自动更新管理器并连接底层驱动事件。
@@ -574,7 +582,12 @@ export class UpdateManager {
    */
   installUpdate(): void {
     if (this.status.updateReason === 'same-version-new-build') return
-    if (this.status.installMode !== 'automatic' || this.status.phase !== 'downloaded') return
+    if (this.status.installMode !== 'automatic' ||
+        (this.status.phase !== 'downloaded' && this.status.phase !== 'installing') ||
+        this.installTriggered) {
+      return
+    }
+    this.installTriggered = true
     this.options.driver.installUpdate()
   }
 
@@ -629,6 +642,7 @@ export class UpdateManager {
       manualDownloadAvailable: this.options.manualUpdate && info.manualDownloadUrl
         ? true
         : undefined,
+      automaticMacInstallAvailable: this.canAutoInstallManualMacUpdate(info),
       checksumStatus: info.checksumStatus,
       updateReason: 'higher-version',
       updateAction: this.status.installMode === 'automatic'
@@ -664,6 +678,24 @@ export class UpdateManager {
     return this.options.manualUpdate && info.manualDownloadUrl
       ? 'verified-manual-download'
       : 'open-release'
+  }
+
+  /**
+   * 判断当前更新能否交给后台 helper 自动替换并重启应用。
+   * 固定安装位置由主进程仅在 /Applications 运行时注入退出回调，因此同时具备
+   * 下载安装能力和退出回调即可避免从 DMG 等临时路径误判为可自动替换。
+   * @param info 驱动上报的更新信息。
+   * @returns 当前更新具备可信 DMG 摘要和自动安装能力时返回 true。
+   * @author zhenghq
+   */
+  private canAutoInstallManualMacUpdate(info: UpdateDriverInfo): boolean {
+    return Boolean(
+      this.options.manualUpdate?.downloadAndInstall &&
+      this.options.quitForInstall &&
+      info.manualDownloadUrl &&
+      info.manualDownloadSha512 &&
+      info.checksumStatus !== 'mismatch'
+    )
   }
 
   /**
@@ -739,6 +771,7 @@ export class UpdateManager {
       manualDownloadAvailable: needsUpdate && this.options.manualUpdate && info.manualDownloadUrl
         ? true
         : undefined,
+      automaticMacInstallAvailable: needsUpdate && this.canAutoInstallManualMacUpdate(info),
       checksumStatus: info.checksumStatus,
       updateReason: sameVersionNewBuild ? 'same-version-new-build' : undefined,
       updateAction: needsUpdate ? this.resolveManualUpdateAction(info) : undefined,
@@ -799,6 +832,22 @@ export class UpdateManager {
   private handleDownloaded(info: UpdateDriverInfo): void {
     // 用户取消后底层驱动可能仍补发下载完成事件，忽略以保持已取消状态。
     if (this.status.phase !== 'downloading') return
+    const autoInstall = this.status.installMode === 'automatic' &&
+      this.status.updateReason === 'higher-version' &&
+      !this.installTriggered
+    if (autoInstall) {
+      this.installTriggered = true
+      this.setStatus({
+        phase: 'installing',
+        latestVersion: info.version,
+        message: this.currentTranslator().t('update.installing', { version: info.version }),
+        progress: this.status.progress
+          ? { ...this.status.progress, percent: 100 }
+          : { percent: 100, transferred: 0, total: 0, bytesPerSecond: 0 }
+      })
+      this.options.driver.installUpdate()
+      return
+    }
     this.setStatus({
       phase: 'downloaded',
       latestVersion: info.version,
@@ -853,13 +902,31 @@ export class UpdateManager {
     try {
       const abortController = new AbortController()
       this.manualDownloadAbort = abortController
-      const downloadPromise = this.options.manualUpdate.downloadAndOpen(
-        this.manualDownloadUrl,
-        version,
-        (progress) => this.handleProgress(progress),
-        this.manualDownloadIntegrity,
-        abortController.signal
-      )
+      const canAutoInstall = (
+        this.status.updateReason === 'higher-version' ||
+        this.status.updateReason === 'same-version-new-build'
+      ) &&
+        this.status.checksumStatus !== 'mismatch' &&
+        Boolean(this.manualDownloadIntegrity?.sha512) &&
+        Boolean(this.options.manualUpdate.downloadAndInstall) &&
+        Boolean(this.options.quitForInstall) &&
+        !this.installTriggered
+      const downloadPromise = canAutoInstall
+        ? this.options.manualUpdate.downloadAndInstall!(
+            this.manualDownloadUrl,
+            version,
+            this.status.currentVersion,
+            (progress) => this.handleProgress(progress),
+            this.manualDownloadIntegrity,
+            abortController.signal
+          )
+        : this.options.manualUpdate.downloadAndOpen(
+            this.manualDownloadUrl,
+            version,
+            (progress) => this.handleProgress(progress),
+            this.manualDownloadIntegrity,
+            abortController.signal
+          )
       let result
       try {
         result = await downloadPromise
@@ -871,6 +938,19 @@ export class UpdateManager {
       // 下载期间用户取消时，迟到的下载完成结果不得覆盖已取消状态。
       if ((this.status.phase as UpdatePhase) !== 'downloading') return this.getStatus()
       const translator = this.currentTranslator()
+      if (result.installScheduled) {
+        this.installTriggered = true
+        this.setStatus({
+          phase: 'installing',
+          message: translator.t('update.installing', { version }),
+          progress: this.status.progress
+            ? { ...this.status.progress, percent: 100 }
+            : { percent: 100, transferred: 0, total: 0, bytesPerSecond: 0 },
+          manualDownloadPath: result.path
+        })
+        this.options.quitForInstall?.()
+        return this.getStatus()
+      }
       const integrityNotice = result.verified
         ? ''
         : translator.t('update.integrityNoticeMissing')

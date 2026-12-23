@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMainSource } from './helpers/mainSource.ts'
 
 const html = readFileSync('src/renderer/index.html', 'utf8')
 const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
 const styles = readFileSync('src/renderer/src/style.css', 'utf8')
 const preload = readFileSync('src/preload/index.ts', 'utf8')
 const types = readFileSync('src/shared/types.ts', 'utf8')
-const main = readFileSync('src/main/index.ts', 'utf8')
+const main = readMainSource()
 
 test('原文区应提供朗读原文入口和固定音标卡结构', () => {
   assert.match(html, /id="read-original"[^>]*type="button"/u)
@@ -44,10 +45,30 @@ test('Renderer 应在单个单词与段落中统一渲染可点击词，并在�
   assert.match(renderer, /originalEl\.addEventListener\(['"]pointerdown['"]/u)
   assert.match(renderer, /originalEl\.addEventListener\(['"]pointerup['"]/u)
   assert.match(renderer, /originalEl\.addEventListener\(['"]click['"]/u)
-  assert.match(renderer, /originalClickGate\.click\(\(\) => void lookupPronunciation\(word, ['"]source['"]\)\)/u)
+  assert.match(renderer, /originalClickGate\.click\(\(\) => activatePronunciationWord\(word, ['"]source['"], wordTarget\)\)/u)
   assert.match(renderer, /pointerTravel/u)
   assert.match(renderer, /event\.detail/u)
   assert.match(renderer, /data-pronunciation-word/u)
+})
+
+test('点击原文或译文单词应并行查询释义并自动播放发音', () => {
+  const activatePronunciationWord =
+    renderer.match(/function activatePronunciationWord\([\s\S]*?\n\}/u)?.[0] ?? ''
+  const playPronunciationWordImmediately =
+    renderer.match(/async function playPronunciationWordImmediately\([\s\S]*?\n\}/u)?.[0] ?? ''
+
+  assert.ok(activatePronunciationWord, '应存在单词激活入口')
+  assert.match(activatePronunciationWord, /void lookupPronunciation\(word, context\)/u)
+  assert.match(activatePronunciationWord, /void playPronunciationWordImmediately\(word\)/u)
+  assert.doesNotMatch(activatePronunciationWord, /await\s+lookupPronunciation/u)
+  assert.match(renderer, /originalClickGate\.click\(\(\) => activatePronunciationWord\(word, ['"]source['"], wordTarget\)\)/u)
+  assert.match(renderer, /translationClickGate\.click\(\(\) => activatePronunciationWord\(word, ['"]translation['"], translationPronunciationWordTarget\)\)/u)
+
+  assert.ok(playPronunciationWordImmediately, '应存在独立于释义查询的自动发音入口')
+  assert.match(playPronunciationWordImmediately, /pronunciationPlayback\.toggle\(['"]word['"]\)/u)
+  assert.match(playPronunciationWordImmediately, /toggle\.action === ['"]stop['"]/u)
+  assert.match(playPronunciationWordImmediately, /fallbackWordSpeech\(/u)
+  assert.doesNotMatch(playPronunciationWordImmediately, /lookupPronunciation|pronunciationCard\.variants/u)
 })
 
 test('Preload 与主进程应暴露受限音标查询和音频接口', () => {
@@ -56,7 +77,7 @@ test('Preload 与主进程应暴露受限音标查询和音频接口', () => {
   assert.match(preload, /lookupPronunciation:[\s\S]*?ipcRenderer\.invoke\(['"]pronunciation:lookup['"], word, requestId\)/u)
   assert.match(preload, /fetchPronunciationAudio:[\s\S]*?ipcRenderer\.invoke\(['"]pronunciation:audio['"], word, variantId, requestId\)/u)
   assert.match(main, /ipcMain\.handle\(['"]pronunciation:lookup['"]/u)
-  assert.match(main, /ipcMain\.handle\(['"]pronunciation:audio['"]/u)
+  assert.match(main, /ipcMain\.handle\(\s*['"]pronunciation:audio['"]/u)
   assert.match(main, /translationFetch/u)
 })
 
@@ -78,11 +99,14 @@ test('音标卡样式应使用主题变量和可换行自适应布局', () => {
   assert.doesNotMatch(styles, /\.pronunciation-[^{]*\{[^}]*(?:#[0-9a-fA-F]{3,8}|rgb\()/su)
 })
 
-test('原文与译文区域应各有当前音标卡插槽', () => {
+test('音标卡应为弹窗根节点下的浮层并跟随点击词定位', () => {
   assert.match(html, /id="pronunciation-card"/u)
-  assert.match(html, /id="translation-pronunciation-card"/u)
-  assert.match(renderer, /pronunciationCardEl\.parentElement/u)
-  assert.match(renderer, /translationPronunciationCardEl/u)
+  assert.doesNotMatch(html, /id="translation-pronunciation-card"/u)
+  assert.match(renderer, /pronunciationAnchorEl/u)
+  assert.match(renderer, /computePronunciationCardPlacement/u)
+  assert.doesNotMatch(renderer, /translationPronunciationCardEl/u)
+  assert.match(renderer, /activatePronunciationWord\(word, 'source', wordTarget\)/u)
+  assert.match(renderer, /activatePronunciationWord\(word, 'translation', translationPronunciationWordTarget\)/u)
 })
 
 test('译文英文单词应可点击查询且中文译文不分词', () => {
@@ -131,7 +155,9 @@ test('雅思词汇应作为本地补充来源且运行时不下载整页词表',
   assert.match(main, /Iscorevoc|iscorevoc/u)
   assert.doesNotMatch(main, /iscorevoc\.pages\.dev/u)
   assert.match(styles, /\.pronunciation-definition/u)
-  assert.match(styles, /\.translation-pronunciation-card/u)
+  assert.match(styles, /\.pronunciation-card\s*\{[^}]*position:\s*absolute;/su)
+  assert.match(styles, /\.pronunciation-card\s*\{[^}]*box-shadow:\s*var\(--shadow-overlay\)/su)
+  assert.doesNotMatch(styles, /\.translation-pronunciation-card/u)
 })
 
 test('主进程外部隐藏弹窗时应通知 Renderer 清理全部发音资源', () => {

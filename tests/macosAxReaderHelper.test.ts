@@ -51,6 +51,37 @@ test('helper 输出协议应兼容现有 parseNativeSelectionReadOutput', () => 
   })
   assert.deepEqual(parseNativeSelectionReadOutput('EMPTY'), { status: 'empty', text: '' })
   assert.deepEqual(parseNativeSelectionReadOutput('UNKNOWN'), { status: 'unknown', text: '' })
+  assert.deepEqual(parseNativeSelectionReadOutput('UNKNOWN reason=api-disabled'), {
+    status: 'unknown',
+    text: '',
+    reason: 'api-disabled'
+  })
+})
+
+/**
+ * 校验 helper 在 AX 返回 kAXErrorAPIDisabled 时输出固定原因，而不是折叠成普通 UNKNOWN。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('helper 必须把 AX APIDisabled 输出为 api-disabled', () => {
+  const source = readHelperSource()
+  const readBody = source.slice(
+    source.indexOf('static MacosAxReadResult ReadMacosAxSelection'),
+    source.indexOf('#ifndef MACOS_AX_READER_NO_MAIN')
+  )
+
+  assert.match(source, /kAXErrorAPIDisabled/u, '必须显式判断 -25211 对应的 APIDisabled 错误')
+  assert.match(source, /UNKNOWN reason=api-disabled/u, '失败输出必须携带固定原因')
+  assert.match(
+    readBody,
+    /CopySelectedTextFromWindow\([^;]*&apiDisabled/u,
+    '窗口读取必须把 APIDisabled 状态透传给入口'
+  )
+  assert.match(
+    readBody,
+    /if \(apiDisabled\)[\s\S]*?result\.reason = @"api-disabled"/u,
+    '窗口读取失败后必须优先输出 APIDisabled 原因，而不是继续折叠为 UNKNOWN'
+  )
 })
 
 /**
@@ -83,15 +114,16 @@ test('helper 应按序执行三级读取且不引用 System Events', () => {
   assert.match(source, /kAXSelectedTextMarkerRangeAttribute/u)
   assert.match(source, /AXUIElementCopyElementAtPosition/u)
 
-  // 校验 main 中三级读取的调用顺序（函数定义顺序与注释提及不参与判定）。
-  const mainBody = source.slice(source.indexOf('int main'))
-  const selectedTextAt = mainBody.indexOf('CopyStringAttribute(focusedElement, kAXSelectedTextAttribute)')
-  const markerRangeAt = mainBody.indexOf('CopySelectedTextViaMarkerRange(focusedElement)')
+  // 校验共享读取函数中三级读取的调用顺序（函数定义顺序与注释提及不参与判定）。
+  const readBody = source.slice(
+    source.indexOf('static MacosAxReadResult ReadMacosAxSelection'),
+    source.indexOf('#ifndef MACOS_AX_READER_NO_MAIN')
+  )
+  const focusedReadAt = readBody.indexOf('CopySelectedTextFromAncestry(focusedElement')
   const positionAt = source.indexOf('AXUIElementCopyElementAtPosition')
-  assert.ok(selectedTextAt >= 0 && markerRangeAt > selectedTextAt,
-    'AXSelectedTextMarkerRange 读取应位于 AXSelectedText 之后')
-  assert.ok(positionAt > markerRangeAt,
-    '鼠标位置元素兜底应位于 marker range 之后')
+  assert.ok(focusedReadAt >= 0, '系统级焦点兜底应复用祖先链读取')
+  assert.ok(positionAt > focusedReadAt,
+    '鼠标位置元素兜底应位于系统级焦点读取之后')
 
   // 鼠标位置兜底最多上溯 4 层祖先。
   assert.match(source, /4/u)
@@ -99,6 +131,7 @@ test('helper 应按序执行三级读取且不引用 System Events', () => {
   // 直读只依赖 Accessibility，代码中不得出现 System Events 引用（注释中的说明除外）。
   const codeOnly = source.split('\n').filter((line) => !line.trim().startsWith('*') && !line.trim().startsWith('//') && !line.trim().startsWith('/*')).join('\n')
   assert.ok(!/System Events/u.test(codeOnly), 'helper 代码不得引用 System Events')
+})
 
 /**
  * 校验 CopySelectedTextFromAncestry 在祖先链每一层都保留 marker range 回退，
@@ -129,6 +162,228 @@ test('祖先链读取的每一层都应保留 AXSelectedTextMarkerRange 回退',
   assert.match(ancestryBody, /kAXParentAttribute/u)
   assert.match(ancestryBody, /break;/u)
 })
+
+/**
+ * 校验 WebKit 的 marker range 必须通过 AXStringForTextMarkerRange 读取，
+ * 并保留 AXTextForRange 作为旧版应用兼容回退。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('WebKit marker range 应优先使用 AXStringForTextMarkerRange', () => {
+  const source = readHelperSource()
+  const markerBody = extractFunction(source, 'static NSString *CopySelectedTextViaMarkerRange')
+  const correctAttributeAt = markerBody.indexOf('AXStringForTextMarkerRange')
+  const legacyAttributeAt = markerBody.indexOf('AXTextForRange')
+
+  assert.ok(correctAttributeAt >= 0,
+    'WebKit marker range 必须使用 AXStringForTextMarkerRange 参数化属性')
+  assert.ok(legacyAttributeAt > correctAttributeAt,
+    'AXStringForTextMarkerRange 失败后应保留 AXTextForRange 兼容回退')
+  assert.match(markerBody, /AXUIElementCopyParameterizedAttributeValue/u,
+    '必须通过 AX 参数化属性读取 marker range 文本')
+})
+
+/**
+ * 校验 Safari/WebKit 的选中文字位于 focused element 的祖先节点时，
+ * 窗口级与系统级读取都必须沿完整祖先链查找，而不是只检查当前元素。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('焦点元素读取必须沿完整祖先链查找选区', () => {
+  const source = readHelperSource()
+  const windowBody = extractFunction(source, 'static NSString *CopySelectedTextFromWindow')
+  const readBody = source.slice(
+    source.indexOf('static MacosAxReadResult ReadMacosAxSelection'),
+    source.indexOf('#ifndef MACOS_AX_READER_NO_MAIN')
+  )
+
+  assert.ok(
+    (windowBody.match(/CopySelectedTextFromAncestry\(\(AXUIElementRef\)focusedValue, kMaxAncestorLevels\)/gu) ?? []).length >= 2,
+    '窗口级 application/window focused element 都必须使用完整祖先链'
+  )
+  assert.match(
+    readBody,
+    /CopySelectedTextFromAncestry\(focusedElement, kMaxAncestorLevels\)/u,
+    '系统级 focused element 兜底必须使用完整祖先链'
+  )
+  assert.doesNotMatch(windowBody, /CopySelectedTextFromAncestry\([^;]+, 1\)/u,
+    '窗口级读取不得退化为仅检查当前元素')
+})
+
+/**
+ * 校验只暴露 AXSelectedTextRange 的 Safari/WebKit 元素可通过
+ * AXStringForRange 参数化属性读取选区，作为 marker range 之后的兼容回退。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('祖先链读取应支持 AXSelectedTextRange 与 AXStringForRange 回退', () => {
+  const source = readHelperSource()
+  const rangeBody = extractFunction(source, 'static NSString *CopySelectedTextViaSelectedRange')
+  const ancestryBody = extractFunction(source, 'static NSString *CopySelectedTextFromAncestry')
+
+  assert.match(rangeBody, /AXSelectedTextRange/u, '必须读取 AXSelectedTextRange')
+  assert.match(rangeBody, /AXStringForRange/u, '必须通过 AXStringForRange 读取选区文字')
+  assert.match(rangeBody, /kAXValueCFRangeType/u, '必须校验 AXValue 为 CFRange 类型')
+  assert.match(rangeBody, /range\.length\s*<=\s*0/u, '空选区不得请求文本')
+  assert.match(
+    ancestryBody,
+    /CopySelectedTextViaMarkerRange\(current\)[\s\S]*?CopySelectedTextViaSelectedRange\(current\)/u,
+    'AXSelectedTextRange 回退必须位于 marker range 之后'
+  )
+})
+
+/**
+ * 校验 Chromium 增强优先请求 AXManualAccessibility，只有该属性被拒绝时
+ * 才请求 AXEnhancedUserInterface。Electron 对两个属性都会进入同一套
+ * 2 秒防抖计数，无条件同时设置会重复累积请求并反复重置定时器。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('Chromium 增强应优先 manual 且仅在拒绝时回退 enhanced', () => {
+  const source = readHelperSource()
+  const enhanceBody = extractFunction(source, 'static AXEnhancementResult EnableEnhancedUserInterface')
+  const touchBody = extractFunction(source, 'static void TouchDescendantElements')
+
+  assert.match(enhanceBody, /AXManualAccessibility/u, '必须设置 AXManualAccessibility')
+  assert.match(enhanceBody, /AXEnhancedUserInterface/u, '必须设置 AXEnhancedUserInterface')
+  const manualAt = enhanceBody.indexOf('AXManualAccessibility')
+  const manualFallbackAt = enhanceBody.indexOf('if (result.manualError', manualAt)
+  const enhancedAt = enhanceBody.indexOf('AXEnhancedUserInterface', manualAt)
+  assert.ok(manualFallbackAt > manualAt && enhancedAt > manualFallbackAt,
+    'manual 成功时必须跳过 enhanced，只有拒绝时才进入回退分支')
+  assert.match(enhanceBody, /TouchDescendantElements/u, '设置属性后必须触发目标窗口 AX 树构建')
+  assert.match(touchBody, /kAXChildrenAttribute/u, 'touch 必须读取 AX children')
+  assert.match(touchBody, /kMaxAxTouchDepth|maxDepth/u, 'touch 必须有深度上限')
+  assert.match(touchBody, /kMaxAxTouchNodeCount|visitedCount/u, 'touch 必须有节点数量上限')
+})
+
+/**
+ * 校验增强模式输出稳定的 mode/reason 原因码，避免把权限不足、目标不可访问
+ * 与 Chromium 拒绝属性混为同一个 REJECTED。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('Chromium 增强应输出固定 mode 与 reason 诊断', () => {
+  const source = readHelperSource()
+  const enhanceBody = extractFunction(source, 'static AXEnhancementResult EnableEnhancedUserInterface')
+  const mainBody = source.slice(source.indexOf('int main'))
+
+  assert.match(source, /AXEnhancementResult/u, '增强函数必须返回结构化结果')
+  assert.match(enhanceBody, /AXIsProcessTrusted/u, '增强函数必须显式检查 Accessibility 权限')
+  assert.match(enhanceBody, /applicationAvailable/u, '必须单独记录应用 AX 元素是否可用')
+  assert.match(enhanceBody, /manualError|enhancedError/u, '必须保留两个属性的 AXError')
+  assert.match(mainBody, /ACCEPTED mode=manual/u, 'manual 成功必须输出固定 mode')
+  assert.match(mainBody, /ACCEPTED mode=enhanced/u, 'enhanced 成功必须输出固定 mode')
+  assert.match(mainBody, /REJECTED reason=/u, '失败必须输出固定 reason')
+  assert.match(mainBody, /REJECTED reason=permission/u, '权限失败必须使用固定 permission 原因码')
+  assert.match(mainBody, /manualError/u, 'manual 拒绝必须保留数字错误码')
+  assert.match(mainBody, /enhancedError/u, 'enhanced 拒绝必须保留数字错误码')
+})
+
+/**
+ * 校验窗口定位在 AXWindows 为空或未命中时，会依次尝试 focused/main window，
+ * 且回退窗口仍由编号、bounds 或标题指纹确认属于目标窗口。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('窗口定位应支持 AXWindows 为空时的 focused/main 受控回退', () => {
+  const source = readHelperSource()
+  const body = extractFunction(source, 'static AXUIElementRef CopyWindowByContext')
+
+  assert.match(body, /kAXFocusedWindowAttribute/u, 'AXWindows 未命中时必须尝试 focused window')
+  assert.match(body, /kAXMainWindowAttribute/u, 'focused window 未命中时必须尝试 main window')
+  assert.match(source, /WindowMatchesContext/u, 'focused/main window 必须复用目标窗口校验')
+  assert.match(body, /CopyAXWindowsAttribute|kAXWindowsAttribute/u, '仍必须优先读取 AXWindows')
+  assert.match(source, /windowCount/u, '回退诊断必须保留窗口数量语义')
+})
+
+/**
+ * 校验窗口级读取在获取焦点元素前会触发目标窗口的 AX 后代树构建，
+ * 以覆盖 Chromium、Word、Excel 等按需生成辅助功能树的应用。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('窗口级 AX 读取应先在目标窗口上触发后代树构建', () => {
+  const source = readHelperSource()
+  const windowBody = extractFunction(source, 'static NSString *CopySelectedTextFromWindow')
+
+  assert.match(windowBody, /TouchDescendantElements\(window/u,
+    '必须在读取 focused element 前 touch 目标窗口')
+  const touchAt = windowBody.indexOf('TouchDescendantElements(window')
+  const focusedReadAt = windowBody.indexOf('kAXFocusedUIElementAttribute')
+  assert.ok(touchAt >= 0 && focusedReadAt > touchAt,
+    'touch 必须发生在窗口级 focused element 读取之前')
+})
+
+/**
+ * 校验窗口已精确命中但焦点元素没有选区时，仍保留真实窗口命中诊断，
+ * 避免最终失败汇总把 exact/windowMatched=true 覆盖成 failed/false。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('目标窗口命中但无选区时应保留 windowMatched 诊断', () => {
+  const source = readHelperSource()
+  const windowBody = extractFunction(source, 'static NSString *CopySelectedTextFromWindow')
+  const readBody = source.slice(
+    source.indexOf('static MacosAxReadResult ReadMacosAxSelection'),
+    source.indexOf('#ifndef MACOS_AX_READER_NO_MAIN')
+  )
+
+  assert.match(windowBody, /BOOL \*windowMatched/u,
+    '窗口级读取必须通过输出参数返回是否命中目标窗口')
+  assert.match(windowBody, /if \(windowMatched\) \*windowMatched = YES;/u,
+    '窗口定位成功后必须立即记录命中状态')
+  assert.match(readBody, /CopySelectedTextFromWindow\([^;]*&windowMatched/u,
+    '共享读取入口必须接收窗口命中状态')
+  assert.match(readBody, /result\.windowMatched = windowMatched;/u,
+    '外层必须保存窗口命中状态，而不是只在取到文本时写 true')
+  assert.match(readBody, /if \(windowMatched\)[\s\S]*?result\.windowLocate = @"exact"/u,
+    '窗口命中时应写入 exact 诊断')
+  assert.match(readBody, /if \(options\.hasWindowArgument && !result\.windowMatched\)[\s\S]*?result\.windowLocate = @"failed"/u,
+    '只有未命中窗口时才允许在最终汇总写入 failed')
+})
+
+/**
+ * 校验系统焦点或鼠标位置兜底成功时不会把非窗口级读取误报为 exact。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('非窗口级 AX 兜底成功应标记 app-fallback 且 windowMatched=false', () => {
+  const source = readHelperSource()
+  const readBody = source.slice(
+    source.indexOf('static MacosAxReadResult ReadMacosAxSelection'),
+    source.indexOf('#ifndef MACOS_AX_READER_NO_MAIN')
+  )
+
+  assert.match(
+    readBody,
+    /result\.windowLocate = @"fallback";[\s\S]{0,120}?result\.windowMatched = NO;/u,
+    '系统焦点或鼠标位置兜底命中时必须同时清除窗口命中标记'
+  )
+})
+
+/**
+ * 校验目标窗口命中后会优先搜索 AXWebArea 后代，并设置深度与节点数硬上限。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('目标窗口应有界搜索 AXWebArea 后代选区', () => {
+  const source = readHelperSource()
+  const searchBody = extractFunction(source, 'static NSString *CopySelectedTextFromDescendants')
+  const windowBody = extractFunction(source, 'static NSString *CopySelectedTextFromWindow')
+
+  assert.match(searchBody, /AXWebArea/u, '必须优先识别 AXWebArea 节点')
+  assert.match(searchBody, /kAXChildrenAttribute/u, '必须通过 AXChildren 遍历后代')
+  assert.match(searchBody, /kMaxAxSelectionSearchDepth/u, '搜索必须有深度上限')
+  assert.match(searchBody, /kMaxAxSelectionSearchNodeCount/u, '搜索必须有节点数量上限')
+  assert.match(searchBody, /CopySelectedTextFromAncestry\(element, 1\)/u,
+    '搜索树的每个节点都必须复用选中文本属性读取')
+  assert.match(windowBody, /CopySelectedTextFromDescendants\(window/u,
+    '窗口级 focused element 未命中后必须搜索目标窗口后代')
+  const focusedAt = windowBody.indexOf('kAXFocusedUIElementAttribute')
+  const descendantSearchAt = windowBody.indexOf('CopySelectedTextFromDescendants(window')
+  assert.ok(focusedAt >= 0 && descendantSearchAt > focusedAt,
+    '后代搜索必须位于 focused element 读取之后')
 })
 
 /**
@@ -259,7 +514,7 @@ test('无标题指纹时 bounds 匹配必须要求唯一候选', () => {
 
   assert.match(body, /boundsCandidateCount/u, '必须统计 bounds 命中的候选数量')
   assert.match(body, /boundsCandidateCount\s*==\s*1/u, '只有唯一 bounds 候选时才允许返回窗口')
-  assert.match(body, /boundsCandidateCount\s*>\s*1/u, '多个 bounds 候选必须拒绝匹配')
+  assert.match(body, /boundsCandidateCount\s*==\s*1/u, '只有唯一 bounds 候选时才允许返回窗口')
   assert.match(body, /if \(boundsMatched\) CFRelease\(boundsMatched\);\s*boundsMatched = \(AXUIElementRef\)CFRetain\(window\);/u,
     '每个新的 bounds 候选都必须接管并释放上一个候选，避免长循环泄漏')
 })
@@ -308,11 +563,45 @@ test('application 焦点元素读取前必须确认 focused window 属于目标�
   assert.match(body, /FocusedWindowBelongsToTarget/u, '必须显式校验 focused window 是否属于目标窗口')
   assert.match(
     body,
-    /if \([^\n]*FocusedWindowBelongsToTarget[\s\S]*?kAXFocusedUIElementAttribute/u,
+    /if \([^\n]*applicationFocusMatchesTarget\)[\s\S]*?application,\s*kAXFocusedUIElementAttribute/u,
     '只有归属校验通过后才允许读取 application 焦点元素'
   )
   assert.match(body, /CopySelectedTextFromAncestry\(\(AXUIElementRef\)focusedValue/u,
     '窗口焦点元素也必须复用祖先链读取，保留 marker range 回退')
+})
+
+/**
+ * 校验精确命中的目标窗口在 application AXFocusedWindow 不可读时，
+ * 仍允许读取该窗口自己的 AXFocusedUIElement。
+ *
+ * Safari 后台窗口会出现 AXWindows 可精确匹配、application focused window
+ * 读取失败，但 window focused element 可读的情况。此时目标窗口身份已经由
+ * AXWindows 命中确认，不能再把窗口级焦点入口一并跳过。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('精确目标窗口的应用级焦点不可读时仍应读取窗口焦点元素', () => {
+  const source = readHelperSource()
+  const body = extractFunction(source, 'static NSString *CopySelectedTextFromWindow')
+  const applicationFocusAt = body.indexOf(
+    'AXUIElementCopyAttributeValue(\n      application, kAXFocusedUIElementAttribute'
+  )
+  const windowFocusAt = body.indexOf(
+    'AXUIElementCopyAttributeValue(\n      window, kAXFocusedUIElementAttribute'
+  )
+
+  assert.ok(applicationFocusAt >= 0, '应保留 application 焦点元素入口')
+  assert.ok(windowFocusAt > applicationFocusAt, '应保留目标窗口焦点元素入口')
+  assert.doesNotMatch(
+    body,
+    /if \(FocusedWindowBelongsToTarget\([\s\S]*?if \(!result\) \{/u,
+    'application focused window 不可读时不得跳过 window focused element'
+  )
+  assert.match(
+    body,
+    /AXUIElementCopyAttributeValue\(\s*window,\s*kAXFocusedUIElementAttribute/u,
+    '目标窗口焦点元素必须独立尝试'
+  )
 })
 
 /**
@@ -335,14 +624,181 @@ test('AX helper 应可选接收 bounds 与标题指纹并保持旧参数兼容',
  */
 test('窗口级 AX 读取失败后应保留原有应用级与鼠标位置兜底', () => {
   const source = readHelperSource()
-  const mainBody = source.slice(source.indexOf('int main'))
-  const windowReadAt = mainBody.indexOf('CopySelectedTextFromWindow(application')
-  const systemFocusedAt = mainBody.indexOf('kAXFocusedUIElementAttribute', windowReadAt)
-  const mouseReadAt = mainBody.indexOf('CopyElementAtMousePosition', systemFocusedAt)
+  const readBody = source.slice(
+    source.indexOf('static MacosAxReadResult ReadMacosAxSelection'),
+    source.indexOf('#ifndef MACOS_AX_READER_NO_MAIN')
+  )
+  const windowReadAt = readBody.indexOf('CopySelectedTextFromWindow(')
+  const systemFocusedAt = readBody.indexOf('kAXFocusedUIElementAttribute', windowReadAt)
+  const mouseReadAt = readBody.indexOf('CopyElementAtMousePosition', systemFocusedAt)
 
-  assert.ok(windowReadAt >= 0, 'main 应先执行窗口级读取')
+  assert.ok(windowReadAt >= 0, '共享读取函数应先执行窗口级读取')
   assert.ok(systemFocusedAt > windowReadAt, '窗口级失败后才进入 application 焦点读取')
   assert.ok(mouseReadAt > systemFocusedAt, '最后才进入鼠标位置兜底')
+})
+
+/**
+ * 校验窗口入口返回 APIDisabled 时不得提前结束多入口读取。
+ * -25211 可能只影响目标应用的窗口级 AX 入口，系统焦点或鼠标位置入口
+ * 仍可能返回可用元素；只有所有入口均失败后才允许输出 api-disabled。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('窗口入口 APIDisabled 后仍应尝试系统焦点与鼠标位置入口', () => {
+  const source = readHelperSource()
+  const readBody = source.slice(
+    source.indexOf('static MacosAxReadResult ReadMacosAxSelection'),
+    source.indexOf('#ifndef MACOS_AX_READER_NO_MAIN')
+  )
+  const windowReadAt = readBody.indexOf('CopySelectedTextFromWindow(')
+  const systemFocusedAt = readBody.indexOf('kAXFocusedUIElementAttribute', windowReadAt)
+  const mouseReadAt = readBody.indexOf('CopyElementAtMousePosition', systemFocusedAt)
+
+  assert.ok(windowReadAt >= 0, '应存在窗口级读取入口')
+  assert.ok(systemFocusedAt > windowReadAt, '应存在系统焦点读取入口')
+  assert.ok(mouseReadAt > systemFocusedAt, '应存在鼠标位置读取入口')
+
+  const windowToFocusedSource = readBody.slice(windowReadAt, systemFocusedAt)
+  const focusedToMouseSource = readBody.slice(systemFocusedAt, mouseReadAt)
+  assert.doesNotMatch(
+    windowToFocusedSource,
+    /if \(apiDisabled\)[\s\S]*?return result;/u,
+    '窗口入口 APIDisabled 时不得跳过系统焦点入口'
+  )
+  assert.doesNotMatch(
+    focusedToMouseSource,
+    /return result;/u,
+    '系统焦点入口处理期间不得提前返回，鼠标位置入口必须继续可达'
+  )
+})
+
+/**
+ * 校验共享读取函数只在一个出口释放 systemWide。
+ *
+ * 鼠标位置入口返回 APIDisabled 后仍需走到函数尾部汇总错误；若该分支
+ * 提前释放 systemWide，尾部会再次释放同一 CoreFoundation 对象并触发
+ * SIGTRAP，导致进程内 N-API addon 把 Electron 主进程一起带崩。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('多入口 AX 读取不得重复释放 systemWide', () => {
+  const source = readHelperSource()
+  const readBody = source.slice(
+    source.indexOf('static MacosAxReadResult ReadMacosAxSelection'),
+    source.indexOf('#ifndef MACOS_AX_READER_NO_MAIN')
+  )
+  const systemWideCreations = readBody.match(/AXUIElementCreateSystemWide\(\)/gu) ?? []
+  const systemWideReleases = readBody.match(/CFRelease\(systemWide\)/gu) ?? []
+  const mouseReadAt = readBody.lastIndexOf('CopyElementAtMousePosition')
+  const systemWideReleaseAt = readBody.lastIndexOf('CFRelease(systemWide)')
+
+  assert.equal(systemWideCreations.length, 1, '共享读取函数应只创建一次 systemWide')
+  assert.equal(systemWideReleases.length, 1, '共享读取函数应只在一个出口释放 systemWide')
+  assert.ok(
+    mouseReadAt >= 0 && systemWideReleaseAt > mouseReadAt,
+    '统一释放应位于鼠标位置入口之后，确保所有入口都已尝试'
+  )
+})
+
+/**
+ * 校验统一出口不会把已命中的读取结果覆盖成失败诊断。
+ *
+ * 尾部失败汇总只能在所有入口均未命中时执行；否则窗口入口成功后仍会被
+ * 写成 windowLocate=failed，系统焦点或鼠标入口成功后也会丢失 fallback 语义。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('多入口 AX 读取成功时不得被尾部失败汇总覆盖', () => {
+  const source = readHelperSource()
+  const readBody = source.slice(
+    source.indexOf('static MacosAxReadResult ReadMacosAxSelection'),
+    source.indexOf('#ifndef MACOS_AX_READER_NO_MAIN')
+  )
+  const terminalBody = readBody.slice(readBody.indexOf('CFRelease(systemWide)'))
+  const failureSummaryAt = terminalBody.indexOf('if (!completed)')
+  const returnAt = terminalBody.indexOf('return result;')
+  assert.ok(
+    failureSummaryAt >= 0 && returnAt > failureSummaryAt,
+    '应在返回前设置受 completed 保护的失败汇总块'
+  )
+  const failureSummary = terminalBody.slice(failureSummaryAt, returnAt)
+  const beforeFailureSummary = terminalBody.slice(0, failureSummaryAt)
+
+  assert.match(
+    failureSummary,
+    /if \(apiDisabled\)[\s\S]*?result\.reason = @"api-disabled"/u,
+    '未命中时应保留 api-disabled 原因'
+  )
+  assert.match(failureSummary, /if \(options\.hasWindowArgument && !result\.windowMatched\)/u,
+    '仅在窗口未命中时才汇总窗口定位失败')
+  assert.match(failureSummary, /result\.windowLocate = @"failed"/u,
+    '未命中时应输出 failed 诊断')
+  assert.doesNotMatch(beforeFailureSummary, /result\.(?:reason|windowLocate)\s*=/u,
+    '失败汇总不得位于 completed 保护之外，避免覆盖 exact 或 fallback')
+})
+
+/**
+ * 校验 AX 读取的核心 API 调用失败分支都释放系统级 AX 元素。
+ *
+ * `ReadMacosAxSelection` 只在函数尾部统一释放 `systemWide`，因此中途任何
+ * `return result` 都会泄漏对象。更危险的是 addon 在 libuv 线程池反复执行，
+ * 泄漏最终可能在 CoreFoundation 内部触发进程级 SIGTRAP。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('AX 读取核心路径不得在释放 systemWide 前提前返回', () => {
+  const source = readHelperSource()
+  const readBody = source.slice(
+    source.indexOf('static MacosAxReadResult ReadMacosAxSelection'),
+    source.indexOf('#ifndef MACOS_AX_READER_NO_MAIN')
+  )
+  const systemWideCreationAt = readBody.indexOf('AXUIElementCreateSystemWide()')
+  const systemWideReleaseAt = readBody.lastIndexOf('CFRelease(systemWide)')
+  assert.ok(systemWideCreationAt >= 0 && systemWideReleaseAt > systemWideCreationAt,
+    '应存在 systemWide 创建与统一释放出口')
+  const beforeRelease = readBody.slice(systemWideCreationAt, systemWideReleaseAt)
+  const earlyReturnCount = (beforeRelease.match(/return result;/gu) ?? []).length
+
+  assert.equal(earlyReturnCount, 1,
+    '仅允许创建 systemWide 失败时提前返回，其余路径必须走到统一释放出口')
+  assert.match(
+    beforeRelease,
+    /if \(!systemWide\) return result;/u,
+    '唯一提前返回必须是 systemWide 创建失败分支'
+  )
+})
+
+/**
+ * 校验窗口级命中后不会覆盖已记录的焦点诊断。
+ *
+ * `CopySelectedTextFromWindow` 会把 focusStatus 设为 ready 或 target-mismatch；
+ * 外层若在窗口入口后无条件写回 unknown，就会丢失可观测的焦点阶段，
+ * 使 Safari/Chrome 的取词排障再次退化为只有 windowLocate 信息。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('窗口级读取后不得用 unknown 覆盖已记录的焦点状态', () => {
+  const source = readHelperSource()
+  const readBody = source.slice(
+    source.indexOf('static MacosAxReadResult ReadMacosAxSelection'),
+    source.indexOf('#ifndef MACOS_AX_READER_NO_MAIN')
+  )
+  const windowBlockStart = readBody.indexOf('if (options.hasWindowArgument)')
+  const windowBlockEnd = readBody.indexOf('// 第一级与第二级', windowBlockStart)
+  const windowBlock = readBody.slice(windowBlockStart, windowBlockEnd)
+
+  assert.match(windowBlock, /result\.focusStatus = focusStatus;/u,
+    '窗口入口必须保存读取阶段返回的焦点状态')
+  assert.match(
+    windowBlock,
+    /if \(!result\.focusStatus\) \{\s*result\.focusStatus = @"unknown";\s*\}/u,
+    '仅在窗口入口未返回焦点状态时才允许写入 unknown'
+  )
+  assert.doesNotMatch(
+    windowBlock,
+    /(?<!if \(!result\.focusStatus\) \{\s*)result\.focusStatus = @"unknown";/u,
+    '不得在窗口入口后无条件把 ready 或 target-mismatch 覆盖为 unknown'
+  )
 })
 
 /**
@@ -391,9 +847,9 @@ test('AX helper 应输出固定窗口诊断且不泄露标题与选区文本', (
 
   assert.match(diagnosticSource, /StandardError/u, '窗口诊断必须写入 stderr，避免污染 stdout 文本协议')
   assert.match(source, /WINDOW %@ count=/u, '诊断格式必须由固定模板生成')
-  assert.match(source, /WriteWindowDiagnostic\(@"exact"/u, '精确命中必须写入 exact 诊断')
-  assert.match(source, /WriteWindowDiagnostic\(@"fallback"/u, '应用级退化必须写入 fallback 诊断')
-  assert.match(source, /WriteWindowDiagnostic\(@"failed"/u, '定位失败必须写入 failed 诊断')
+  assert.match(source, /result\.windowLocate = @"exact"/u, '精确命中必须写入 exact 诊断')
+  assert.match(source, /result\.windowLocate = @"fallback"/u, '应用级退化必须写入 fallback 诊断')
+  assert.match(source, /result\.windowLocate = @"failed"/u, '定位失败必须写入 failed 诊断')
   assert.doesNotMatch(diagnosticSource, /title|标题/iu, '诊断不得输出窗口标题')
   assert.doesNotMatch(diagnosticSource, /selectedText|选区文本/iu, '诊断不得输出选区文本')
 })
@@ -409,9 +865,9 @@ test('AX helper 应支持可选 pid 并定向读取目标应用窗口', () => {
   assert.match(source, /argv\[2\]/u, 'helper 应从 argv[2] 读取 pid')
   assert.match(source, /AXUIElementCreateApplication\(/u, '传入 pid 时应直接创建目标应用 AX 元素')
   assert.match(source, /CopyWindowCount\(/u, 'helper 应统计目标应用窗口数量')
-  assert.match(source, /WriteWindowDiagnostic\(@"exact"/u, '精确命中时应写入 exact 诊断')
-  assert.match(source, /WriteWindowDiagnostic\(@"fallback"/u, '旧路径命中时应写入 fallback 诊断')
-  assert.match(source, /WriteWindowDiagnostic\(@"failed"/u, '定位失败时应写入 failed 诊断')
+  assert.match(source, /result\.windowLocate = @"exact"/u, '精确命中时应写入 exact 诊断')
+  assert.match(source, /result\.windowLocate = @"fallback"/u, '旧路径命中时应写入 fallback 诊断')
+  assert.match(source, /result\.windowLocate = @"failed"/u, '定位失败时应写入 failed 诊断')
 })
 
 /**

@@ -7,9 +7,9 @@
   "license": "MIT",
   "private": true,
   "scripts": {
-    "dev": "node scripts/build-macos-vision-ocr.mjs && node scripts/build-macos-ax-reader.mjs && node scripts/build-macos-window-helper.mjs && node scripts/generate-build-info.mjs --output build/build-info.json --allow-local-fallback && electron-vite dev",
+    "dev": "node scripts/prepare-dev-electron-plist.mjs && node scripts/build-macos-vision-ocr.mjs && node scripts/build-macos-ax-reader.mjs && node scripts/build-macos-window-helper.mjs && node scripts/build-macos-screen-capture.mjs && node scripts/build-macos-subtitle-audio.mjs && node scripts/build-windows-subtitle-audio.mjs && node scripts/build-linux-subtitle-audio.mjs && node scripts/generate-build-info.mjs --output build/build-info.json --allow-local-fallback && node --max-old-space-size=256 ./node_modules/electron-vite/bin/electron-vite.js dev",
     "dev:notify-test": "node --experimental-strip-types scripts/test-install-notification.mts",
-    "build": "node scripts/build-macos-vision-ocr.mjs && node scripts/build-macos-ax-reader.mjs && node scripts/build-macos-window-helper.mjs && node scripts/generate-build-info.mjs --output build/build-info.json --allow-local-fallback && node scripts/generate-usage-report-config.mjs && electron-vite build",
+    "build": "node scripts/build-macos-vision-ocr.mjs && node scripts/build-macos-ax-reader.mjs && node scripts/build-macos-window-helper.mjs && node scripts/build-macos-screen-capture.mjs && node scripts/build-macos-subtitle-audio.mjs && node scripts/build-windows-subtitle-audio.mjs && node scripts/build-linux-subtitle-audio.mjs && node scripts/generate-build-info.mjs --output build/build-info.json --allow-local-fallback && node scripts/generate-usage-report-config.mjs && electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "dist:mac": "npm run build && electron-builder --mac --x64 --arm64 --publish never",
@@ -23,12 +23,24 @@
     "test": "node scripts/run-tests.mjs",
     "document:smoke": "node scripts/document-capability-smoke.mjs",
     "dist:win": "npm run build && node scripts/prepare-windows-ocr-runtime.mjs && electron-builder --win nsis --x64 --arm64 --publish never",
+    "dist:win:portable": "node scripts/build-windows-portable.mjs",
     "dist:win:win7": "node scripts/build-win7.mjs",
     "dist:linux": "npm run build && node scripts/prepare-linux-ocr-runtime.mjs && node scripts/prepare-linux-uiohook-runtime.mjs && electron-builder --linux AppImage --x64 --arm64 --publish never",
     "release:checksums": "node scripts/generate-checksums.mjs",
-    "icons:generate": "node scripts/generate-icons.mjs"
+    "icons:generate": "node scripts/generate-icons.mjs",
+    "components:prepare": "node scripts/prepare-optional-components.mjs",
+    "components:check": "node scripts/prepare-optional-components.mjs --check",
+    "components:verify-published": "node scripts/verify-published-components.mjs",
+    "components:paddle:prepare": "node scripts/prepare-paddle-runtime.mjs",
+    "tauri:dev": "tauri dev",
+    "tauri:build:renderer": "vite build --config vite.tauri.config.ts",
+    "tauri:build": "tauri build",
+    "tauri:check": "cargo check --locked --manifest-path src-tauri/Cargo.toml",
+    "tauri:test": "cargo test --locked --manifest-path src-tauri/Cargo.toml"
   },
   "devDependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/cli": "2.13.1",
     "@types/node": "^22.7.4",
     "@types/nodemailer": "^8.0.1",
     "electron": "^33.2.0",
@@ -56,19 +68,13 @@
     ],
     "files": [
       "out/**/*",
-      "assets/ocr/**/*",
-      "assets/fonts/**/*",
-      "node_modules/@gutenye/**/*",
-      "node_modules/@techstark/**/*",
-      "node_modules/@img/**/*",
-      "node_modules/onnxruntime-common/**/*",
-      "node_modules/onnxruntime-node/**/*",
-      "node_modules/sharp/**/*",
+      "assets/fonts/OFL.txt",
       "node_modules/tesseract.js/**/*",
       "node_modules/tesseract.js-core/**/*",
       "node_modules/uiohook-napi/**/*",
       "node_modules/canvas/**/*",
       "node_modules/@napi-rs/**/*",
+      "node_modules/opencc-js/**/*",
       "node_modules/path2d-polyfill/**/*",
       "node_modules/pdfjs-dist/**/*",
       "node_modules/pdf-lib/**/*",
@@ -78,18 +84,24 @@
       "node_modules/fast-xml-parser/**/*",
       "build/usage-report-config.json",
       "build/tray*.png",
-      "node_modules/koffi/**/*"
+      "node_modules/koffi/**/*",
+      "!assets/ocr/**/*",
+      "!node_modules/@gutenye/ocr-models/assets/**/*",
+      "!node_modules/@gutenye/**/*",
+      "!node_modules/@techstark/**/*",
+      "!node_modules/@img/**/*",
+      "!node_modules/onnxruntime-common/**/*",
+      "!node_modules/onnxruntime-node/**/*",
+      "!node_modules/sharp/**/*",
+      "!out/tauri/**/*"
     ],
     "asarUnpack": [
       "assets/ocr/**/*",
       "node_modules/canvas/**/*",
       "node_modules/@napi-rs/**/*",
-      "node_modules/@gutenye/**/*",
       "node_modules/@gutenye/ocr-models/assets/**/*",
-      "node_modules/@img/**/*",
-      "node_modules/onnxruntime-node/**/*",
-      "node_modules/sharp/**/*",
       "node_modules/uiohook-napi/**/*",
+      "node_modules/@koromix/koffi-win32-*/**/*",
       "node_modules/koffi/**/*"
     ],
     "mac": {
@@ -97,11 +109,17 @@
         "dmg",
         "zip"
       ],
+      "minimumSystemVersion": "14.2",
       "category": "public.app-category.utilities",
       "hardenedRuntime": true,
       "notarize": true,
       "artifactName": "SelectionTranslator-${version}-mac-${arch}.${ext}",
       "icon": "build/icon.icns",
+      "entitlements": "scripts/entitlements.mac.plist",
+      "extendInfo": {
+        "NSScreenCaptureUsageDescription": "实时字幕需要采集系统音频，请允许屏幕录制权限。",
+        "NSMicrophoneUsageDescription": "实时字幕在您选择麦克风或混合音频来源时需要使用麦克风。"
+      },
       "extraResources": [
         {
           "from": "build/icon.png",
@@ -116,17 +134,77 @@
           "to": "macos-ax-reader"
         },
         {
+          "from": "build/macos-ax-reader.node",
+          "to": "macos-ax-reader.node"
+        },
+        {
           "from": "build/macos-window-helper",
           "to": "macos-window-helper"
         },
         {
-          "from": "build/build-info.json",
-          "to": "build-info.json"
+          "from": "build/macos-screen-capture",
+          "to": "macos-screen-capture"
         },
         {
-          "from": "assets/fonts",
-          "to": "assets/fonts"
+          "from": "build/macos-subtitle-audio",
+          "to": "macos-subtitle-audio"
+        },
+        {
+          "from": "build/build-info.json",
+          "to": "build-info.json"
         }
+      ],
+      "files": [
+        "out/**/*",
+        "!node_modules/@napi-rs/canvas-win32-*/**/*",
+        "!node_modules/@img/sharp-win32-*/**/*",
+        "!node_modules/@img/sharp-libvips-win32-*/**/*",
+        "!node_modules/@koromix/koffi-win32-*/**/*",
+        "!node_modules/onnxruntime-node/bin/napi-v*/win32/**/*",
+        "!node_modules/uiohook-napi/prebuilds/win32-*/**/*",
+        "!node_modules/uiohook-napi/bin/win32-*/**/*",
+        "!node_modules/koffi/build/koffi/win32_*/**/*",
+        "!node_modules/@napi-rs/canvas-linux-*/**/*",
+        "!node_modules/@img/sharp-linux-*/**/*",
+        "!node_modules/@img/sharp-libvips-linux-*/**/*",
+        "!node_modules/@koromix/koffi-linux-*/**/*",
+        "!node_modules/onnxruntime-node/bin/napi-v*/linux/**/*",
+        "!node_modules/uiohook-napi/prebuilds/linux-*/**/*",
+        "!node_modules/uiohook-napi/bin/linux-*/**/*",
+        "!node_modules/koffi/build/koffi/linux_*/**/*",
+        "!node_modules/@napi-rs/canvas-android-*/**/*",
+        "!node_modules/@img/sharp-android-*/**/*",
+        "!node_modules/@img/sharp-libvips-android-*/**/*",
+        "!node_modules/@koromix/koffi-android-*/**/*",
+        "!node_modules/onnxruntime-node/bin/napi-v*/android/**/*",
+        "!node_modules/uiohook-napi/prebuilds/android-*/**/*",
+        "!node_modules/uiohook-napi/bin/android-*/**/*",
+        "!node_modules/koffi/build/koffi/android_*/**/*",
+        "!node_modules/@napi-rs/canvas-freebsd-*/**/*",
+        "!node_modules/@img/sharp-freebsd-*/**/*",
+        "!node_modules/@img/sharp-libvips-freebsd-*/**/*",
+        "!node_modules/@koromix/koffi-freebsd-*/**/*",
+        "!node_modules/onnxruntime-node/bin/napi-v*/freebsd/**/*",
+        "!node_modules/uiohook-napi/prebuilds/freebsd-*/**/*",
+        "!node_modules/uiohook-napi/bin/freebsd-*/**/*",
+        "!node_modules/koffi/build/koffi/freebsd_*/**/*",
+        "!node_modules/@napi-rs/canvas-darwin-!(${arch})/**/*",
+        "!node_modules/@img/sharp-darwin-!(${arch})/**/*",
+        "!node_modules/@img/sharp-libvips-darwin-!(${arch})/**/*",
+        "!node_modules/@koromix/koffi-darwin-!(${arch})/**/*",
+        "!node_modules/onnxruntime-node/bin/napi-v*/darwin/!(${arch})/**/*",
+        "!node_modules/uiohook-napi/prebuilds/darwin-!(${arch})/**/*",
+        "!node_modules/uiohook-napi/bin/darwin-!(${arch}-*)/**/*",
+        "!node_modules/koffi/build/koffi/darwin_!(${arch})/**/*",
+        "!assets/ocr/**/*",
+        "!node_modules/@gutenye/ocr-models/assets/**/*",
+        "!node_modules/@gutenye/**/*",
+        "!node_modules/@techstark/**/*",
+        "!node_modules/@img/**/*",
+        "!node_modules/onnxruntime-common/**/*",
+        "!node_modules/onnxruntime-node/**/*",
+        "!node_modules/sharp/**/*",
+        "!out/tauri/**/*"
       ]
     },
     "dmg": {
@@ -143,11 +221,58 @@
         }
       ],
       "files": [
+        "node_modules/@koromix/koffi-win32-x64/**/*",
+        "node_modules/@koromix/koffi-win32-arm64/**/*",
         "node_modules/@napi-rs/**/*",
         "!node_modules/@napi-rs/canvas-linux-*/**/*",
         "!node_modules/@napi-rs/canvas-darwin-*/**/*",
         "!node_modules/@napi-rs/canvas-android-*/**/*",
-        "!node_modules/@napi-rs/canvas-freebsd-*/**/*"
+        "!node_modules/@napi-rs/canvas-freebsd-*/**/*",
+        "!node_modules/@img/sharp-darwin-*/**/*",
+        "!node_modules/@img/sharp-libvips-darwin-*/**/*",
+        "!node_modules/@koromix/koffi-darwin-*/**/*",
+        "!node_modules/onnxruntime-node/bin/napi-v*/darwin/**/*",
+        "!node_modules/uiohook-napi/prebuilds/darwin-*/**/*",
+        "!node_modules/uiohook-napi/bin/darwin-*/**/*",
+        "!node_modules/koffi/build/koffi/darwin_*/**/*",
+        "!node_modules/@img/sharp-linux-*/**/*",
+        "!node_modules/@img/sharp-libvips-linux-*/**/*",
+        "!node_modules/@koromix/koffi-linux-*/**/*",
+        "!node_modules/onnxruntime-node/bin/napi-v*/linux/**/*",
+        "!node_modules/uiohook-napi/prebuilds/linux-*/**/*",
+        "!node_modules/uiohook-napi/bin/linux-*/**/*",
+        "!node_modules/koffi/build/koffi/linux_*/**/*",
+        "!node_modules/@img/sharp-android-*/**/*",
+        "!node_modules/@img/sharp-libvips-android-*/**/*",
+        "!node_modules/@koromix/koffi-android-*/**/*",
+        "!node_modules/onnxruntime-node/bin/napi-v*/android/**/*",
+        "!node_modules/uiohook-napi/prebuilds/android-*/**/*",
+        "!node_modules/uiohook-napi/bin/android-*/**/*",
+        "!node_modules/koffi/build/koffi/android_*/**/*",
+        "!node_modules/@img/sharp-freebsd-*/**/*",
+        "!node_modules/@img/sharp-libvips-freebsd-*/**/*",
+        "!node_modules/@koromix/koffi-freebsd-*/**/*",
+        "!node_modules/onnxruntime-node/bin/napi-v*/freebsd/**/*",
+        "!node_modules/uiohook-napi/prebuilds/freebsd-*/**/*",
+        "!node_modules/uiohook-napi/bin/freebsd-*/**/*",
+        "!node_modules/koffi/build/koffi/freebsd_*/**/*",
+        "!node_modules/@napi-rs/canvas-win32-!(${arch}-msvc)/**/*",
+        "!node_modules/@img/sharp-win32-!(${arch})/**/*",
+        "!node_modules/@img/sharp-libvips-win32-!(${arch})/**/*",
+        "!node_modules/@koromix/koffi-win32-!(${arch})/**/*",
+        "!node_modules/onnxruntime-node/bin/napi-v*/win32/!(${arch})/**/*",
+        "!node_modules/uiohook-napi/prebuilds/win32-!(${arch})/**/*",
+        "!node_modules/uiohook-napi/bin/win32-!(${arch}-*)/**/*",
+        "!node_modules/koffi/build/koffi/win32_!(${arch})/**/*",
+        "!assets/ocr/**/*",
+        "!node_modules/@gutenye/ocr-models/assets/**/*",
+        "!node_modules/@gutenye/**/*",
+        "!node_modules/@techstark/**/*",
+        "!node_modules/@img/**/*",
+        "!node_modules/onnxruntime-common/**/*",
+        "!node_modules/onnxruntime-node/**/*",
+        "!node_modules/sharp/**/*",
+        "!out/tauri/**/*"
       ],
       "extraResources": [
         {
@@ -166,8 +291,8 @@
           "to": "build-info.json"
         },
         {
-          "from": "assets/fonts",
-          "to": "assets/fonts"
+          "from": "build/windows-subtitle-audio.exe",
+          "to": "windows-subtitle-audio.exe"
         }
       ],
       "icon": "build/icon.ico"
@@ -200,7 +325,52 @@
         "!node_modules/@napi-rs/canvas-win32-*/**/*",
         "!node_modules/@napi-rs/canvas-darwin-*/**/*",
         "!node_modules/@napi-rs/canvas-android-*/**/*",
-        "!node_modules/@napi-rs/canvas-freebsd-*/**/*"
+        "!node_modules/@napi-rs/canvas-freebsd-*/**/*",
+        "!node_modules/@img/sharp-darwin-*/**/*",
+        "!node_modules/@img/sharp-libvips-darwin-*/**/*",
+        "!node_modules/@koromix/koffi-darwin-*/**/*",
+        "!node_modules/onnxruntime-node/bin/napi-v*/darwin/**/*",
+        "!node_modules/uiohook-napi/prebuilds/darwin-*/**/*",
+        "!node_modules/uiohook-napi/bin/darwin-*/**/*",
+        "!node_modules/koffi/build/koffi/darwin_*/**/*",
+        "!node_modules/@img/sharp-win32-*/**/*",
+        "!node_modules/@img/sharp-libvips-win32-*/**/*",
+        "!node_modules/@koromix/koffi-win32-*/**/*",
+        "!node_modules/onnxruntime-node/bin/napi-v*/win32/**/*",
+        "!node_modules/uiohook-napi/prebuilds/win32-*/**/*",
+        "!node_modules/uiohook-napi/bin/win32-*/**/*",
+        "!node_modules/koffi/build/koffi/win32_*/**/*",
+        "!node_modules/@img/sharp-android-*/**/*",
+        "!node_modules/@img/sharp-libvips-android-*/**/*",
+        "!node_modules/@koromix/koffi-android-*/**/*",
+        "!node_modules/onnxruntime-node/bin/napi-v*/android/**/*",
+        "!node_modules/uiohook-napi/prebuilds/android-*/**/*",
+        "!node_modules/uiohook-napi/bin/android-*/**/*",
+        "!node_modules/koffi/build/koffi/android_*/**/*",
+        "!node_modules/@img/sharp-freebsd-*/**/*",
+        "!node_modules/@img/sharp-libvips-freebsd-*/**/*",
+        "!node_modules/@koromix/koffi-freebsd-*/**/*",
+        "!node_modules/onnxruntime-node/bin/napi-v*/freebsd/**/*",
+        "!node_modules/uiohook-napi/prebuilds/freebsd-*/**/*",
+        "!node_modules/uiohook-napi/bin/freebsd-*/**/*",
+        "!node_modules/koffi/build/koffi/freebsd_*/**/*",
+        "!node_modules/@napi-rs/canvas-linux-!(${arch}-gnu)/**/*",
+        "!node_modules/@img/sharp-linux-!(${arch})/**/*",
+        "!node_modules/@img/sharp-libvips-linux-!(${arch})/**/*",
+        "!node_modules/@koromix/koffi-linux-!(${arch})/**/*",
+        "!node_modules/onnxruntime-node/bin/napi-v*/linux/!(${arch})/**/*",
+        "!node_modules/uiohook-napi/prebuilds/linux-!(${arch})/**/*",
+        "!node_modules/uiohook-napi/bin/linux-!(${arch}-*)/**/*",
+        "!node_modules/koffi/build/koffi/linux_!(${arch})/**/*",
+        "!assets/ocr/**/*",
+        "!node_modules/@gutenye/ocr-models/assets/**/*",
+        "!node_modules/@gutenye/**/*",
+        "!node_modules/@techstark/**/*",
+        "!node_modules/@img/**/*",
+        "!node_modules/onnxruntime-common/**/*",
+        "!node_modules/onnxruntime-node/**/*",
+        "!node_modules/sharp/**/*",
+        "!out/tauri/**/*"
       ],
       "category": "Utility",
       "extraResources": [
@@ -209,14 +379,15 @@
           "to": "build-info.json"
         },
         {
-          "from": "assets/fonts",
-          "to": "assets/fonts"
+          "from": "build/linux-subtitle-audio",
+          "to": "linux-subtitle-audio"
         }
       ],
       "artifactName": "SelectionTranslator-${version}-${arch}.${ext}",
       "icon": "build/icon.png"
     },
-    "icon": "build/icon.png"
+    "icon": "build/icon.png",
+    "afterPack": "scripts/verify-platform-package.cjs"
   },
   "dependencies": {
     "@gutenye/ocr-node": "^1.4.8",
@@ -229,6 +400,7 @@
     "koffi": "^3.2.1",
     "mammoth": "1.13.0",
     "nodemailer": "^9.0.6",
+    "opencc-js": "1.4.2",
     "path2d-polyfill": "2.0.1",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "3.11.174",

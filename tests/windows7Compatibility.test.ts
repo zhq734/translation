@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMainSource } from './helpers/mainSource.ts'
 import {
   isWindows7Version,
   isWindows7CompatibilityRuntime
@@ -15,6 +16,9 @@ import { normalizeAsarEntries } from '../scripts/win7-asar-paths.mjs'
  * @author zhenghq
  */
 function read(path: string): string {
+  if (path === 'src/main/index.ts') {
+    return readMainSource()
+  }
   return readFileSync(path, 'utf8')
 }
 
@@ -177,6 +181,46 @@ test('Win7 构建必须排除文档翻译现代依赖与字体资源', () => {
     )
   }
   assert.match(config, /!assets\/fonts\/\*\*\/\*/u)
+})
+
+test('Win7 主进程启动入口不得静态加载文档翻译与 PDF 依赖', () => {
+  const source = read('src/main/index.ts')
+  const staticDocumentImports = [
+    './documentParser',
+    './documentPdfRuntime',
+    './documentPdfExport',
+    './documentPdfFont',
+    './documentWorkspaceTaskService',
+    './documentApprovedResourceService',
+    './documentApprovedExportService',
+    './documentTranslationCache',
+    './documentTaskHistory'
+  ]
+
+  for (const specifier of staticDocumentImports) {
+    assert.doesNotMatch(
+      source,
+      new RegExp(`^import[^\\n]*from ['"]${specifier.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}['"]`, 'mu'),
+      `Win7 启动入口不能静态导入 ${specifier}，否则会在主进程初始化时 require 被裁掉的 PDF 依赖`
+    )
+  }
+  assert.match(
+    source,
+    /async function loadDocumentRuntime\(\)/u,
+    '文档翻译依赖应通过受平台能力保护的动态加载函数获取'
+  )
+})
+
+test('Win7 构建后的主进程入口不得在顶层 require PDF 运行时', () => {
+  const entryPath = 'out/main/index.js'
+  if (!existsSync(entryPath)) return
+  const entry = read(entryPath)
+  const topLevelRequires = entry
+    .split('\n')
+    .filter((line) => /^require\(/u.test(line))
+
+  assert.doesNotMatch(topLevelRequires.join('\n'), /['"](?:@pdf-lib\/fontkit|pdf-lib)['"]/u,
+    '主入口顶层 require 会在 Win7 启动时立即执行，不能包含被裁剪的 PDF 依赖')
 })
 
 test('Win7 产物校验必须把 Windows asar 路径统一为 POSIX 形式', () => {
@@ -426,10 +470,9 @@ test('Windows UIA helper 必须兼容 .NET Framework 4.x 的 C# 5 编译器', ()
     source,
     /SendMessageTimeout\([\s\S]*?SMTO_BLOCK\s*,\s*\d+\s*,\s*out\s+IntPtr\s+[A-Za-z_]\w*\s*\);/u
   )
-  assert.match(source, /uint timeout, out IntPtr result\);/u)
-  assert.match(source, /IntPtr messageResult;\s*\n\s*SendMessageTimeout\([\s\S]*?out messageResult\);/u)
+  assert.doesNotMatch(source, /SendMessageTimeout\(|Clipboard\./u)
   assert.doesNotMatch(source, /return\s*\(\s*"present"\s*,\s*[^,]+\s*,\s*null\s*\)/u)
-  assert.match(source, /using System\.Windows\.Forms;/u)
+  assert.match(source, /using System\.Windows\.Automation;/u)
   assert.match(source, /\[STAThread\]/u)
   assert.match(source, /class ReadSelectionResult/u)
 })

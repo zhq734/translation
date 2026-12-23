@@ -25,8 +25,12 @@ import {
   activateMacosWindowSnapshot,
   enumerateMacosWindows,
   isExactWindowActivationConfirmed,
+  raiseMacosWindow,
+  readFocusedMacosWindowNumber,
+  readFrontmostMacosWindowNumber,
   type MacosWindowActivationResult
 } from './macosWindowActivation'
+import { warmChromiumAccessibility } from './capture'
 import {
   buildFrontmostWindowSnapshot,
   resolveWindowCaptureTarget,
@@ -346,13 +350,15 @@ export function activateFrontmostApp(snapshot: FrontmostAppSnapshot | null): boo
  * 该辅助函数保持同步函数 `activateFrontmostApp` 的源码契约不变，同时让异步
  * 交还路径统一消费完整的窗口激活结果。
  * @param snapshot 源应用或源窗口快照。
+ * @param canRestore 可选的关闭轮次与焦点意图校验，必须在异步查询后的置前动作前复核。
  * @returns 是否发出激活、是否确认前台以及窗口定位结果。
  * @author zhenghq
  */
 async function activateFrontmostSnapshot(
-  snapshot: FrontmostAppSnapshot
+  snapshot: FrontmostAppSnapshot,
+  canRestore?: () => boolean
 ): Promise<MacosWindowActivationResult> {
-  if (!isProcessAlive(snapshot.pid)) {
+  if ((canRestore && !canRestore()) || !isProcessAlive(snapshot.pid)) {
     return { activated: false, confirmed: false, outcome: 'failed', windowMatched: false }
   }
   if (!hasWindowLocator(snapshot)) {
@@ -367,7 +373,26 @@ async function activateFrontmostSnapshot(
       windowMatched: false
     }
   }
-  return activateMacosWindowSnapshot(toFrontmostWindowSnapshot(snapshot))
+  const target = toFrontmostWindowSnapshot(snapshot)
+  if (!canRestore) return activateMacosWindowSnapshot(target)
+  // 不能只在整个激活算法前后检查：枚举与 AX 查询期间可能打开新弹窗或内部页面。
+  // 通过既有依赖接口守住真正有副作用的动作，不改变其它入口的激活算法。
+  return activateMacosWindowSnapshot(target, {
+    enumerateWindows: enumerateMacosWindows,
+    /** 查询全局最前窗口；无参数，返回窗口编号或空值。 @author zhenghq */
+    readFrontmostWindowNumber: () => readFrontmostMacosWindowNumber(process.pid),
+    readFocusedWindowNumber: readFocusedMacosWindowNumber,
+    /** 提升仍有效轮次的源窗口；参数为进程与窗口号，返回是否已发出请求。 @author zhenghq */
+    raiseWindow: (pid, windowNumber) => canRestore()
+      ? raiseMacosWindow(pid, windowNumber)
+      : Promise.resolve(false),
+    /** 激活仍有效轮次的源应用；参数为应用标识，返回是否已发出请求。 @author zhenghq */
+    openApplication: (bundleId) => canRestore() && activateFrontmostApp({ ...snapshot, bundleId }),
+    isProcessAlive,
+    now: Date.now,
+    /** 等待原生确认轮询；参数为毫秒数，返回等待完成信号。 @author zhenghq */
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  })
 }
 
 /**
@@ -378,11 +403,17 @@ async function activateFrontmostSnapshot(
  * Chrome 多窗口场景下，进程级激活不依赖 AX，可避免直接进入 app.hide()/app.show()
  * 后把后台设置页重新提升到最前。
  * @param target 弹窗出现前记录的源应用快照。
+ * @param canRestore 异步边界后是否仍允许本轮激活；新弹窗或内部页面接管时返回 false。
  * @returns 精确窗口已确认，或进程级激活并确认本应用失活时返回 true。
  * @author zhenghq
  */
-async function restoreFrontmostForPopup(target: FrontmostAppSnapshot): Promise<boolean> {
-  const activation = await activateFrontmostSnapshot(target)
+async function restoreFrontmostForPopup(
+  target: FrontmostAppSnapshot,
+  canRestore: () => boolean = () => true
+): Promise<boolean> {
+  if (!canRestore()) return false
+  const activation = await activateFrontmostSnapshot(target, canRestore)
+  if (!canRestore()) return false
   if (isExactWindowActivationConfirmed(activation)) return true
 
   logFrontDiagnostic(
@@ -537,6 +568,9 @@ export async function rememberFrontmostWindowAtPoint(
     `windowLocate=${target.outcome} windowCount=${target.windowCount ?? 'unknown'} ` +
     `windowMatched=${target.windowMatched}`
   )
+  // Chromium 的完整 AX 树有约 2 秒延迟。记录源窗口时即后台预热，
+  // 让用户完成划词并点击“译”时树通常已经可用，同时不阻塞快照返回。
+  void warmChromiumAccessibility(snapshot.bundleId, snapshot.pid)
   return {
     snapshot,
     windowLocate: target.outcome,
@@ -568,9 +602,8 @@ export function forgetFrontmostApp(): void {
  *
  * 只有「即将隐藏的窗口正是本应用当前 key window」才交还：
  * 隐藏非 key window 不会触发系统提升，此时交还反而会抢走用户正在使用的窗口。
- * 弹窗是例外：结果弹窗可能以非激活方式显示，它自身不是 key window，但本应用
- * 仍可能因点击“译”处于最前；此时即使焦点落在设置页等自有窗口，也必须把
- * 应用级前台交还源应用，否则下一次取词的 Command+C 会打回自家窗口。
+ * 非激活弹窗且没有其它可见内部页面接管焦点时，仍须按应用级状态交还源应用。
+ * 若可见内部页面已经持有焦点，则保留用户当前页面，不把它误当成外部取词。
  * 兜底定时器保证激活未生效时也会继续收尾，不会让窗口一直留在屏上。
  * @param keyWindow 即将隐藏的窗口。
  * @param run 交还成功后的收尾动作（通常就是隐藏窗口）。
@@ -578,6 +611,9 @@ export function forgetFrontmostApp(): void {
  * @param keyWindowIsPopup 即将隐藏的是否为翻译弹窗；弹窗以 showInactive 显示时
  *   不会持有 key window，但本应用仍可能因点击“译”处于最前，必须走交还/让出路径，
  *   不能与原生对话框持有 key window 的场景混为一谈。
+ * @param onFrontRecheckComplete 弹窗隐藏后的前台复核完成回调；参数表示复核触发的
+ *   再次交还是否成功。无需再次交还时以 true 调用，异常或超时以 false 调用。
+ * @param isCurrent 弹窗关闭轮次是否仍有效；用于取消旧轮次的原生恢复及延迟复核。
  * @returns 无返回值。
  * @author zhenghq
  */
@@ -585,11 +621,58 @@ export function handBackFrontmostThen(
   keyWindow: BrowserWindow | null,
   run: () => void,
   onHandBackFailed?: () => void,
-  keyWindowIsPopup = false
+  keyWindowIsPopup = false,
+  onFrontRecheckComplete?: (restored: boolean) => void,
+  isCurrent: () => boolean = () => true
 ): void {
+  if (!isCurrent()) return
   const fallback = onHandBackFailed ?? run
   if (process.platform !== 'darwin') {
     run()
+    return
+  }
+  /**
+   * 执行无需应用级交还的弹窗收尾，并释放关闭入口取得的焦点保护。
+   * @param reason 跳过应用级交还的诊断原因。
+   * @param afterRun 收尾后需要执行的诊断动作。
+   * @returns 无返回值。
+   * @author zhenghq
+   */
+  const finishPopupWithoutAppYield = (
+    reason: string,
+    afterRun?: () => void
+  ): void => {
+    if (!isCurrent()) return
+    logFrontDiagnostic(`popup-fallback-without-app-yield reason=${reason}`)
+    // 焦点保护在弹窗关闭开始时就已挂起；无需交还的提前返回路径同样必须在
+    // hide() 后释放，否则设置页会永久无法成为 key window。
+    try {
+      fallback()
+      afterRun?.()
+    } finally {
+      if (keyWindowIsPopup) onFrontRecheckComplete?.(false)
+    }
+  }
+  /**
+   * 判断焦点是否已由其它可见内部页面接管，不把隐藏、最小化窗口当成切换目标。
+   * @returns 应保留当前内部页面焦点时返回 true。
+   * @author zhenghq
+   */
+  const hasFocusedInternalPage = (): boolean => {
+    const window = BrowserWindow.getFocusedWindow()
+    return Boolean(keyWindowIsPopup && isMacAppActiveByEvents() && window &&
+      window !== keyWindow && !window.isDestroyed() && window.isVisible() && !window.isMinimized())
+  }
+  /**
+   * 在每次原生恢复前复核关闭轮次与用户焦点意图。
+   * @returns 本轮仍可向外部源应用交还焦点时返回 true。
+   * @author zhenghq
+   */
+  const canRestorePopup = (): boolean => isCurrent() && !hasFocusedInternalPage()
+  if (hasFocusedInternalPage()) {
+    // 当前内部页面仍在使用；旧源记录不应被之后的关闭消费。
+    forgetFrontmostApp()
+    finishPopupWithoutAppYield('internal-page-holds-key-window')
     return
   }
   const focused = BrowserWindow.getFocusedWindow()
@@ -607,8 +690,14 @@ export function handBackFrontmostThen(
       // 此时隐藏弹窗不会提升其它窗口，必须保留记录，供对话框关闭后 handBackFrontmostApp 消费；
       // 若在这里丢弃记录，对话框关闭时网页翻译窗口就会被系统提升到最前。
       if (isMacAppActiveByEvents()) {
-        run()
-        logFrontDiagnostic('跳过交还：原生对话框持有 key window，保留记录')
+        if (keyWindowIsPopup) {
+          finishPopupWithoutAppYield('native-dialog-holds-key-window', () => {
+            logFrontDiagnostic('跳过交还：原生对话框持有 key window，保留记录')
+          })
+        } else {
+          run()
+          logFrontDiagnostic('跳过交还：原生对话框持有 key window，保留记录')
+        }
         return
       }
       // 该分支每次隐藏窗口都会走到，但 pendingReturnApp 多数时候本就是 null
@@ -616,6 +705,16 @@ export function handBackFrontmostThen(
       // 否则「丢弃过期记录」会变成误导性的空操作噪声，掩盖真实诊断信息。
       const discarded = pendingReturnApp
       forgetFrontmostApp()
+      if (keyWindowIsPopup) {
+        finishPopupWithoutAppYield('app-inactive', () => {
+          if (discarded) {
+            logFrontDiagnostic(
+              `跳过交还：应用已不在最前，丢弃过期记录 bundleId=${discarded.bundleId}`
+            )
+          }
+        })
+        return
+      }
       run()
       if (discarded) {
         logFrontDiagnostic(
@@ -625,31 +724,39 @@ export function handBackFrontmostThen(
       return
     }
   }
+  // 弹窗可能因用户点击成为 key window，但 nonactivating panel 不会激活整个应用：
+  // 钉住弹窗后用户切换到其它应用，再点击弹窗关闭按钮时本应用仍处于未激活状态。
+  // 此时隐藏 key panel 不会把本应用其它窗口顶到最前，前台会自然回到用户当前正在
+  // 使用的应用；若仍按划词阶段记录的旧源应用交还，界面会被拽回划词时的源应用。
+  if (keyWindowIsPopup && !isMacAppActiveByEvents() && focused === keyWindow) {
+    const discarded = pendingReturnApp
+    forgetFrontmostApp()
+    finishPopupWithoutAppYield('popup-key-window-without-app-active', () => {
+      if (discarded) {
+        logFrontDiagnostic(
+          `跳过交还：应用已不在最前，丢弃过期记录 bundleId=${discarded.bundleId}`
+        )
+      }
+    })
+    return
+  }
   // 隐藏的不是当前 key window：不会触发提升，记录留给随后真正隐藏 key window 的调用消费。
-  // 弹窗是例外：它可能以非激活方式显示，focused 既可能为 null，也可能落在
-  // 设置页等自有可聚焦窗口。真机日志（2026-10-13）显示后一种情况会被旧跳过
-  // 分支拦下，本应用继续占据最前，下一次注入的 Command+C 打回自家窗口而超时。
-  // 因此弹窗场景只要应用激活事件表明本应用仍最前，就必须继续走交还 / 安全让出；
+  // 已排除可见内部页面接管焦点；非激活弹窗仍可能使应用保持最前，不能因为
+  // focused 为 null 就跳过交还，否则下一次复制会打回自家窗口。
   // 非弹窗场景仍保留 key window 归属判定，避免隐藏后台窗口时抢走用户焦点。
   const popupNeedsHandBack = keyWindowIsPopup && isMacAppActiveByEvents()
   if (!popupNeedsHandBack &&
       (!keyWindow || keyWindow.isDestroyed() || focused !== keyWindow)) {
     logFrontDiagnostic('跳过交还：即将隐藏的窗口不是当前 key window')
-    run()
+    if (keyWindowIsPopup) {
+      finishPopupWithoutAppYield('popup-not-key-window')
+    } else {
+      run()
+    }
     return
   }
   const target = pendingReturnApp
   pendingReturnApp = null
-  /**
-   * 弹窗交还失败时只隐藏弹窗自身，绝不触发整应用显隐。
-   * @param reason 失败原因，用于诊断日志。
-   * @returns 无返回值。
-   * @author zhenghq
-   */
-  const finishPopupWithoutAppYield = (reason: string): void => {
-    logFrontDiagnostic(`popup-fallback-without-app-yield reason=${reason}`)
-    fallback()
-  }
   // 拿不到源应用（读取失败或截图前本应用已是最前）时没有可交还的目标，直接走退化动作。
   if (!target || !isProcessAlive(target.pid)) {
     const reason = target ? `target-exited pid=${target.pid}` : 'missing-source-snapshot'
@@ -663,14 +770,31 @@ export function handBackFrontmostThen(
   }
   let finished = false
   const startedAt = Date.now()
+  /**
+   * 根据原生交还结果结束当前关闭，并安排一次有界前台复核。
+   * @param handedBack 是否已确认交还。
+   * @param successKind 成功路径的诊断分类。
+   * @returns 无返回值。
+   * @author zhenghq
+   */
   const finish = (handedBack: boolean, successKind = 'exact-window-handback'): void => {
-    if (finished) return
+    if (finished || !isCurrent()) return
     finished = true
+    if (hasFocusedInternalPage()) {
+      finishPopupWithoutAppYield('internal-page-took-key-window')
+      return
+    }
     if (handedBack) {
       logFrontDiagnostic(
         `${successKind}：bundleId=${target.bundleId} 耗时 ${Date.now() - startedAt}ms`
       )
-      run()
+      try {
+        run()
+      } catch (error) {
+        // 隐藏动作异常时也必须结束关闭生命周期，不能让弹窗和焦点保护永久卡住。
+        if (keyWindowIsPopup) onFrontRecheckComplete?.(false)
+        throw error
+      }
       // 隐藏窗口本身会触发 macOS 重新选择 key window。即使隐藏前已确认源应用
       // 在前台，系统也可能把同应用的设置页重新提升为 key window，并让本应用
       // 再次成为最前应用。这里保留本次 target 做一次短延迟复核，避免把恢复
@@ -678,16 +802,36 @@ export function handBackFrontmostThen(
       // 只对翻译弹窗做该复核：OCR 覆盖层与阅读器的关闭可能发生在用户主动
       // 切换应用之后，延迟恢复会错误抢回新焦点。
       if (keyWindowIsPopup) {
+        if (!keyWindow || keyWindow.isDestroyed()) {
+          onFrontRecheckComplete?.(true)
+          return
+        }
         setTimeout(() => {
-          if (!isMacAppActiveByEvents()) return
+          if (!isCurrent()) return
+          if (!isMacAppActiveByEvents()) {
+            onFrontRecheckComplete?.(true)
+            return
+          }
           logFrontDiagnostic(`隐藏后复核到本应用重新置前，再次精确恢复：bundleId=${target.bundleId}`)
-          void restoreFrontmostForPopup(target).then((restored) => {
-            if (!restored) {
-              logFrontDiagnostic(`隐藏后再次恢复失败：bundleId=${target.bundleId}`)
-            }
-          }).catch(() => {
-            logFrontDiagnostic(`隐藏后再次恢复异常：bundleId=${target.bundleId}`)
-          })
+          // hide 后系统可能自动选中后台页，不能把这种焦点变化当成显式页面切换。
+          // 新显示/内部显式切换由关闭轮次失效保护；当前轮次仍保留原有二次交还。
+          void restoreFrontmostForPopup(target, isCurrent)
+            .then((restored) => {
+              if (!restored) {
+                logFrontDiagnostic(`隐藏后再次恢复失败：bundleId=${target.bundleId}`)
+              }
+              return restored
+            })
+            .catch(() => {
+              logFrontDiagnostic(`隐藏后再次恢复异常：bundleId=${target.bundleId}`)
+              return false
+            })
+            // 焦点保护必须覆盖第二次异步交还；失败或异常时同样释放，避免设置页
+            // 永久不可聚焦。回调在 then/catch 之后执行，确保系统重新选 key window
+            // 的竞态已经结束。
+            .finally(() => {
+              if (isCurrent()) onFrontRecheckComplete?.(!isMacAppActiveByEvents())
+            })
         }, POST_HIDE_FRONT_RECHECK_DELAY_MS)
       }
       return
@@ -728,7 +872,7 @@ export function handBackFrontmostThen(
   // 带窗口定位信息的快照必须精确激活，窗口定位失败时不能再猜测同进程窗口。
   if (keyWindowIsPopup) {
     // 弹窗路径必须复用带进程级激活兜底的恢复入口，不能只看 AX 是否发出请求。
-    void restoreFrontmostForPopup(target).then((restored) => {
+    void restoreFrontmostForPopup(target, canRestorePopup).then((restored) => {
       if (restored) {
         finish(true, 'popup-front-restored')
         return

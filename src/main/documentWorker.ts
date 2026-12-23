@@ -41,7 +41,14 @@ import {
   buildPartialExportDocument,
   type DocumentPartialExportSummary
 } from '../shared/documentPartialExport.ts'
+import { applyDocumentManualTranslationEdits } from '../shared/documentManualTranslationEdits.ts'
 import type { DocumentModel, DocumentWarning } from '../shared/documentTypes.ts'
+import type {
+  DocumentGlossary,
+  DocumentTranslationCacheEntry
+} from '../shared/documentTranslation.ts'
+import { isDocumentWorkerCacheRpcMessage } from './documentWorkerCacheRpc.ts'
+import { isDocumentWorkerTranslationRpcMessage } from './documentWorkerTranslationRpc.ts'
 import type { OcrRecognizeResult } from '../shared/ocrEngine.ts'
 import type { DocumentRunRequest } from '../shared/documentWorkspace.ts'
 import type { DocumentParseInput } from './documentParserShared.ts'
@@ -124,6 +131,12 @@ export class DocumentWorkerHost {
     if (this.disposed) return
     // 资源结果属于父进程对 worker 请求的答复，不得被当作新的执行任务。
     if (parseDocumentWorkerAssetResult(value)) return
+    // 缓存 RPC 由独立宿主处理，任务宿主不得将其误判为协议请求。
+    if (isDocumentWorkerCacheRpcMessage(value)) return
+    // 翻译 RPC 由独立客户端处理，任务宿主不得将其误判为协议请求。
+    if (isDocumentWorkerTranslationRpcMessage(value)) return
+    // 组件结果交给独立 RPC 客户端，不作为新的文档任务处理。@author zhenghq
+    if (value && typeof value === 'object' && (value as Record<string, unknown>).type === 'component-result') return
     const message = parseDocumentWorkerRequest(value)
     if (!message) {
       const fallback = this.resolveInvalidEnvelope(value)
@@ -247,15 +260,21 @@ export class DocumentWorkerHost {
    * @author zhenghq
    */
   private async run(message: Exclude<DocumentWorkerRequestMessage, { type: 'cancel' | 'asset-request' }>): Promise<void> {
-    if (this.active && !this.active.settled) {
-      this.active.controller.abort()
+    const previous = this.active
+    if (previous && !previous.settled) {
+      previous.controller.abort()
     }
+    // 模式切换与单目标重试沿用同一任务：响应代际取 nextGeneration，并复用已声明资源集合。
+    const generation = message.type === 'switch-mode' ||
+      message.type === 'retry-failed-target' || message.type === 'retranslate-target'
+      ? message.nextGeneration
+      : message.generation
     const active: ActiveWorkerRequest = {
       jobId: message.jobId,
-      generation: message.generation,
+      generation,
       controller: new AbortController(),
       settled: false,
-      assetIds: new Set()
+      assetIds: previous && previous.jobId === message.jobId ? previous.assetIds : new Set()
     }
     this.active = active
     const emit = (response: DocumentWorkerResponseMessage): void => {
@@ -269,9 +288,18 @@ export class DocumentWorkerHost {
     }
     try {
       const resourceAwareEmit = (response: DocumentWorkerResponseMessage): void => {
-        if (response.type === 'result' && response.payload.source) {
-          for (const asset of response.payload.source.assets) active.assetIds.add(asset.assetId)
-          for (const asset of response.payload.translation?.assets ?? []) active.assetIds.add(asset.assetId)
+        // 译文快照在翻译阶段开始时就携带完整资源声明，必须在终态之前登记，
+        // 否则运行期渲染译文图片时宿主会以未声明资源为由拒绝读取。
+        const declareAssets = (model: DocumentModel | undefined): void => {
+          if (!model) return
+          for (const asset of model.assets) active.assetIds.add(asset.assetId)
+        }
+        if (response.type === 'result') {
+          declareAssets(response.payload.source)
+          declareAssets(response.payload.translation)
+        } else if (response.type === 'translation-snapshot') {
+          declareAssets(response.payload.source)
+          declareAssets(response.payload.translation)
         }
         emit(response)
       }
@@ -371,6 +399,8 @@ export interface DocumentWorkerProductionDependencies {
       jobId: string
       /** 当前任务代际。 */
       generation: number
+      /** 是否跳过通用翻译缓存。 */
+      bypassCache?: boolean
     }
   ): Promise<string>
   /** 读取可嵌入 PDF 的字体字节。 */
@@ -397,14 +427,10 @@ export interface DocumentWorkerProductionDependencies {
     textLayer?: boolean
     /** 是否仅导出 OCR 原文 PDF。 */
     sourceOnly?: boolean
-    /** 译文单栏或左右双语布局。 */
-    layout?: 'translation' | 'bilingual'
     /** 取消导出时触发的中止信号。 */
     signal?: AbortSignal
     /** 合成阶段页级进度回调。 */
     onProgress?: (progress: { completedPages: number; totalPages: number }) => void
-    /** 双语导出的原文模型。 */
-    sourceModel?: DocumentModel
   }): Promise<{
     /** PDF 字节。 */
     bytes: Uint8Array
@@ -421,6 +447,35 @@ export interface DocumentWorkerProductionDependencies {
    * @author zhenghq
    */
   getOcrConcurrency?(): number
+  /**
+   * 获取单次任务允许 OCR 的不同图片数；未提供时使用共享默认预算。
+   * @returns OCR 图片数上限。
+   * @author zhenghq
+   */
+  getMaxOcrImages?(): number
+  /**
+   * 获取允许读取的最大文件字节数；未提供时使用共享默认预算。
+   * @returns 文件字节数上限。
+   * @author zhenghq
+   */
+  getMaxFileBytes?(): number
+  /** 读取当前文档术语表；未配置时不做术语约束。 */
+  getGlossary?(): DocumentGlossary | undefined
+  /** 读取文档翻译缓存；缺省时关闭缓存读取。 */
+  readTranslationCache?(
+    jobId: string,
+    generation: number,
+    key: string
+  ): Promise<DocumentTranslationCacheEntry | null>
+  /** 写入完整成功目标的翻译缓存；缺省时关闭缓存写入。 */
+  writeTranslationCache?(
+    jobId: string,
+    generation: number,
+    key: string,
+    value: DocumentTranslationCacheEntry
+  ): Promise<void>
+  /** 读取解析器版本，用于文档缓存隔离。 */
+  getParserVersion?(): string
 }
 
 /** worker 内按任务缓存的结果，重试与导出不得重新解析或 OCR。 */
@@ -446,6 +501,16 @@ interface CachedWorkerJob {
   /** 可重试目标集合。 */
   retryableTargetIds: string[]
   /** 资源字节缓存。 */
+  assetBytes: Map<string, Uint8Array>
+}
+
+/** worker 内正在执行任务的资源登记，使翻译阶段可提前读取已声明图片。 */
+interface RunningWorkerJob {
+  /** 当前运行代际。 */
+  generation: number
+  /** 解析完成后的源文档；解析完成前为 null。 */
+  source: DocumentModel | null
+  /** 运行期已登记的资源字节。 */
   assetBytes: Map<string, Uint8Array>
 }
 
@@ -483,17 +548,20 @@ function resolveProductionErrorCode(error: unknown, fallback: string): string {
  * 读取并校验 worker 请求中的本地文件，生成与主进程一致的安全解析输入。
  * @param request 已通过消息校验的运行请求。
  * @param signal 取消信号。
+ * @param maxBytesInput 当前设置允许的最大文件字节数；未提供时使用共享默认上限。
  * @returns 文档解析输入。
  * @author zhenghq
  */
 async function loadWorkerInput(
   request: DocumentRunRequest,
-  signal: AbortSignal
+  signal: AbortSignal,
+  maxBytesInput?: number
 ): Promise<DocumentParseInput> {
   if (signal.aborted) throw Object.assign(new Error('cancelled'), { name: 'AbortError' })
   const fileStat = await stat(request.path)
   if (!fileStat.isFile() || fileStat.size === 0) throw Object.assign(new Error('invalid-file'), { code: 'invalid-file' })
-  if (fileStat.size > DOCUMENT_MAX_FILE_BYTES) throw Object.assign(new Error('too-large'), { code: 'too-large' })
+  const maxBytes = maxBytesInput ?? DOCUMENT_MAX_FILE_BYTES
+  if (fileStat.size > maxBytes) throw Object.assign(new Error('too-large'), { code: 'too-large' })
   const bytes = new Uint8Array(await readFile(request.path))
   if (signal.aborted) throw Object.assign(new Error('cancelled'), { name: 'AbortError' })
   if (bytes.byteLength !== fileStat.size) throw Object.assign(new Error('file-changed'), { code: 'file-changed' })
@@ -506,6 +574,7 @@ async function loadWorkerInput(
     head: bytes.subarray(0, Math.min(bytes.byteLength, 8192)),
     tail,
     ...(zipDirectory ? { zipDirectory } : {}),
+    maxBytes,
     readable: true
   })
   if (!validation.ok) throw Object.assign(new Error(validation.code), { code: validation.code })
@@ -528,6 +597,7 @@ export function createDocumentWorkerExecutor(
   dependencies: DocumentWorkerProductionDependencies
 ): DocumentWorkerExecutor {
   const jobs = new Map<string, CachedWorkerJob>()
+  const runningJobs = new Map<string, RunningWorkerJob>()
   const modelFingerprint = dependencies.getModelFingerprint?.() ?? 'document-translation-model'
 
   /**
@@ -670,10 +740,40 @@ export function createDocumentWorkerExecutor(
     signal: AbortSignal,
     emit: (response: DocumentWorkerResponseMessage) => void
   ): Promise<void> => {
-    const input = await loadWorkerInput(message.request, signal)
+    const input = await loadWorkerInput(message.request, signal, dependencies.getMaxFileBytes?.())
     // 流水线开始前先建立资源缓存，解析与 OCR 期间读取到的资源才能立即登记；
     // 后续创建任务快照时直接复用同一 Map，避免重试或导出再次读取文件。
     const assetBytes = new Map<string, Uint8Array>()
+    // 运行期即登记资源，使译文快照渲染阶段能读取已声明图片；任务结束后撤销。
+    const running: RunningWorkerJob = { generation: message.generation, source: null, assetBytes }
+    runningJobs.set(message.jobId, running)
+    try {
+      await runPipeline(message, signal, emit, input, assetBytes, running)
+    } finally {
+      // 仅清理本次登记，避免同名任务的并发重跑被误删。
+      if (runningJobs.get(message.jobId) === running) runningJobs.delete(message.jobId)
+    }
+  }
+
+  /**
+   * 执行翻译流水线并把结果写入任务缓存。
+   * @param message 已校验运行请求。
+   * @param signal 取消信号。
+   * @param emit 响应发送函数。
+   * @param input 解析输入。
+   * @param assetBytes 运行期资源字节缓存。
+   * @param running 运行期资源登记。
+   * @returns 无返回值。
+   * @author zhenghq
+   */
+  const runPipeline = async (
+    message: Extract<DocumentWorkerRequestMessage, { type: 'run' }>,
+    signal: AbortSignal,
+    emit: (response: DocumentWorkerResponseMessage) => void,
+    input: DocumentParseInput,
+    assetBytes: Map<string, Uint8Array>,
+    running: RunningWorkerJob
+  ): Promise<void> => {
     const task = createDocumentTaskState(message.jobId, message.generation)
     let sourceSnapshot: DocumentModel | null = null
     let languageResolution: DocumentLanguageResolution | null = null
@@ -685,6 +785,7 @@ export function createDocumentWorkerExecutor(
         const parsed = await dependencies.parse(parseInput, signal, (assetId, bytes) => {
           assetBytes.set(assetId, bytes)
         })
+        running.source = parsed
         sourceSnapshot = parsed
         return parsed
       },
@@ -701,7 +802,8 @@ export function createDocumentWorkerExecutor(
       translate: (text, translateSignal, languagePair, onDelta) =>
         dependencies.translate(text, translateSignal, languagePair, onDelta, {
           jobId: message.jobId,
-          generation: message.generation
+          generation: message.generation,
+          bypassCache: message.request.bypassCache === true
         }),
       onProgress: (state) => {
         if (state.phase === 'translate') {
@@ -747,6 +849,23 @@ export function createDocumentWorkerExecutor(
       },
       concurrency: dependencies.getTranslationConcurrency?.(),
       ocrConcurrency: dependencies.getOcrConcurrency?.(),
+      maxOcrImages: dependencies.getMaxOcrImages?.(),
+      glossary: dependencies.getGlossary?.(),
+      readTranslationCache: dependencies.readTranslationCache
+        ? (key) => dependencies.readTranslationCache!(message.jobId, message.generation, key)
+        : undefined,
+      writeTranslationCache: dependencies.writeTranslationCache
+        ? (key, value) => dependencies.writeTranslationCache!(
+          message.jobId,
+          message.generation,
+          key,
+          value
+        )
+        : undefined,
+      getParserVersion: dependencies.getParserVersion
+        ? () => dependencies.getParserVersion!()
+        : undefined,
+      bypassCache: message.request.bypassCache === true,
       getModelFingerprint: () => modelFingerprint
     }, {
       sourcePreference: message.request.sourceLang ?? 'auto',
@@ -784,18 +903,38 @@ export function createDocumentWorkerExecutor(
    * @author zhenghq
    */
   const retry = async (
-    message: Extract<DocumentWorkerRequestMessage, { type: 'retry' }>,
+    message:
+      | Extract<DocumentWorkerRequestMessage, { type: 'retry' }>
+      | Extract<DocumentWorkerRequestMessage, { type: 'retry-failed-target' }>
+      | Extract<DocumentWorkerRequestMessage, { type: 'retranslate-target' }>,
     signal: AbortSignal,
     emit: (response: DocumentWorkerResponseMessage) => void
   ): Promise<void> => {
     const job = jobs.get(message.jobId)
     if (!job) throw new DocumentWorkerExportError('job-not-found')
-    if (message.generation <= job.generation) throw new DocumentWorkerExportError('generation-conflict')
+    const isSingleTarget = message.type !== 'retry'
+    const generation = isSingleTarget ? message.nextGeneration : message.generation
+    if (isSingleTarget
+      ? message.generation !== job.generation || generation <= job.generation
+      : generation <= job.generation) {
+      throw new DocumentWorkerExportError('generation-conflict')
+    }
+    // 重试会推进代际，需登记运行期资源，保证译文快照渲染阶段仍可读取图片。
+    const runningRetry: RunningWorkerJob = {
+      generation,
+      source: job.source,
+      assetBytes: job.assetBytes
+    }
+    runningJobs.set(message.jobId, runningRetry)
+    const targetIds = isSingleTarget ? [message.targetId] : job.retryableTargetIds
+    const bypassCache = message.type === 'retranslate-target'
+      ? true
+      : message.type === 'retry' && message.request.bypassCache === true
     const task = {
-      ...createDocumentTaskState(job.jobId, message.generation),
+      ...createDocumentTaskState(job.jobId, generation),
       phase: 'translate' as const,
       status: 'translating' as const,
-      progress: { completed: 0, total: job.retryableTargetIds.length }
+      progress: { completed: 0, total: targetIds.length }
     }
     let previousTranslation: DocumentModel | null = null
     let retryCompleted = 0
@@ -803,7 +942,7 @@ export function createDocumentWorkerExecutor(
     const result = await retryFailedDocumentTranslationPipeline(
       job.source,
       job.translation,
-      job.retryableTargetIds,
+      targetIds,
       task,
       signal,
       {
@@ -813,12 +952,13 @@ export function createDocumentWorkerExecutor(
         translate: (text, translateSignal, languagePair, onDelta) =>
           dependencies.translate(text, translateSignal, languagePair, onDelta, {
             jobId: message.jobId,
-            generation: message.generation
+            generation,
+            bypassCache
           }),
         onProgress: (state) => {
           retryCompleted = state.progress.completed
           retryTotal = state.progress.total
-          emit(createDocumentWorkerProgressMessage(message.jobId, message.generation, {
+          emit(createDocumentWorkerProgressMessage(message.jobId, generation, {
             percent: calculateDocumentTaskProgress(state),
             phase: state.phase,
             completed: state.progress.completed,
@@ -830,7 +970,7 @@ export function createDocumentWorkerExecutor(
           if (!previousTranslation) {
             publishTranslationSnapshot(
               message.jobId,
-              message.generation,
+              generation,
               job.source,
               translation,
               job.languageResolution,
@@ -841,7 +981,7 @@ export function createDocumentWorkerExecutor(
           } else {
             publishTranslationDelta(
               message.jobId,
-              message.generation,
+              generation,
               previousTranslation,
               translation,
               retryCompleted,
@@ -853,12 +993,166 @@ export function createDocumentWorkerExecutor(
         },
         concurrency: dependencies.getTranslationConcurrency?.(),
         ocrConcurrency: dependencies.getOcrConcurrency?.(),
+        maxOcrImages: dependencies.getMaxOcrImages?.(),
+        glossary: dependencies.getGlossary?.(),
+        readTranslationCache: dependencies.readTranslationCache
+          ? (key) => dependencies.readTranslationCache!(message.jobId, generation, key)
+          : undefined,
+        writeTranslationCache: dependencies.writeTranslationCache
+          ? (key, value) => dependencies.writeTranslationCache!(
+            message.jobId,
+            generation,
+            key,
+            value
+          )
+          : undefined,
+        getParserVersion: dependencies.getParserVersion
+          ? () => dependencies.getParserVersion!()
+          : undefined,
+        bypassCache,
         getModelFingerprint: () => modelFingerprint
       },
-      job.languageResolution
+      job.languageResolution,
+      { preserveTranslationOnFailure: message.type === 'retranslate-target' }
     )
+    job.request = {
+      ...job.request,
+      generation,
+      ...(bypassCache ? { bypassCache: true } : {})
+    }
     commitResult(job, result)
-    emit(createDocumentWorkerResultMessage(message.jobId, message.generation, resultPayload(job)))
+    emit(createDocumentWorkerResultMessage(message.jobId, generation, resultPayload(job)))
+    if (runningJobs.get(message.jobId) === runningRetry) runningJobs.delete(message.jobId)
+  }
+
+  /**
+   * 复用已解析和已识别的源模型切换 OCR 原文/译文模式，不重新解析或 OCR。
+   * @param message 已校验模式切换请求。
+   * @param signal 取消信号。
+   * @param emit 响应发送函数。
+   * @returns 无返回值。
+   * @author zhenghq
+   */
+  const switchMode = async (
+    message: Extract<DocumentWorkerRequestMessage, { type: 'switch-mode' }>,
+    signal: AbortSignal,
+    emit: (response: DocumentWorkerResponseMessage) => void
+  ): Promise<void> => {
+    const job = jobs.get(message.jobId)
+    if (!job) throw new DocumentWorkerExportError('job-not-found')
+    if (message.generation !== job.generation) {
+      throw new DocumentWorkerExportError('generation-conflict')
+    }
+    if (message.nextGeneration <= job.generation) {
+      throw new DocumentWorkerExportError('generation-conflict')
+    }
+    // 模式切换会推进代际，需登记运行期资源，保证译文快照渲染阶段仍可读取图片。
+    const runningSwitch: RunningWorkerJob = {
+      generation: message.nextGeneration,
+      source: job.source,
+      assetBytes: job.assetBytes
+    }
+    runningJobs.set(message.jobId, runningSwitch)
+    const task = createDocumentTaskState(message.jobId, message.nextGeneration)
+    let previousTranslation: DocumentModel | null = null
+    let translationCompleted = 0
+    let translationTotal = 0
+    const pipeline = await runDocumentTranslationPipeline(
+      job.input,
+      task,
+      signal,
+      {
+        parse: async () => job.source,
+        loadAssetBytes: async (asset) => job.assetBytes.get(asset.assetId) ?? null,
+        recognizeImage: async () => ({ text: '', lines: [], engine: 'system' }),
+        translate: (text, translateSignal, languagePair, onDelta) =>
+          dependencies.translate(text, translateSignal, languagePair, onDelta, {
+            jobId: message.jobId,
+            generation: message.nextGeneration,
+            bypassCache: false
+          }),
+        onProgress: (state) => {
+          if (state.phase === 'translate') {
+            translationCompleted = state.progress.completed
+            translationTotal = state.progress.total
+          }
+          emit(createDocumentWorkerProgressMessage(message.jobId, message.nextGeneration, {
+            percent: calculateDocumentTaskProgress(state),
+            phase: state.phase,
+            completed: state.progress.completed,
+            total: state.progress.total,
+            warningCount: state.warningCount
+          }))
+        },
+        publishLanguageResolution: () => undefined,
+        publishTranslation: (translation) => {
+          if (!previousTranslation) {
+            publishTranslationSnapshot(
+              message.jobId,
+              message.nextGeneration,
+              job.source,
+              translation,
+              job.languageResolution,
+              translationCompleted,
+              translationTotal,
+              emit
+            )
+          } else {
+            publishTranslationDelta(
+              message.jobId,
+              message.nextGeneration,
+              previousTranslation,
+              translation,
+              translationCompleted,
+              translationTotal,
+              emit
+            )
+          }
+          previousTranslation = translation
+        },
+        concurrency: dependencies.getTranslationConcurrency?.(),
+        ocrConcurrency: dependencies.getOcrConcurrency?.(),
+        maxOcrImages: dependencies.getMaxOcrImages?.(),
+        glossary: dependencies.getGlossary?.(),
+        readTranslationCache: dependencies.readTranslationCache
+          ? (key) => dependencies.readTranslationCache!(message.jobId, message.nextGeneration, key)
+          : undefined,
+        writeTranslationCache: dependencies.writeTranslationCache
+          ? (key, value) => dependencies.writeTranslationCache!(
+            message.jobId,
+            message.nextGeneration,
+            key,
+            value
+          )
+          : undefined,
+        getParserVersion: dependencies.getParserVersion
+          ? () => dependencies.getParserVersion!()
+          : undefined,
+        bypassCache: false,
+        getModelFingerprint: () => modelFingerprint
+      },
+      {
+        sourcePreference: job.request.sourceLang ?? 'auto',
+        targetPreference: job.request.targetLang ?? 'auto'
+      },
+      message.mode,
+      {
+        reusedSource: job.source,
+        reusedLanguageResolution: job.languageResolution
+      }
+    )
+    job.request = {
+      ...job.request,
+      generation: message.nextGeneration,
+      mode: message.mode
+    }
+    commitResult(job, pipeline)
+    emit(createDocumentWorkerResultMessage(
+      message.jobId,
+      message.nextGeneration,
+      resultPayload(job)
+    ))
+    if (runningJobs.get(message.jobId) === runningSwitch) runningJobs.delete(message.jobId)
   }
 
   /**
@@ -902,17 +1196,24 @@ export function createDocumentWorkerExecutor(
         throw new DocumentWorkerExportError('completion-mismatch')
       }
     }
+    // Renderer 的手动编辑可能尚未通过流式回写进入 worker 缓存，导出前必须
+    // 先应用白名单编辑，再据此执行完整/部分导出复验。
+    const translatedModel = applyDocumentManualTranslationEdits(
+      job.translation,
+      message.request.manualTranslationEdits ?? []
+    )
+    if (!translatedModel) throw new DocumentWorkerExportError('invalid-request')
     const ocrOnly = (job.request.mode ?? 'translation') === 'ocr'
     const partial = !ocrOnly && message.request.mode === 'partial'
-      ? buildPartialExportDocument(job.source, job.translation, currentReport)
+      ? buildPartialExportDocument(job.source, translatedModel, currentReport)
       : undefined
     // OCR 原文直接导出已完成 OCR 的源模型，不能为满足翻译计数而伪造部分译文目录。
     if (!ocrOnly && !partial) {
-      buildPartialExportDocument(job.source, job.translation, currentReport)
+      buildPartialExportDocument(job.source, translatedModel, currentReport)
     }
     if (signal.aborted) throw Object.assign(new Error('cancelled'), { name: 'AbortError' })
     // OCR 原文导出明确使用已完成识别的源模型，确保底图与透明文字层来自同一任务快照。
-    const exportModel = ocrOnly ? job.source : partial?.model ?? job.translation
+    const exportModel = ocrOnly ? job.source : partial?.model ?? translatedModel
     const output = await dependencies.exportPdf(exportModel, {
       loadFontBytes: () => dependencies.loadFontBytes(),
       loadAssetBytes: async (assetId) => job.assetBytes.get(assetId) ?? null,
@@ -921,9 +1222,7 @@ export function createDocumentWorkerExecutor(
       ...(partial ? { partialExport: partial.summary } : {}),
       ...(message.request.textLayer !== undefined ? { textLayer: message.request.textLayer } : {}),
       sourceOnly: ocrOnly,
-      layout: message.request.layout ?? 'translation',
       signal,
-      sourceModel: job.source,
       onProgress: (progress) => {
         emit(createDocumentWorkerExportProgressMessage(message.jobId, message.generation, {
           phase: 'composing',
@@ -965,19 +1264,29 @@ export function createDocumentWorkerExecutor(
     generation: number,
     assetId: string
   ): Promise<{ ok: true; mimeType?: string; bytes: Uint8Array } | { ok: false; code: string }> => {
+    const running = runningJobs.get(jobId)
     const job = jobs.get(jobId)
-    if (!job || job.generation !== generation) return { ok: false, code: 'asset-not-found' }
-    const asset = job.source.assets.find((candidate) => candidate.assetId === assetId) ??
-      job.translation.assets.find((candidate) => candidate.assetId === assetId)
+    let assets: DocumentModel['assets'] | undefined
+    let assetBytes: Map<string, Uint8Array> | undefined
+    if (running && running.generation === generation) {
+      // 运行期任务尚未写入终态缓存，改用解析阶段登记的资源声明与字节。
+      assets = running.source?.assets
+      assetBytes = running.assetBytes
+    } else if (job && job.generation === generation) {
+      assets = [...job.source.assets, ...job.translation.assets]
+      assetBytes = job.assetBytes
+    }
+    if (!assets || !assetBytes) return { ok: false, code: 'asset-not-found' }
+    const asset = assets.find((candidate) => candidate.assetId === assetId)
     if (!asset) return { ok: false, code: 'asset-not-found' }
     try {
-      const cached = job.assetBytes.get(assetId)
+      const cached = assetBytes.get(assetId)
       if (cached) {
         return { ok: true, ...(asset.mimeType ? { mimeType: asset.mimeType } : {}), bytes: cached }
       }
       const bytes = await dependencies.loadAssetBytes(asset)
       if (!bytes) return { ok: false, code: 'asset-not-found' }
-      job.assetBytes.set(assetId, bytes)
+      assetBytes.set(assetId, bytes)
       return { ok: true, ...(asset.mimeType ? { mimeType: asset.mimeType } : {}), bytes }
     } catch {
       return { ok: false, code: 'asset-unavailable' }
@@ -989,7 +1298,9 @@ export function createDocumentWorkerExecutor(
       try {
         if (message.type === 'asset-request') return
         if (message.type === 'run') return await run(message, signal, emit)
-        if (message.type === 'retry') return await retry(message, signal, emit)
+        if (message.type === 'retry' || message.type === 'retry-failed-target' ||
+          message.type === 'retranslate-target') return await retry(message, signal, emit)
+        if (message.type === 'switch-mode') return await switchMode(message, signal, emit)
         if (message.type === 'export') return await exportPdf(message, signal, emit)
       } catch (error) {
         if (signal.aborted || resolveDocumentWorkerErrorCode(error) === 'cancelled') {

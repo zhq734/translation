@@ -7,6 +7,7 @@ import {
   DOCUMENT_WORKER_PROTOCOL_VERSION,
   createDocumentWorkerAssetRequestMessage,
   createDocumentWorkerAssetResultMessage,
+  createDocumentWorkerTranslationSnapshotMessage,
   type DocumentWorkerRequestMessage,
   type DocumentWorkerResponseMessage
 } from '../src/shared/documentWorkerProtocol.ts'
@@ -110,6 +111,41 @@ test('worker 宿主应拒绝非法请求且不启动执行器', async () => {
   if (responses[0]?.type === 'failure') {
     assert.equal(responses[0].payload.code, 'invalid-request')
   }
+})
+
+test('worker 宿主应忽略缓存 RPC 结果且不启动执行器或报错', async () => {
+  const responses: DocumentWorkerResponseMessage[] = []
+  const run = executor(responses)
+  const host = new DocumentWorkerHost(run, (message) => responses.push(message))
+
+  await host.handle({
+    type: 'cache-read-result',
+    requestId: 'read-1',
+    responseToken: 'read-token',
+    value: null
+  })
+  await host.handle({
+    type: 'cache-write-result',
+    requestId: 'write-1',
+    responseToken: 'write-token',
+    ok: true
+  })
+
+  assert.equal(run.calls, 0)
+  assert.deepEqual(responses, [])
+})
+
+test('worker 宿主应忽略翻译 RPC 响应且不启动执行器或报错', async () => {
+  const responses: DocumentWorkerResponseMessage[] = []
+  const run = executor(responses)
+  const host = new DocumentWorkerHost(run, (message) => responses.push(message))
+
+  await host.handle({ type: 'translation-delta', requestId: 'translate-1', delta: '你' })
+  await host.handle({ type: 'translation-result', requestId: 'translate-1', translation: '你好' })
+  await host.handle({ type: 'translation-failure', requestId: 'translate-2', code: 'translation-failed' })
+
+  assert.equal(run.calls, 0)
+  assert.deepEqual(responses, [])
 })
 
 test('worker 宿主应只接受匹配当前任务代际的取消请求', async () => {
@@ -527,6 +563,94 @@ test('生产执行器应把真实任务标识和代际传给翻译依赖', async
   assert.ok(calls.every((call) => call.targetLang === 'ZH'))
 })
 
+test('生产执行器缓存读写必须携带真实任务标识与当前代际', async () => {
+  const source = workerModel('doc-cache-context', 'hello')
+  const reads: Array<{ jobId: string; generation: number; key: string }> = []
+  const writes: Array<{ jobId: string; generation: number; key: string; value: unknown }> = []
+  const base = productionDependencies(source, async (text) => `译:${text}`)
+  const executor = createDocumentWorkerExecutor({
+    ...base,
+    readTranslationCache: async (jobId, generation, key) => {
+      reads.push({ jobId, generation, key })
+      return null
+    },
+    writeTranslationCache: async (jobId, generation, key, value) => {
+      writes.push({ jobId, generation, key, value })
+    }
+  })
+  const emit = (): void => undefined
+
+  await executor.execute(
+    request('job-cache-context', 5, 'run', workerFixture('cache-context')),
+    new AbortController().signal,
+    emit
+  )
+
+  assert.ok(reads.length > 0)
+  assert.ok(writes.length > 0)
+  assert.ok(reads.every((call) => call.jobId === 'job-cache-context' && call.generation === 5))
+  assert.ok(writes.every((call) => call.jobId === 'job-cache-context' && call.generation === 5))
+  assert.ok(reads.every((call) => call.key.includes('|target:')))
+  assert.ok(writes.every((call) => call.key.includes('|target:')))
+})
+
+test('生产执行器重试缓存必须使用新代际且强制重译不得读取缓存', async () => {
+  const source = workerModel('doc-cache-retry', 'hello')
+  const reads: Array<{ jobId: string; generation: number; key: string }> = []
+  const writes: Array<{ jobId: string; generation: number; key: string }> = []
+  let translateCalls = 0
+  const base = productionDependencies(source, async (text) => {
+    translateCalls += 1
+    if (translateCalls === 1) throw new Error('provider failed')
+    return `译:${text}`
+  })
+  const executor = createDocumentWorkerExecutor({
+    ...base,
+    readTranslationCache: async (jobId, generation, key) => {
+      reads.push({ jobId, generation, key })
+      return null
+    },
+    writeTranslationCache: async (jobId, generation, key) => {
+      writes.push({ jobId, generation, key })
+    }
+  })
+  const responses: DocumentWorkerResponseMessage[] = []
+  const emit = (message: DocumentWorkerResponseMessage): void => {
+    responses.push(message)
+  }
+
+  await executor.execute(
+    request('job-cache-retry', 1, 'run', workerFixture('cache-retry')),
+    new AbortController().signal,
+    emit
+  )
+  reads.length = 0
+  writes.length = 0
+  await executor.execute(
+    request('job-cache-retry', 2, 'retry', workerFixture('cache-retry')),
+    new AbortController().signal,
+    emit
+  )
+  assert.ok(reads.length > 0)
+  assert.ok(reads.every((call) => call.jobId === 'job-cache-retry' && call.generation === 2))
+
+  const failedTargetId = responses
+    .filter((message) => message.type === 'result')
+    .flatMap((message) => message.type === 'result' ? message.payload.retryableTargetIds ?? [] : [])[0]
+  assert.ok(failedTargetId)
+  reads.length = 0
+  writes.length = 0
+  await executor.execute({
+    version: DOCUMENT_WORKER_PROTOCOL_VERSION,
+    type: 'retranslate-target',
+    jobId: 'job-cache-retry',
+    generation: 2,
+    nextGeneration: 3,
+    targetId: failedTargetId!
+  }, new AbortController().signal, emit)
+  assert.deepEqual(reads, [])
+})
+
 test('生产执行器重试应把新代际传给翻译依赖且保留冻结语言对', async () => {
   const source = workerModel('doc-context-retry', 'hello')
   const calls: Array<{ generation: number; sourceLang: string; targetLang: string }> = []
@@ -914,7 +1038,13 @@ test('生产执行器部分导出应保留未完成目标原文并返回 PDF 字
     request: {
       mode: 'partial',
       completionReport: report,
-      confirmPartialExport: true
+      confirmPartialExport: true,
+      manualTranslationEdits: [{
+        pageId: 'doc-partial-page',
+        blockId: 'doc-partial-block',
+        runId: 'doc-partial-run',
+        text: '人工译文'
+      }]
     }
   }, new AbortController().signal, emit)
   const exported = responses.filter((message) => message.type === 'result').at(-1)
@@ -925,29 +1055,27 @@ test('生产执行器部分导出应保留未完成目标原文并返回 PDF 字
     blockId: 'doc-partial-block',
     kind: 'text',
     bbox: { x: 20, y: 20, width: 400, height: 40 },
-    runs: [{ runId: 'doc-partial-run', text: 'hello', style: {} }],
+    runs: [{ runId: 'doc-partial-run', text: '人工译文', style: {}, manuallyEdited: true }],
     translatable: true
   }))
   assert.equal(exported.payload.export?.partial?.reverted, 1)
 })
 
-test('生产执行器导出必须透传源模型、布局、取消信号与页级进度', async () => {
+test('生产执行器导出必须透传译文模型、取消信号与页级进度', async () => {
   const source = workerModel('doc-export-options', 'hello')
   const observed: Array<{
-    sourceModel?: DocumentModel
-    layout?: string
     signal?: AbortSignal
     textLayer?: boolean
+    model?: DocumentModel
   }> = []
   const dependencies = productionDependencies(
     source,
     async (text) => `译:${text}`,
     async (model, _dependencies, options) => {
       observed.push({
-        sourceModel: options.sourceModel,
-        layout: options.layout,
         signal: options.signal,
-        textLayer: options.textLayer
+        textLayer: options.textLayer,
+        model
       })
       options.onProgress?.({ completedPages: 1, totalPages: 1 })
       return { bytes: new Uint8Array([1]), warnings: [] }
@@ -975,7 +1103,6 @@ test('生产执行器导出必须透传源模型、布局、取消信号与页�
     generation: 1,
     request: {
       mode: 'complete',
-      layout: 'bilingual',
       textLayer: true,
       ...(runResult.payload.completionReport
         ? { completionReport: runResult.payload.completionReport }
@@ -984,8 +1111,10 @@ test('生产执行器导出必须透传源模型、布局、取消信号与页�
   }, exportController.signal, emit)
 
   assert.equal(observed.length, 1)
-  assert.equal(observed[0]?.sourceModel?.documentId, 'doc-export-options')
-  assert.equal(observed[0]?.layout, 'bilingual')
+  assert.equal(observed[0]?.model?.documentId, 'doc-export-options')
+  assert.equal(observed[0]?.model?.pages[0]?.blocks[0]?.kind === 'text'
+    ? observed[0]?.model?.pages[0]?.blocks[0]?.runs[0]?.text
+    : undefined, '译:hello')
   assert.equal(observed[0]?.signal, exportController.signal)
   assert.equal(observed[0]?.textLayer, true)
   const progress = responses.find((message) => message.type === 'export-progress')
@@ -1095,4 +1224,261 @@ test('worker 宿主应忽略资源结果并拒绝非当前代际或未声明的�
   assert.ok(assetResults.every((message) => message.type === 'asset-result' && message.code === 'asset-not-found'))
   assert.equal(responses.some((message) => message.type === 'failure'), false)
   assert.equal(responses.filter((message) => message.type === 'result').length, 1)
+})
+
+test('worker 宿主应在译文快照发出后立即允许读取已声明资源', async () => {
+  const responses: DocumentWorkerResponseMessage[] = []
+  const source = workerModelWithAsset('doc-live-host-asset', 'hello')
+  let releaseExecute: () => void = () => {}
+  const executeGate = new Promise<void>((resolve) => {
+    releaseExecute = resolve
+  })
+  let readCalls = 0
+  const executor: DocumentWorkerExecutor = {
+    async execute(message, _signal, emit) {
+      emit(createDocumentWorkerTranslationSnapshotMessage(message.jobId, message.generation, {
+        source,
+        translation: source,
+        languageResolution: {
+          sourcePreference: 'auto',
+          targetPreference: 'auto',
+          languagePair: { sourceLang: 'auto', targetLang: 'ZH' }
+        },
+        completed: 0,
+        total: 1
+      }))
+      await executeGate
+      emit({
+        version: DOCUMENT_WORKER_PROTOCOL_VERSION,
+        type: 'result',
+        jobId: message.jobId,
+        generation: message.generation,
+        payload: { status: 'completed', percent: 100, source, translation: source }
+      })
+    },
+    async readAsset(_jobId, _generation, assetId) {
+      readCalls += 1
+      assert.equal(assetId, 'doc-live-host-asset-asset')
+      return { ok: true, mimeType: 'image/png', bytes: new Uint8Array([4, 5, 6]) }
+    }
+  }
+  const host = new DocumentWorkerHost(executor, (message) => responses.push(message))
+  const running = host.handle(request('job-live-host-asset', 1, 'run', workerFixture('live-host-asset')))
+
+  await Promise.resolve()
+  assert.ok(responses.some((message) => message.type === 'translation-snapshot'))
+
+  await host.handle(createDocumentWorkerAssetRequestMessage(
+    'job-live-host-asset',
+    1,
+    'asset-request-live',
+    'doc-live-host-asset-asset'
+  ))
+  assert.equal(readCalls, 1)
+  const assetResult = responses.find((message) => message.type === 'asset-result')
+  assert.ok(assetResult && assetResult.type === 'asset-result')
+  if (assetResult && assetResult.type === 'asset-result') {
+    assert.equal(assetResult.code, undefined)
+    assert.deepEqual(assetResult.bytes, new Uint8Array([4, 5, 6]))
+  }
+
+  releaseExecute()
+  await running
+})
+
+test('生产执行器应在运行期允许读取解析阶段已登记的图片资源', async () => {
+  const source = workerModelWithAsset('doc-live-asset', 'hello')
+  let markTranslateStarted: () => void = () => {}
+  const translateStarted = new Promise<void>((resolve) => {
+    markTranslateStarted = resolve
+  })
+  let releaseTranslate: () => void = () => {}
+  const translateGate = new Promise<void>((resolve) => {
+    releaseTranslate = resolve
+  })
+  let firstTranslate = true
+  const dependencies = productionDependencies(source, async (text) => {
+    if (firstTranslate) {
+      firstTranslate = false
+      markTranslateStarted()
+      await translateGate
+    }
+    return `译:${text}`
+  })
+  dependencies.parse = async (_input, _signal, registerAssetBytes) => {
+    registerAssetBytes?.('doc-live-asset-asset', new Uint8Array([9, 8, 7]))
+    return source
+  }
+  const executor = createDocumentWorkerExecutor(dependencies)
+  const responses: DocumentWorkerResponseMessage[] = []
+  const running = executor.execute(
+    request('job-live-asset', 1, 'run', workerFixture('live-asset')),
+    new AbortController().signal,
+    (message) => responses.push(message)
+  )
+
+  await translateStarted
+  assert.ok(responses.some((message) => message.type === 'translation-snapshot'))
+  const asset = await executor.readAsset!('job-live-asset', 1, 'doc-live-asset-asset')
+  assert.equal(asset.ok, true)
+  if (asset.ok) assert.deepEqual(asset.bytes, new Uint8Array([9, 8, 7]))
+
+  releaseTranslate()
+  await running
+})
+
+test('生产执行器应在重试期间允许读取已声明的图片资源', async () => {
+  const source = workerModelWithAsset('doc-retry-asset', 'hello')
+  let markRetryStarted: () => void = () => {}
+  const retryStarted = new Promise<void>((resolve) => {
+    markRetryStarted = resolve
+  })
+  let releaseRetry: () => void = () => {}
+  const retryGate = new Promise<void>((resolve) => {
+    releaseRetry = resolve
+  })
+  let translateCalls = 0
+  const dependencies = productionDependencies(source, async (text) => {
+    translateCalls += 1
+    if (translateCalls === 1) throw new Error('provider failed')
+    if (translateCalls === 2) {
+      markRetryStarted()
+      await retryGate
+    }
+    return `译:${text}`
+  })
+  dependencies.parse = async (_input, _signal, registerAssetBytes) => {
+    registerAssetBytes?.('doc-retry-asset-asset', new Uint8Array([2, 2, 2]))
+    return source
+  }
+  const executor = createDocumentWorkerExecutor(dependencies)
+  const responses: DocumentWorkerResponseMessage[] = []
+  const emit = (message: DocumentWorkerResponseMessage): void => {
+    responses.push(message)
+  }
+
+  await executor.execute(
+    request('job-retry-asset', 1, 'run', workerFixture('retry-asset')),
+    new AbortController().signal,
+    emit
+  )
+  const retry = executor.execute(
+    request('job-retry-asset', 2, 'retry', workerFixture('retry-asset')),
+    new AbortController().signal,
+    emit
+  )
+
+  await retryStarted
+  assert.ok(responses.some((message) => message.type === 'translation-snapshot' && message.generation === 2))
+  const asset = await executor.readAsset!('job-retry-asset', 2, 'doc-retry-asset-asset')
+  assert.equal(asset.ok, true)
+  if (asset.ok) assert.deepEqual(asset.bytes, new Uint8Array([2, 2, 2]))
+
+  releaseRetry()
+  await retry
+})
+
+test('生产执行器应在模式切换期间允许读取已声明的图片资源', async () => {
+  const source = workerModelWithAsset('doc-switch-asset', 'hello')
+  let markSwitchStarted: () => void = () => {}
+  const switchStarted = new Promise<void>((resolve) => {
+    markSwitchStarted = resolve
+  })
+  let releaseSwitch: () => void = () => {}
+  const switchGate = new Promise<void>((resolve) => {
+    releaseSwitch = resolve
+  })
+  let switchRunning = false
+  let switchGated = false
+  const dependencies = productionDependencies(source, async (text) => {
+    if (switchRunning && !switchGated) {
+      switchGated = true
+      markSwitchStarted()
+      await switchGate
+    }
+    return `译:${text}`
+  })
+  dependencies.parse = async (_input, _signal, registerAssetBytes) => {
+    registerAssetBytes?.('doc-switch-asset-asset', new Uint8Array([3, 3, 3]))
+    return source
+  }
+  const executor = createDocumentWorkerExecutor(dependencies)
+  const responses: DocumentWorkerResponseMessage[] = []
+  const emit = (message: DocumentWorkerResponseMessage): void => {
+    responses.push(message)
+  }
+
+  await executor.execute({
+    version: DOCUMENT_WORKER_PROTOCOL_VERSION,
+    type: 'run',
+    jobId: 'job-switch-asset',
+    generation: 1,
+    request: { path: workerFixture('switch-asset'), generation: 1, mode: 'ocr' }
+  }, new AbortController().signal, emit)
+
+  switchRunning = true
+  const switching = executor.execute({
+    version: DOCUMENT_WORKER_PROTOCOL_VERSION,
+    type: 'switch-mode',
+    jobId: 'job-switch-asset',
+    generation: 1,
+    nextGeneration: 2,
+    mode: 'translation'
+  }, new AbortController().signal, emit)
+
+  await switchStarted
+  assert.ok(responses.some((message) => message.type === 'translation-snapshot' && message.generation === 2))
+  const asset = await executor.readAsset!('job-switch-asset', 2, 'doc-switch-asset-asset')
+  assert.equal(asset.ok, true)
+  if (asset.ok) assert.deepEqual(asset.bytes, new Uint8Array([3, 3, 3]))
+
+  releaseSwitch()
+  await switching
+})
+
+test('worker 宿主与生产执行器应在翻译运行期完整交付已声明图片资源', async () => {
+  const source = workerModelWithAsset('doc-e2e-asset', 'hello')
+  let markTranslateStarted: () => void = () => {}
+  const translateStarted = new Promise<void>((resolve) => {
+    markTranslateStarted = resolve
+  })
+  let releaseTranslate: () => void = () => {}
+  const translateGate = new Promise<void>((resolve) => {
+    releaseTranslate = resolve
+  })
+  let firstTranslate = true
+  const dependencies = productionDependencies(source, async (text) => {
+    if (firstTranslate) {
+      firstTranslate = false
+      markTranslateStarted()
+      await translateGate
+    }
+    return `译:${text}`
+  })
+  dependencies.parse = async (_input, _signal, registerAssetBytes) => {
+    registerAssetBytes?.('doc-e2e-asset-asset', new Uint8Array([5, 6, 7]))
+    return source
+  }
+  const executor = createDocumentWorkerExecutor(dependencies)
+  const responses: DocumentWorkerResponseMessage[] = []
+  const host = new DocumentWorkerHost(executor, (message) => responses.push(message))
+  const running = host.handle(request('job-e2e-asset', 1, 'run', workerFixture('e2e-asset')))
+
+  await translateStarted
+  assert.ok(responses.some((message) => message.type === 'translation-snapshot'))
+  await host.handle(createDocumentWorkerAssetRequestMessage(
+    'job-e2e-asset',
+    1,
+    'asset-request-e2e',
+    'doc-e2e-asset-asset'
+  ))
+  const assetResult = responses.find((message) => message.type === 'asset-result')
+  assert.ok(assetResult && assetResult.type === 'asset-result')
+  if (assetResult && assetResult.type === 'asset-result') {
+    assert.equal(assetResult.code, undefined)
+    assert.deepEqual(assetResult.bytes, new Uint8Array([5, 6, 7]))
+  }
+
+  releaseTranslate()
+  await running
 })

@@ -74,12 +74,15 @@ test('Renderer 应在语音自然结束、模式切换和原文变化时清理�
   assert.match(renderer, /lastOriginal !== payload\.original[\s\S]{0,180}(?:closePronunciation|stopPronunciationPlayback)/u)
 })
 
-test('原文朗读应严格使用 detectedLang ?? sourceLang，不读取译文目标语言', () => {
+/** 验证原文朗读在两种模式下均不读取译文目标语言；无参数、无返回值。@author zhenghq */
+test('原文朗读优先使用当前原文的检测语言，不读取译文目标语言', () => {
   const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const sourcePlayback = renderer.match(/function toggleSourcePlayback\(\)[\s\S]*?\n\}/u)?.[0] ?? ''
 
   assert.match(renderer, /selectionOriginalSpeechLanguage\s*=\s*payload\.detectedLang\s*\?\?\s*payload\.sourceLang/u)
-  assert.match(renderer, /function toggleSourcePlayback\(\)[\s\S]{0,500}const language = selectionOriginalSpeechLanguage/u)
-  assert.doesNotMatch(renderer, /function toggleSourcePlayback\(\)[\s\S]{0,500}(?:selectionSpeechLanguage|targetLangEl\.value)/u)
+  assert.match(renderer, /manualSourceLangCode\s*=\s*payload\.detectedLang\s*\?\?\s*payload\.sourceLang/u)
+  assert.match(sourcePlayback, /mode === 'manual'\s*\? \(getCurrentTranslation\(\) && manualSourceLangCode\) \|\| sourceLangEl\.value\s*:\s*selectionOriginalSpeechLanguage/u)
+  assert.doesNotMatch(sourcePlayback, /(?:selectionSpeechLanguage|manualSpeechLanguage|targetLangEl\.value)/u)
 })
 
 test('原文整段朗读应与译文共用 Edge 优先、系统语音兜底的播放策略', () => {
@@ -122,7 +125,7 @@ test('原文和译文启动朗读时应统一解析语言并走同一播放函�
 
   assert.match(renderer, /resolveSpeechLanguage/u)
   assert.match(startTextPlayback, /resolveSpeechLanguage\(text,\s*language\)/u)
-  assert.match(startTextPlayback, /edgeSpeechController\.start\(text,\s*resolvedLanguage\)/u)
+  assert.match(startTextPlayback, /edgeSpeechController\.start\(text,\s*resolvedLanguage,\s*undefined,\s*target\)/u)
   assert.match(startTextPlayback, /systemSpeechController\.start\(text,\s*resolvedLanguage\)/u)
 })
 
@@ -253,6 +256,33 @@ test('单词 TTS 会话取消后不得继续回退系统语音', async () => {
   assert.deepEqual(calls, ['edge'])
 })
 
+test('切换单词使旧 Edge 会话失效后不得继续播放旧词系统语音', async () => {
+  const calls: string[] = []
+  let currentWordSession = true
+  const result = await startPronunciationSpeechFallback('first-word', {
+    speechProvider: 'edge',
+    isCurrent: () => currentWordSession,
+    edge: {
+      start: async () => {
+        calls.push('edge:first-word')
+        currentWordSession = false
+        return { ok: false, error: 'cancelled by next word' }
+      },
+      isSpeaking: () => false
+    },
+    system: {
+      start: () => {
+        calls.push('system:first-word')
+        return { ok: true }
+      },
+      isSpeaking: () => true
+    }
+  })
+
+  assert.deepEqual(result, { status: 'failed' })
+  assert.deepEqual(calls, ['edge:first-word'])
+})
+
 test('Edge 合成失败时单词 TTS 应回退系统语音', async () => {
   const calls: string[] = []
   const result = await startPronunciationSpeechFallback('hello', {
@@ -361,4 +391,16 @@ test('Renderer 单词词典音频失败后应保留当前音标变体供 TTS 兜
   assert.match(toggleWordPlayback, /startPronunciationSpeechFallback\([\s\S]{0,180}variant/u)
   assert.match(playWordAudio, /fallbackWordSpeech\([^)]*variant\s*\)/u)
   assert.match(fallbackWordSpeech, /startPronunciationSpeechFallback\([\s\S]{0,180}variant/u)
+})
+
+test('Renderer 单词播放应绑定会话有效性，且词典音频失败只兜底一次', () => {
+  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const playWordAudio = renderer.match(/function playWordAudio[\s\S]*?\n\}/u)?.[0] ?? ''
+
+  assert.match(renderer, /isCurrent:\s*\(\)\s*=>\s*lease\.isCurrent\(\)/u)
+  assert.match(playWordAudio, /let fallbackStarted\s*=\s*false/u)
+  assert.match(playWordAudio, /if \(fallbackStarted\) return/u)
+  assert.match(playWordAudio, /fallbackStarted\s*=\s*true/u)
+  assert.match(playWordAudio, /audio\.onerror\s*=\s*[^;]*fallbackOnce/su)
+  assert.match(playWordAudio, /audio\.play\(\)\.catch\(fallbackOnce\)/u)
 })

@@ -83,6 +83,26 @@ export function resolvePopupAutoSize(
 }
 
 /**
+ * 将用户拖拽的弹窗尺寸限制在最小窗口尺寸和工作区内，不套用内容自适应的阅读宽度上限。
+ * @param size 用户拖拽请求的尺寸。
+ * @param workArea 当前显示器工作区。
+ * @param options 可选工作区边缘间隙。
+ * @returns 不超出工作区的手动宽高。
+ * @author zhenghq
+ */
+export function resolvePopupManualSize(
+  size: PopupAutoSizeRequest,
+  workArea: PopupRect,
+  options?: PopupAutoSizeOptions
+): PopupSize {
+  const edgeGap = options?.edgeGap ?? 0
+  return {
+    width: Math.round(clampToRange(size.width, POPUP_AUTO_SIZE_LIMITS.minWidth, Math.max(0, workArea.width - edgeGap * 2))),
+    height: Math.round(clampToRange(size.height, POPUP_AUTO_SIZE_LIMITS.minHeight, Math.max(0, workArea.height - edgeGap * 2)))
+  }
+}
+
+/**
  * 在保持左上锚点的前提下把新尺寸收拢进工作区。
  * @param bounds 弹窗当前矩形。
  * @param size 收敛后的目标尺寸。
@@ -105,4 +125,36 @@ export function resolvePopupResizeBounds(
     width,
     height
   }
+}
+
+/**
+ * 计算叠加工作区溢出补偿后的弹窗自然高度。
+ * 测量态的 auto 行高可能低于最终布局中网格行的 min-content 下限，
+ * 需要把工作区在落地高度下的滚动溢出量补回窗口高度，否则工作区滚动条
+ * 会与文本自身的滚动条同时出现，形成双层滚动条。
+ * @param naturalHeight 测量态读取的自然高度。
+ * @param workspaceOverflow 工作区在该高度下的 scrollHeight 与 clientHeight 之差，负值按 0 处理。
+ * @returns 补偿后的窗口高度，不小于自然高度；非法输入按 0 处理。
+ * @author zhenghq
+ */
+export function resolveNaturalHeightWithWorkspaceOverflow(
+  naturalHeight: number,
+  workspaceOverflow: number
+): number {
+  const base = Number.isFinite(naturalHeight) ? Math.max(0, naturalHeight) : 0
+  const overflow = Number.isFinite(workspaceOverflow) ? Math.max(0, workspaceOverflow) : 0
+  return base + overflow
+}
+
+/** 弹窗紧凑布局的高度阈值：窗口不高于该值（逻辑像素）时启用紧凑布局，等价于原 max-height: 400px 媒体查询。 */
+export const POPUP_COMPACT_HEIGHT_THRESHOLD = 400
+
+/**
+ * 判断指定窗口高度是否应启用紧凑布局。
+ * @param height 窗口高度（逻辑像素）。
+ * @returns 高度不大于阈值时返回 true；非法数值按普通布局处理。
+ * @author zhenghq
+ */
+export function isCompactPopupHeight(height: number): boolean {
+  return Number.isFinite(height) && height <= POPUP_COMPACT_HEIGHT_THRESHOLD
 }

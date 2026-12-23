@@ -3,14 +3,16 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { translatorForTest } from './helpers/i18n.ts'
 
-/** 需要验证动态本地化文案的六个 Renderer 入口源码。 */
+/** 需要验证动态本地化文案的八个 Renderer 入口源码。 */
 const RENDERER_MODULES = [
   'src/renderer/src/popup.ts',
   'src/renderer/src/settings.ts',
   'src/renderer/src/selection.ts',
   'src/renderer/src/toast.ts',
   'src/renderer/src/webReader.ts',
-  'src/renderer/src/document.ts'
+  'src/renderer/src/document.ts',
+  'src/renderer/src/pin.ts',
+  'src/renderer/src/subtitle.ts'
 ] as const
 
 /**
@@ -23,7 +25,7 @@ function readRenderer(file: string): string {
   return readFileSync(file, 'utf8')
 }
 
-test('六个 Renderer 的动态用户文案应通过当前语言翻译器生成', () => {
+test('八个 Renderer 的动态用户文案应通过当前语言翻译器生成', () => {
   for (const file of RENDERER_MODULES) {
     const source = readRenderer(file)
     assert.match(source, /startLocaleRuntime\(window\.api\)/u, `${file} 未接入 locale runtime`)
@@ -84,4 +86,24 @@ test('语言切换处理器应保留各入口的用户状态', () => {
   assert.match(webReader, /sourceValue/u)
   assert.match(webReader, /targetValue/u)
   assert.match(webReader, /populateLanguages\(currentSettings\)/u)
+})
+
+test('翻译弹窗首次初始化语言下拉时必须使用当前界面语言', () => {
+  const popup = readRenderer('src/renderer/src/popup.ts')
+  const initializeStart = popup.indexOf('async function initializeSelectors')
+  const initializeEnd = popup.indexOf('/**', initializeStart + 1)
+  assert.ok(initializeStart >= 0, '未找到翻译弹窗初始化函数')
+  assert.ok(initializeEnd > initializeStart, '未找到翻译弹窗初始化函数结束位置')
+  const initializeSource = popup.slice(initializeStart, initializeEnd)
+
+  assert.match(
+    initializeSource,
+    /localizedLanguages\(localeRuntime\.locale\)/u,
+    '首次初始化必须按当前界面语言生成本地化语言名称'
+  )
+  assert.doesNotMatch(
+    initializeSource,
+    /\.\.\.LANGUAGES/u,
+    '首次初始化不能直接展开英文兜底语言列表'
+  )
 })

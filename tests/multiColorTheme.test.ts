@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMainSource } from './helpers/mainSource.ts'
 import vm from 'node:vm'
 import { tForTest } from './helpers/i18n.ts'
 
@@ -19,7 +20,7 @@ test('主题运行时应支持五套主题、三种模式和本地缓存', () =>
 })
 
 test('所有 Renderer 入口都应初始化并监听主题设置', () => {
-  for (const file of ['popup.ts', 'settings.ts', 'selection.ts', 'toast.ts', 'webReader.ts', 'document.ts']) {
+  for (const file of ['popup.ts', 'settings.ts', 'selection.ts', 'toast.ts', 'webReader.ts', 'document.ts', 'pin.ts']) {
     const source = readFileSync(`src/renderer/src/${file}`, 'utf8')
     assert.match(source, /startThemeRuntime\(window\.api\)/u, `${file} 未初始化主题运行时`)
   }
@@ -40,6 +41,18 @@ test('气泡提示应跟随浅深与多彩主题使用语义颜色', () => {
   assert.match(css, /--toast-bg:\s*var\(--popup-bg\)/u)
   assert.match(css, /--toast-text:\s*var\(--text-primary\)/u)
   assert.match(css, /--toast-border:\s*var\(--popup-border\)/u)
+})
+
+test('显式明暗模式必须覆盖历史与引导遮罩颜色', () => {
+  const css = readFileSync('src/renderer/src/theme.css', 'utf8')
+  assert.match(
+    css,
+    /:root\[data-theme-mode='light'\]\s*\{[^}]*--overlay-backdrop:\s*rgba\(15,\s*23,\s*42,\s*0\.28\)/u
+  )
+  assert.match(
+    css,
+    /:root\[data-theme-mode='dark'\]\s*\{[^}]*--overlay-backdrop:\s*rgba\(0,\s*0,\s*0,\s*0\.48\)/u
+  )
 })
 
 test('覆盖层提示胶囊应为反色胶囊并在五套主题与浅深模式下都有定义', () => {
@@ -100,7 +113,7 @@ test('主题卡片中的英文名称与描述应各占整行，避免被窄列�
 })
 
 test('设置窗口必须等首帧就绪后再显示，避免启动时先闪默认主题', () => {
-  const source = readFileSync('src/main/index.ts', 'utf8')
+  const source = readMainSource()
   const settingsWindowBlock = source.match(
     /async function createSettingsWindow\([\s\S]*?\): Promise<BrowserWindow> \{([\s\S]*?)\n\}/u
   )
@@ -144,7 +157,7 @@ test('所有 Renderer 入口必须在样式表前同步预应用缓存主题', (
     assert.ok(bootstrap.includes(`'${value}'`), `预应用脚本缺少白名单值 ${value}`)
   }
 
-  for (const file of ['index.html', 'selection.html', 'settings.html', 'toast.html', 'web-reader.html', 'document.html']) {
+  for (const file of ['index.html', 'selection.html', 'settings.html', 'toast.html', 'web-reader.html', 'document.html', 'pin.html']) {
     const html = readFileSync(`src/renderer/${file}`, 'utf8')
     const scriptIndex = html.indexOf('themeBootstrap.js')
     const styleIndex = html.indexOf('theme.css')

@@ -61,6 +61,21 @@ test('AI Tab 应包含协议选择、Base URL、API Key、模型输入与操作�
   assert.ok(html.includes('id="ai-api-key-status"'))
 })
 
+/** 确认操作与对应设置相邻，且未操作时不显示占位状态。 @returns 无返回值。 @author zhenghq */
+test('AI 操作按凭证、模型和提交分组，空状态区域保留实时播报能力', () => {
+  const credentials = html.slice(html.indexOf('id="ai-api-key"'), html.indexOf('class="ai-models-title"'))
+  const models = html.slice(html.indexOf('class="ai-models-title"'), html.indexOf('class="ai-actions"'))
+  const actions = html.slice(html.indexOf('class="ai-actions"'), html.indexOf('id="settings-panel-ocr"'))
+  assert.match(credentials, /id="ai-clear-key"/u)
+  assert.match(models, /id="ai-refresh-models"/u)
+  assert.match(models, /id="ai-model-status"[^>]+role="status"[^>]*><\/p>/u)
+  assert.match(actions, /id="ai-check"[\s\S]*id="ai-save"/u)
+  assert.match(actions, /id="ai-status"[^>]+role="status"[^>]*><\/p>/u)
+  assert.doesNotMatch(actions, /id="ai-(refresh-models|clear-key|model-status)"/u)
+  assert.doesNotMatch(models, /<label for="ai-model">/u, '添加区不再重复显示模型标识标签')
+  assert.match(getOpeningTag(models, 'ai-model'), /aria-label="[^"]+"/u)
+})
+
 test('设置页 Renderer 逻辑应包含 AI Tab 类型与事件绑定', () => {
   // SettingsTabId 包含 'ai'
   assert.match(ts, /type SettingsTabId/u)
@@ -99,6 +114,18 @@ test('AI 配置保存后应自动加载模型列表', () => {
   assert.match(ts, /saveAiConfig[\s\S]*listAiModels/u)
 })
 
+test('AI Tab 应提供流式输出开关并随保存提交', () => {
+  // 开关为复选框，且带双语 i18n 文案。
+  const streamCheckbox = getOpeningTag(html, 'ai-stream')
+  assert.match(streamCheckbox, /type="checkbox"/u)
+  assert.ok(html.includes('data-i18n="settings.ai.stream"'))
+  assert.ok(html.includes('data-i18n="settings.ai.streamLabel"'))
+
+  // Renderer 逻辑读取设置并随保存提交。
+  assert.match(ts, /aiStream\.checked = settings\.aiStreamEnabled/u)
+  assert.match(ts, /stream: aiStream\.checked, models/u)
+})
+
 test('AI 配置保存应使用独立 IPC 且 API Key 留空保留原值', () => {
   assert.match(ts, /window\.api\.setAiConfig\(\{/u)
   assert.match(ts, /apiKey:\s*aiApiKey\.value/u)
@@ -107,10 +134,38 @@ test('AI 配置保存应使用独立 IPC 且 API Key 留空保留原值', () => 
 })
 
 test('模型列表加载失败后应保留用户手动输入的模型名称', () => {
-  // listAiModels 中不应覆盖用户手动输入的值
-  assert.match(ts, /listAiModels[\s\S]*aiModel\.value/u)
-  // saveAiConfig 中保存后调用 listAiModels
-  assert.match(ts, /saveAiConfig[\s\S]*await listAiModels/u)
+  const discovery = ts.slice(ts.indexOf('async function listAiModels('), ts.indexOf('async function checkAi('))
+  assert.match(discovery, /renderAiModelListResult/u)
+  assert.doesNotMatch(discovery, /aiModel\.value\s*=|aiModelsDraft\s*=/u)
+})
+
+test('AI 表单存在未保存草稿时，设置广播与语言刷新不得覆盖输入内容', () => {
+  // 设置页会收到语言、主题、快捷键等无关设置广播。AI 输入一旦被标记为草稿，
+  // renderSettings 必须只刷新状态提示，不得把 Base URL/Model 回滚到旧值或清空 Key。
+  assert.match(ts, /let aiFormDirty\s*=\s*false/u)
+  assert.match(ts, /if \(!aiFormDirty\)\s*\{[\s\S]*?aiBaseUrl\.value\s*=\s*settings\.aiBaseUrl[\s\S]*?aiApiKey\.value\s*=\s*''[\s\S]*?aiModelsDraft\s*=\s*settings\.aiTranslationModels\.map/u)
+  assert.match(ts, /aiBaseUrl\.addEventListener\('input',\s*markAiFormDirty\)/u)
+  assert.match(ts, /aiApiKey\.addEventListener\('input',\s*markAiFormDirty\)/u)
+  assert.match(ts, /aiModel\.addEventListener\('input',[\s\S]*?markAiFormDirty/u)
+})
+
+test('AI 配置只有保存成功后才清除草稿并回显脱敏设置', () => {
+  const persist = ts.slice(ts.indexOf('async function persistAiConfig('), ts.indexOf('async function saveAiConfig('))
+  assert.match(
+    persist,
+    /const settings = await window\.api\.setAiConfig\(\{[\s\S]*?if \(includeModels\) aiFormDirty = false[\s\S]*?renderSettings\(settings\)/u
+  )
+  assert.match(
+    persist,
+    /catch \(error\)[\s\S]*?flash\(t\('settings\.ai\.saveFailed'/u
+  )
+})
+
+test('AI 检测保存配置时不得清除尚未确认保存成功的草稿', () => {
+  assert.match(
+    ts,
+    /async function checkAi\([\s\S]*?if \(!await persistAiConfig\(true\)\) return[\s\S]*?await window\.api\.checkAi\(\)/u
+  )
 })
 
 test('AI 设置样式应使用 CSS 变量并支持自适应', () => {
@@ -131,12 +186,8 @@ test('preload 应暴露 AI 配置保存、清除密钥、模型列表和检测�
   assert.match(preload, /checkAi[\s\S]*ai:check/u)
 })
 
-test('刷新模型列表应先保存当前配置再加载，确保使用页面最新值', () => {
-  assert.match(ts, /refreshAiModels[\s\S]*saveAiConfig/u)
-})
-
-test('检测配置应先保存当前配置再检测，确保使用页面最新值', () => {
-  assert.match(ts, /checkAi[\s\S]*window\.api\.setAiConfig/u)
+test('刷新模型列表应先保存共享连接，保留未保存的模型草稿', () => {
+  assert.match(ts, /async function refreshAiModels\([\s\S]*?if \(await persistAiConfig\(false\)\) await listAiModels\(\)/u)
 })
 
 test('模型下拉应使用自定义可滚动列表替代原生 datalist', () => {

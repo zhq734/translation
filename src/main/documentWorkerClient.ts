@@ -8,6 +8,7 @@ import {
   type DocumentWorkerResponseMessage
 } from '../shared/documentWorkerProtocol.ts'
 import { isDocumentWorkerTranslationRpcMessage } from './documentWorkerTranslationRpc.ts'
+import { isDocumentWorkerCacheRpcMessage } from './documentWorkerCacheRpc.ts'
 
 /** utility process 的最小可注入接口，便于测试生命周期与消息校验。 */
 export interface DocumentWorkerProcess {
@@ -54,6 +55,7 @@ interface ActiveWorkerTask {
 export class DocumentWorkerClient {
   private active: ActiveWorkerTask | null = null
   private disposed = false
+  private exited = false
   private readonly messageListener: (message: unknown) => void
   private readonly exitListener: (code: number) => void
 
@@ -80,7 +82,7 @@ export class DocumentWorkerClient {
    * @author zhenghq
    */
   send(message: unknown): boolean {
-    if (this.disposed) return false
+    if (this.disposed || this.exited) return false
     const request = parseDocumentWorkerRequest(message)
     if (!request) {
       this.reportError('invalid-request')
@@ -91,11 +93,24 @@ export class DocumentWorkerClient {
     } else if (request.type === 'asset-request') {
       if (!this.isCurrent(request.jobId, request.generation)) return false
     } else {
+      const previous = this.active
       this.active = {
         jobId: request.jobId,
-        generation: request.generation,
+        generation: request.type === 'switch-mode' ||
+          request.type === 'retry-failed-target' ||
+          request.type === 'retranslate-target'
+          ? request.nextGeneration
+          : request.generation,
         settled: false,
         cancelRequested: false
+      }
+      try {
+        this.process.postMessage(request)
+        return true
+      } catch {
+        this.active = previous
+        this.reportError('worker-unavailable')
+        return false
       }
     }
     try {
@@ -149,8 +164,10 @@ export class DocumentWorkerClient {
    * @author zhenghq
    */
   private handleMessage(value: unknown): void {
-    if (this.disposed) return
+    if (this.disposed || this.exited) return
     if (isDocumentWorkerTranslationRpcMessage(value)) return
+    if (isDocumentWorkerCacheRpcMessage(value)) return
+    if (value && typeof value === 'object' && (value as Record<string, unknown>).type === 'component-request') return
     const assetResult = parseDocumentWorkerAssetResult(value)
     if (assetResult) {
       if (this.isCurrent(assetResult.jobId, assetResult.generation)) {
@@ -188,6 +205,8 @@ export class DocumentWorkerClient {
    */
   private handleExit(code: number): void {
     if (this.disposed) return
+    this.exited = true
+    const errorCode = code === 0 ? 'worker-exited' : 'worker-crashed'
     const active = this.active
     if (active && !active.settled) {
       active.settled = true
@@ -197,12 +216,12 @@ export class DocumentWorkerClient {
         jobId: active.jobId,
         generation: active.generation,
         payload: {
-          code: 'worker-exited',
+          code: errorCode,
           message: 'worker operation failed'
         }
       })
     }
-    this.reportError(code === 0 ? 'worker-exited' : 'worker-crashed')
+    this.reportError(errorCode)
   }
 
   /**

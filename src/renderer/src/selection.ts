@@ -1,5 +1,6 @@
 import type {
   ScreenshotAnnotation,
+  ScreenshotAnnotationRect,
   OcrSelectionBeginPayload,
   OcrSelectionBounds,
   OcrSelectionFailedPayload,
@@ -12,13 +13,29 @@ import type {
 import {
   ScreenshotAnnotationController,
   SCREENSHOT_ANNOTATION_LIMITS,
+  computeAnnotationPreviewSize,
   computeExportCanvasSize,
   computeExportScale,
-  drawAnnotations
+  drawAnnotations,
+  isScreenshotAnnotationTool,
+  type ScreenshotAnnotationResizeHandle
 } from './screenshotAnnotation'
 import { startThemeRuntime } from './theme'
 import { startLocaleRuntime } from './locale'
 import { applyWin7CompatibilityAttribute } from './runtimeCompatibility'
+import { bindSelectionGlyphEgg } from './selectionGlyphEgg'
+import { resolveScreenshotOcrPanelAutoSize } from './screenshotOcrPanelSize'
+import {
+  clampScreenshotFloatingPosition,
+  resolveScreenshotSelectionSizePosition,
+  resolveScreenshotToolbarPosition
+} from './screenshotToolbarLayout'
+import {
+  createScreenshotWindowSelectionState,
+  reduceScreenshotWindowSelectionState,
+  type ScreenshotWindowSelectionState,
+  type ScreenshotWindowSelectionEvent
+} from '../../shared/screenshotWindowSelection'
 
 applyWin7CompatibilityAttribute()
 startThemeRuntime(window.api)
@@ -38,21 +55,28 @@ function t(key: string, params?: Record<string, string | number>): string {
 const translateButton = document.getElementById('translate') as HTMLButtonElement
 const ocrOverlay = document.getElementById('ocr-overlay') as HTMLElement
 const ocrSnapshot = document.getElementById('ocr-snapshot') as HTMLCanvasElement
-/**
- * 编码图快照的解码载体。
- *
- * Windows GDI 直采走原始像素直传，不需要这个对象；只有回退路径或 macOS/Linux
- * 的 PNG data URL 才通过它解码后贴到快照画布上。
- */
-const ocrSnapshotSource = new Image()
 const ocrAnnotationCanvas = document.getElementById('ocr-annotation-canvas') as HTMLCanvasElement
 const ocrAnnotationPreview = document.getElementById('ocr-annotation-preview') as HTMLCanvasElement
+const ocrAnnotationSelection = document.getElementById('ocr-annotation-selection') as HTMLElement
+const ocrAnnotationResizeHandles = Array.from(
+  document.querySelectorAll<HTMLElement>('[data-annotation-handle]')
+)
 const ocrSelectionBox = document.getElementById('ocr-selection-box') as HTMLElement
+const ocrSelectionSize = document.getElementById('ocr-selection-size') as HTMLElement | null
+const ocrSpotlightMask = document.getElementById('ocr-spotlight-mask') as HTMLElement
+const ocrWindowCandidate = document.getElementById('ocr-window-candidate') as HTMLElement
+const ocrWindowLabel = document.getElementById('ocr-window-label') as HTMLElement
+const ocrReselectButton = document.getElementById('ocr-reselect') as HTMLButtonElement
+const ocrReselectConfirmation = document.getElementById('ocr-reselect-confirmation') as HTMLElement
+const ocrReselectYes = document.getElementById('ocr-reselect-yes') as HTMLButtonElement
+const ocrReselectNo = document.getElementById('ocr-reselect-no') as HTMLButtonElement
 const ocrToolbar = document.getElementById('ocr-toolbar') as HTMLElement
+const ocrAnnotationStyle = document.querySelector('[data-group="annotation-style"]') as HTMLElement
 const ocrRecognizeButton = document.getElementById('ocr-recognize') as HTMLButtonElement
 const ocrTranslateButton = document.getElementById('ocr-translate') as HTMLButtonElement
 const ocrCopyImageButton = document.getElementById('ocr-copy-image') as HTMLButtonElement
 const ocrSaveImageButton = document.getElementById('ocr-save-image') as HTMLButtonElement
+const ocrPinImageButton = document.getElementById('ocr-pin-image') as HTMLButtonElement
 const ocrCancelButton = document.getElementById('ocr-cancel') as HTMLButtonElement
 const ocrAnnotationToolButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>('[data-annotation-tool]')
@@ -62,10 +86,14 @@ const ocrColorPanel = document.getElementById('ocr-color-panel') as HTMLElement
 const ocrColorCustom = document.getElementById('ocr-color-custom') as HTMLInputElement
 const ocrColorIndicator = document.getElementById('ocr-color-indicator') as HTMLElement
 const ocrStrokeWidth = document.getElementById('ocr-stroke-width') as HTMLInputElement
+const ocrFillToggle = document.getElementById('ocr-fill-toggle') as HTMLButtonElement
+const ocrFillOpacity = document.getElementById('ocr-fill-opacity') as HTMLInputElement
+const ocrCornerRadius = document.getElementById('ocr-corner-radius') as HTMLInputElement
 const ocrFontSize = document.getElementById('ocr-font-size') as HTMLInputElement
 const ocrTextBold = document.getElementById('ocr-text-bold') as HTMLButtonElement
 const ocrMosaicBrush = document.getElementById('ocr-mosaic-brush') as HTMLInputElement
 const ocrMosaicIntensity = document.getElementById('ocr-mosaic-intensity') as HTMLInputElement
+const ocrBlurRadius = document.getElementById('ocr-blur-radius') as HTMLInputElement
 const ocrUndoButton = document.getElementById('ocr-undo') as HTMLButtonElement
 const ocrRedoButton = document.getElementById('ocr-redo') as HTMLButtonElement
 const ocrClearAnnotationsButton = document.getElementById(
@@ -75,6 +103,11 @@ const ocrTextInput = document.getElementById('ocr-text-input') as HTMLTextAreaEl
 const ocrPanel = document.getElementById('ocr-panel') as HTMLElement
 const ocrPanelStatus = document.getElementById('ocr-panel-status') as HTMLElement
 const ocrPanelText = document.getElementById('ocr-panel-text') as HTMLTextAreaElement
+const ocrPanelTranslation = document.getElementById('ocr-panel-translation') as HTMLTextAreaElement
+const ocrPanelDragHandle = document.getElementById('ocr-panel-drag-handle') as HTMLElement
+const ocrPanelPinButton = document.getElementById('ocr-panel-pin') as HTMLButtonElement
+const ocrPanelTranslateButton = document.getElementById('ocr-panel-translate') as HTMLButtonElement
+const ocrPanelCopyButton = document.getElementById('ocr-panel-copy') as HTMLButtonElement
 const ocrTip = document.getElementById('ocr-tip') as HTMLElement
 const ocrTooltip = document.getElementById('ocr-tooltip') as HTMLElement
 const ocrPanelResizeHandle = document.getElementById('ocr-panel-resize') as HTMLElement
@@ -83,6 +116,8 @@ const ocrResizeHandles = Array.from(
 )
 
 const MIN_SELECTION_SIZE = 8
+/** 马赛克取色最多使用 1 MiB 的 RGBA 采样数据，不影响原图或标注导出分辨率。 */
+const SNAPSHOT_SAMPLER_MAX_SIDE = 512
 const OCR_PANEL_GAP = 12
 /** 空白处按下后判定为新一次框选的最小拖动距离，避免单击误清旧选区。 */
 const OCR_DRAW_THRESHOLD = 3
@@ -104,22 +139,19 @@ type DragState = {
 let ocrMode = false
 let dragState: DragState | null = null
 let currentRect: OcrSelectionBounds | null = null
+let windowSelectionState: ScreenshotWindowSelectionState | null = null
+/** 当前快捷 OCR 会话是否应在首次有效框选松开后自动识别并翻译。 */
+let quickOcrAutoTranslate = false
+/** 快捷 OCR 已完成有效框选但仍在等待快照就绪的自动提交标记。 */
+let pendingQuickOcrSubmit = false
 // 当前 OCR 框选会话序号：与主进程 begin/snapshot 负载一致，用于丢弃跨会话残留事件。
 let currentOcrSessionId = 0
 /** 当前背景图加载令牌，防止被替换的图片回调污染新会话。 */
 let ocrSnapshotLoadToken = 0
-/**
- * 是否正在等待编码图解码。
- *
- * Windows GDI 直采的原始像素是同步上屏的，不能走 <img> 的 load 回调；
- * 该标记把「编码图解码完成」与「原始像素已上屏」两条路径区分开，
- * 避免复用窗口时上一轮图片的残留尺寸被误当成新一轮画面。
- */
-let ocrSnapshotSourcePending = false
 /** 当前截图完成动画定时器及其所属会话。 */
 let screenshotAutoCloseTimer: number | null = null
 /** 当前图片动作的局部处理中状态，避免导出期间的普通提示覆盖即时反馈。 */
-let screenshotActionPending: 'copy-image' | 'save-image' | null = null
+let screenshotActionPending: 'copy-image' | 'save-image' | 'pin-image' | null = null
 // 截图“文字识别”进行中标记：防止同一识别请求重复提交。
 let screenshotRecognizePending = false
 // 当前截图动作请求 ID：仅响应当前请求的结果事件，丢弃旧回调。
@@ -133,21 +165,41 @@ let ocrPanelStatusMode: 'recognizing' | 'complete' | 'completeWithEngine' | 'emp
 let ocrPanelStatusEngine = ''
 /** 当前截图资源状态：只有完成解码后才允许合成带标注图片。 */
 let ocrSnapshotState: 'loading' | 'ready' | 'error' = 'loading'
+/**
+ * 主进程是否已持有当前会话的屏幕快照。
+ * 快捷 OCR 只需主进程内存中的原图即可裁剪识别，不必等待 Renderer 完成整屏预览解码。
+ */
+let ocrSnapshotAvailable = false
+/** 原始快照对应的逻辑区域；与主进程导出裁剪使用同一个比例来源。 */
+let ocrSnapshotBounds: Pick<OcrSelectionBounds, 'width' | 'height'> | null = null
 // OCR 侧栏用户手动调整的尺寸；为 null 时按默认自适应尺寸布局。
 let ocrPanelUserSize: { width: number; height: number } | null = null
+let ocrPanelPinned = false
+let ocrPanelShowingTranslation = false
+let ocrPanelTranslationPending = false
+/** OCR 面板内容版本，用于隔离重选、关闭或新会话后的旧翻译回调。@author zhenghq */
+let ocrPanelTranslationVersion = 0
+let ocrPanelDragState: { start: { x: number; y: number }; initial: { x: number; y: number } } | null = null
 // OCR 侧栏尺寸拖拽状态：记录起点与初始尺寸。
 let ocrPanelResizeState: {
   start: { x: number; y: number }
   initial: { width: number; height: number }
 } | null = null
+/** 工具栏手动拖动位置及当前拖动状态。 */
+let ocrToolbarUserPosition = false
+let ocrToolbarDragState: { start: { x: number; y: number }; initial: { x: number; y: number } } | null = null
+/** 工具栏内容尺寸观察器：样式控件显隐或换行后重新校正浮动位置。 */
+let ocrToolbarResizeObserver: ResizeObserver | null = null
 /** 截图标注控制器：管理工具、绘制草稿、样式与历史。 */
 const annotationController = new ScreenshotAnnotationController()
 /** 当前标注指针捕获目标。 */
 let annotationPointerTarget: HTMLElement | null = null
 /** 当前文字标注拖动状态。 */
 let textMoveState: { annotation: ScreenshotAnnotation } | null = null
+/** 当前标注对象是否正在通过控制柄或对象内部拖动。 */
+let annotationTransformActive = false
 /** 当前选区原图采样器，用于预览与导出共享马赛克颜色。 */
-let snapshotSampler: ((x: number, y: number) => string) | null = null
+let snapshotSampler: ((x: number, y: number, size?: number) => string) | null = null
 
 /**
  * 响应选区旁“译”按钮点击，并请求主进程捕获当前选中文字。
@@ -277,7 +329,8 @@ function resizeSelectionRect(state: DragState, point: { x: number; y: number }):
  * @author zhenghq
  */
 function updateResizeHandlePositions(): void {
-  const hidden = !currentRect
+  // 快捷 OCR 只展示选区边框，不提供移动或缩放控制点。
+  const hidden = !currentRect || quickOcrAutoTranslate
   for (const handle of ocrResizeHandles) {
     handle.hidden = hidden
   }
@@ -289,24 +342,52 @@ function updateResizeHandlePositions(): void {
  * @author zhenghq
  */
 function renderOcrToolbar(): void {
-  if (!currentRect || currentRect.width < MIN_SELECTION_SIZE || currentRect.height < MIN_SELECTION_SIZE) {
+  if (quickOcrAutoTranslate) {
     ocrToolbar.hidden = true
     return
   }
-  const size = getOverlaySize()
-  const toolbarWidth = ocrToolbar.offsetWidth || 128
-  const toolbarHeight = ocrToolbar.offsetHeight || 36
-  const x = clamp(currentRect.x + currentRect.width - toolbarWidth, 8, Math.max(8, size.width - toolbarWidth - 8))
-  const belowY = currentRect.y + currentRect.height + 8
-  const aboveY = currentRect.y - toolbarHeight - 8
-  const y = belowY + toolbarHeight <= size.height
-    ? belowY
-    : clamp(aboveY, 8, Math.max(8, size.height - toolbarHeight - 8))
-  ocrToolbar.style.left = `${Math.round(x)}px`
-  ocrToolbar.style.top = `${Math.round(y)}px`
+  if (windowSelectionState?.phase === 'drawing' || !currentRect || currentRect.width < MIN_SELECTION_SIZE || currentRect.height < MIN_SELECTION_SIZE) {
+    ocrToolbar.hidden = true
+    return
+  }
+  // hidden 元素没有布局尺寸，必须先参与布局再实测；同一帧内定位不会显示中间坐标。
   ocrToolbar.hidden = false
   layoutOcrPanel()
-  avoidOcrToolbarPanelOverlap()
+  syncOcrToolbarLayout()
+}
+
+/**
+ * 根据工具栏当前实际尺寸重新校正浮动位置。
+ * 样式控件显隐或窄屏换行会改变宽高，重测后重新锚定、翻转并避让面板。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function syncOcrToolbarLayout(): void {
+  if (quickOcrAutoTranslate || !currentRect || ocrToolbar.hidden) return
+  const size = getOverlaySize()
+  // 只在工具栏本体高于屏幕时提供滚动，正常屏幕保持弹层可溢出显示。
+  ocrToolbar.style.maxHeight = ''
+  ocrToolbar.style.overflowY = ''
+  let toolbarRect = ocrToolbar.getBoundingClientRect()
+  const availableHeight = Math.max(1, size.height - 16)
+  if (toolbarRect.height > availableHeight) {
+    ocrToolbar.style.maxHeight = `${availableHeight}px`
+    ocrToolbar.style.overflowY = 'auto'
+    toolbarRect = ocrToolbar.getBoundingClientRect()
+  }
+  const panelRect = ocrPanel.hidden ? null : ocrPanel.getBoundingClientRect()
+  const position = resolveScreenshotToolbarPosition({
+    selection: currentRect,
+    toolbar: toolbarRect,
+    viewport: size,
+    manualPosition: ocrToolbarUserPosition ? {
+      x: Number.parseFloat(ocrToolbar.style.left) || 0,
+      y: Number.parseFloat(ocrToolbar.style.top) || 0
+    } : undefined,
+    panel: panelRect ? { x: panelRect.left, y: panelRect.top, width: panelRect.width, height: panelRect.height } : undefined
+  })
+  ocrToolbar.style.left = `${position.x}px`
+  ocrToolbar.style.top = `${position.y}px`
 }
 
 /**
@@ -315,33 +396,135 @@ function renderOcrToolbar(): void {
  * @author zhenghq
  */
 function avoidOcrToolbarPanelOverlap(): void {
-  if (ocrToolbar.hidden || ocrPanel.hidden) return
-  const size = getOverlaySize()
-  const toolbarRect = ocrToolbar.getBoundingClientRect()
-  const panelRect = ocrPanel.getBoundingClientRect()
-  const overlaps = toolbarRect.left < panelRect.right && toolbarRect.right > panelRect.left &&
-    toolbarRect.top < panelRect.bottom && toolbarRect.bottom > panelRect.top
-  if (!overlaps) return
+  if (quickOcrAutoTranslate || ocrToolbarUserPosition || ocrToolbar.hidden || ocrPanel.hidden) return
+  syncOcrToolbarLayout()
+}
 
-  const toolbarWidth = toolbarRect.width || ocrToolbar.offsetWidth || 128
-  const toolbarHeight = toolbarRect.height || ocrToolbar.offsetHeight || 36
-  const candidates = [
-    { x: toolbarRect.left, y: panelRect.top - toolbarHeight - 8 },
-    { x: toolbarRect.left, y: panelRect.bottom + 8 },
-    { x: panelRect.left - toolbarWidth - 8, y: toolbarRect.top },
-    { x: panelRect.right + 8, y: toolbarRect.top }
-  ]
-  const candidate = candidates.find(({ x, y }) => {
-    const left = clamp(x, 8, Math.max(8, size.width - toolbarWidth - 8))
-    const top = clamp(y, 8, Math.max(8, size.height - toolbarHeight - 8))
-    const toolbarRight = left + toolbarWidth
-    const toolbarBottom = top + toolbarHeight
-    return toolbarRight <= panelRect.left || left >= panelRect.right ||
-      toolbarBottom <= panelRect.top || top >= panelRect.bottom
+/** 开始拖动截图标注工具栏，按钮本身仍保留点击行为。@param event 鼠标事件。@returns 无返回值。@author zhenghq */
+function handleOcrToolbarDragStart(event: MouseEvent): void {
+  if (!ocrMode || event.button !== 0 || (event.target as HTMLElement).closest('button, input, textarea')) return
+  const rect = ocrToolbar.getBoundingClientRect()
+  ocrToolbarDragState = { start: { x: event.clientX, y: event.clientY }, initial: { x: rect.left, y: rect.top } }
+  ocrToolbarUserPosition = true
+  event.preventDefault()
+  event.stopPropagation()
+}
+
+/** 更新拖动中的截图工具栏位置。@param event 鼠标事件。@returns 无返回值。@author zhenghq */
+function handleOcrToolbarDragMove(event: MouseEvent): void {
+  if (!ocrToolbarDragState) return
+  const size = getOverlaySize()
+  const rect = ocrToolbar.getBoundingClientRect()
+  const position = clampScreenshotFloatingPosition({
+    x: ocrToolbarDragState.initial.x + event.clientX - ocrToolbarDragState.start.x,
+    y: ocrToolbarDragState.initial.y + event.clientY - ocrToolbarDragState.start.y
+  }, rect, size)
+  ocrToolbar.style.left = `${position.x}px`
+  ocrToolbar.style.top = `${position.y}px`
+}
+
+/** 结束截图工具栏拖动。@returns 无返回值。@author zhenghq */
+function handleOcrToolbarDragEnd(): void { ocrToolbarDragState = null }
+
+/**
+ * 解析元素计算样式中的像素数值，无法解析时返回回退值。
+ * @param value CSS 数值文本。
+ * @param fallback 解析失败时的回退值。
+ * @returns 可用于尺寸计算的像素值。
+ * @author zhenghq
+ */
+function parseCssPixelValue(value: string, fallback = 0): number {
+  const parsed = Number.parseFloat(value)
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+/**
+ * 测量 OCR 文本在指定字体下不换行时的最大行宽。
+ * @param text OCR 原始文本。
+ * @param style 文本区的计算样式。
+ * @returns 最长一行对应的像素宽度。
+ * @author zhenghq
+ */
+function measureOcrPanelNaturalTextWidth(text: string, style: CSSStyleDeclaration): number {
+  if (!text) return 0
+  const context = document.createElement('canvas').getContext('2d')
+  if (!context) return 0
+  context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+  return text
+    .split(/\r?\n/u)
+    .reduce((widest, line) => Math.max(widest, context.measureText(line.replace(/\t/gu, '    ')).width), 0)
+}
+
+/**
+ * 在未手动调整尺寸时，根据识别结果内容自动计算 OCR 侧栏宽高。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function syncOcrPanelAutoSize(): void {
+  if (ocrPanelState === 'hidden' || ocrPanelUserSize) return
+
+  const viewport = getOverlaySize()
+  const panelStyle = getComputedStyle(ocrPanel)
+  const textStyle = getComputedStyle(ocrPanelText)
+  const statusStyle = getComputedStyle(ocrPanelStatus)
+  const textVisible = ocrPanelState === 'ready'
+  const panelHorizontalChrome = parseCssPixelValue(panelStyle.paddingLeft) +
+    parseCssPixelValue(panelStyle.paddingRight) +
+    parseCssPixelValue(panelStyle.borderLeftWidth) +
+    parseCssPixelValue(panelStyle.borderRightWidth)
+  const panelVerticalChrome = parseCssPixelValue(panelStyle.paddingTop) +
+    parseCssPixelValue(panelStyle.paddingBottom) +
+    parseCssPixelValue(panelStyle.borderTopWidth) +
+    parseCssPixelValue(panelStyle.borderBottomWidth)
+  const textHorizontalChrome = parseCssPixelValue(textStyle.paddingLeft) +
+    parseCssPixelValue(textStyle.paddingRight) +
+    parseCssPixelValue(textStyle.borderLeftWidth) +
+    parseCssPixelValue(textStyle.borderRightWidth)
+  const textVerticalChrome = parseCssPixelValue(textStyle.paddingTop) +
+    parseCssPixelValue(textStyle.paddingBottom) +
+    parseCssPixelValue(textStyle.borderTopWidth) +
+    parseCssPixelValue(textStyle.borderBottomWidth)
+  const rowGap = textVisible ? parseCssPixelValue(panelStyle.rowGap) : 0
+  const contentWidth = Math.max(
+    measureOcrPanelNaturalTextWidth(ocrPanelText.value, textStyle),
+    measureOcrPanelNaturalTextWidth(ocrPanelStatus.textContent ?? '', statusStyle)
+  )
+
+  // 先确定宽度，再让 textarea 以该宽度换行测量自然高度。
+  const initialSize = resolveScreenshotOcrPanelAutoSize({
+    contentWidth,
+    contentHeight: 0,
+    chromeWidth: panelHorizontalChrome + (textVisible ? textHorizontalChrome : 0),
+    chromeHeight: panelVerticalChrome + (textVisible ? textVerticalChrome : 0) + rowGap,
+    viewportWidth: viewport.width,
+    viewportHeight: viewport.height
   })
-  if (!candidate) return
-  ocrToolbar.style.left = `${Math.round(clamp(candidate.x, 8, Math.max(8, size.width - toolbarWidth - 8)))}px`
-  ocrToolbar.style.top = `${Math.round(clamp(candidate.y, 8, Math.max(8, size.height - toolbarHeight - 8)))}px`
+  ocrPanel.style.width = `${initialSize.width}px`
+
+  const statusHeight = ocrPanelStatus.getBoundingClientRect().height ||
+    (ocrPanelStatus.textContent ? parseCssPixelValue(statusStyle.lineHeight) : 0)
+  const previousTextHeight = ocrPanelText.style.height
+  let contentHeight = 0
+  if (ocrPanelState === 'ready' && ocrPanelText.value) {
+    ocrPanelText.style.height = '0px'
+    contentHeight = Math.max(
+      0,
+      ocrPanelText.scrollHeight - parseCssPixelValue(textStyle.paddingTop) -
+        parseCssPixelValue(textStyle.paddingBottom)
+    )
+    ocrPanelText.style.height = previousTextHeight
+  }
+
+  const autoSize = resolveScreenshotOcrPanelAutoSize({
+    contentWidth,
+    contentHeight,
+    chromeWidth: panelHorizontalChrome + (textVisible ? textHorizontalChrome : 0),
+    chromeHeight: panelVerticalChrome + (textVisible ? textVerticalChrome : 0) + rowGap + statusHeight,
+    viewportWidth: viewport.width,
+    viewportHeight: viewport.height
+  })
+  ocrPanel.style.width = `${autoSize.width}px`
+  ocrPanel.style.height = `${autoSize.height}px`
 }
 
 /**
@@ -352,14 +535,19 @@ function avoidOcrToolbarPanelOverlap(): void {
  */
 function layoutOcrPanel(): void {
   if (ocrPanelState === 'hidden' || !currentRect) return
+  syncOcrPanelAutoSize()
   const size = getOverlaySize()
-  const panelWidth = ocrPanelUserSize?.width ?? (ocrPanel.offsetWidth || 260)
-  const panelHeight = ocrPanelUserSize?.height ?? (ocrPanel.offsetHeight || 200)
+  // 自动尺寸可能已在 syncOcrPanelAutoSize 中写入；offsetWidth 会受当前定位后的 CSS
+  // 收缩结果影响，必须读取实际矩形，否则短文本会被误判为放不下并再次缩宽。
+  const panelRect = ocrPanel.getBoundingClientRect()
+  const panelWidth = ocrPanelUserSize?.width ?? (panelRect.width || 260)
+  const panelHeight = ocrPanelUserSize?.height ?? (panelRect.height || 200)
   // 用户手动调整过尺寸时优先使用该尺寸，并限制在覆盖层可视范围内。
   if (ocrPanelUserSize) {
     ocrPanel.style.width = `${Math.round(panelWidth)}px`
     ocrPanel.style.height = `${Math.round(panelHeight)}px`
   }
+  if (ocrPanelPinned) return
   const margin = 8
   const rightSpace = size.width - (currentRect.x + currentRect.width) - OCR_PANEL_GAP - margin
   const leftSpace = currentRect.x - OCR_PANEL_GAP - margin
@@ -388,6 +576,107 @@ function layoutOcrPanel(): void {
   ocrPanel.style.left = `${Math.round(clamp(x, margin, Math.max(margin, size.width - panelWidth - margin)))}px`
   ocrPanel.style.top = `${Math.round(y)}px`
   avoidOcrToolbarPanelOverlap()
+}
+
+/** 开始拖动 OCR 结果面板。@param event 鼠标事件。@returns 无返回值。@author zhenghq */
+function handleOcrPanelDragStart(event: MouseEvent): void {
+  if (event.button !== 0 || (event.target as HTMLElement).closest('button')) return
+  const rect = ocrPanel.getBoundingClientRect()
+  ocrPanelDragState = { start: { x: event.clientX, y: event.clientY }, initial: { x: rect.left, y: rect.top } }
+  event.preventDefault()
+}
+
+/** 更新拖动中的 OCR 结果面板位置。@param event 鼠标事件。@returns 无返回值。@author zhenghq */
+function handleOcrPanelDragMove(event: MouseEvent): void {
+  if (!ocrPanelDragState) return
+  const size = getOverlaySize()
+  const rect = ocrPanel.getBoundingClientRect()
+  ocrPanel.style.left = `${Math.round(clamp(ocrPanelDragState.initial.x + event.clientX - ocrPanelDragState.start.x, 8, Math.max(8, size.width - rect.width - 8)))}px`
+  ocrPanel.style.top = `${Math.round(clamp(ocrPanelDragState.initial.y + event.clientY - ocrPanelDragState.start.y, 8, Math.max(8, size.height - rect.height - 8)))}px`
+}
+
+/** 结束 OCR 结果面板拖动。@returns 无返回值。@author zhenghq */
+function handleOcrPanelDragEnd(): void { ocrPanelDragState = null }
+
+/** 将当前结果转为独立置顶窗口，关闭截图不影响结果；返回创建完成状态。@author zhenghq */
+async function toggleOcrPanelPin(): Promise<void> {
+  if (ocrPanelPinButton.disabled || !ocrPanelText.value.trim()) return
+  ocrPanelPinButton.disabled = true
+  const sessionId = currentOcrSessionId
+  const rect = ocrPanel.getBoundingClientRect()
+  try {
+    await window.api.pinOcrPanel({
+      sessionId, text: ocrPanelText.value, translation: ocrPanelTranslation.value,
+      status: ocrPanelStatus.textContent ?? '',
+      bounds: { x: window.screenX + rect.left, y: window.screenY + rect.top, width: rect.width, height: rect.height }
+    })
+    if (sessionId === currentOcrSessionId) renderOcrPanel('hidden')
+  } catch (error) {
+    if (sessionId === currentOcrSessionId) {
+      ocrPanelStatus.textContent = error instanceof Error ? error.message : t('selection.recognizeFailed')
+    }
+  } finally {
+    if (sessionId === currentOcrSessionId) ocrPanelPinButton.disabled = !ocrPanelText.value.trim()
+  }
+}
+
+/** 复制完整 OCR 原文并等待系统确认；无参数，返回完成状态。@author zhenghq */
+async function copyOcrPanelText(): Promise<void> {
+  if (!ocrPanelText.value.trim()) return
+  try {
+    await window.api.copy(ocrPanelText.value)
+    ocrPanelStatus.textContent = t('popup.copied')
+  } catch {
+    ocrPanelStatus.textContent = t('popup.copyFailed')
+  }
+}
+
+/** 增量翻译 OCR 原文并显示译文，再次点击切回原文；无参数，返回完成状态。@author zhenghq */
+async function translateOcrPanelText(): Promise<void> {
+  if (ocrPanelTranslationPending) return
+  if (ocrPanelShowingTranslation) {
+    ocrPanelShowingTranslation = false
+    ocrPanelText.hidden = false
+    ocrPanelTranslation.hidden = true
+    layoutOcrPanel()
+    return
+  }
+  const text = ocrPanelText.value.trim()
+  if (!text) return
+  const version = ++ocrPanelTranslationVersion
+  ocrPanelTranslationPending = true
+  ocrPanelTranslation.value = ''
+  ocrPanelTranslateButton.disabled = true
+  ocrPanelPinButton.disabled = true
+  ocrPanelStatus.textContent = t('selection.loadingTranslating')
+  try {
+    const translation = await window.api.translateOcrPanelText(text, currentOcrSessionId, (delta) => {
+      if (version !== ocrPanelTranslationVersion) return
+      ocrPanelTranslation.value += delta
+      ocrPanelShowingTranslation = true
+      ocrPanelTranslation.hidden = false
+      layoutOcrPanel()
+    })
+    if (version !== ocrPanelTranslationVersion) return
+    ocrPanelTranslation.value = translation
+    ocrPanelShowingTranslation = true
+    ocrPanelText.hidden = false
+    ocrPanelTranslation.hidden = false
+    ocrPanelStatus.textContent = t('selection.translate')
+  } catch (error) {
+    if (version !== ocrPanelTranslationVersion) return
+    ocrPanelTranslation.value = ''
+    ocrPanelTranslation.hidden = true
+    ocrPanelShowingTranslation = false
+    ocrPanelStatus.textContent = error instanceof Error ? error.message : t('selection.recognizeFailed')
+  } finally {
+    if (version === ocrPanelTranslationVersion) {
+      ocrPanelTranslationPending = false
+      ocrPanelTranslateButton.disabled = false
+      ocrPanelPinButton.disabled = !ocrPanelText.value.trim()
+      layoutOcrPanel()
+    }
+  }
 }
 
 /**
@@ -427,7 +716,9 @@ function handleOcrPanelResizeMove(event: MouseEvent): void {
     Math.max(OCR_PANEL_MIN_HEIGHT, size.height - 16)
   )
   ocrPanelUserSize = { width, height }
-  layoutOcrPanel()
+  // 尺寸变化不应重新按选区锚点定位；直接更新尺寸并保持拖拽手柄按下时的位置。
+  ocrPanel.style.width = `${Math.round(width)}px`
+  ocrPanel.style.height = `${Math.round(height)}px`
   event.preventDefault()
 }
 
@@ -452,7 +743,7 @@ function discardOcrPanelForNewSelection(): void {
   renderOcrPanel('hidden')
   screenshotRecognizePending = false
   pendingScreenshotRequestId = null
-  ocrRecognizeButton.disabled = false
+  updateOcrImageActionAvailability()
 }
 
 /**
@@ -464,16 +755,32 @@ function discardOcrPanelForNewSelection(): void {
  * @author zhenghq
  */
 function renderOcrPanel(state: 'hidden' | 'pending' | 'ready', text = '', status = ''): void {
+  ocrPanelTranslationVersion += 1
+  ocrPanelTranslationPending = false
   ocrPanelState = state
+  const hasText = state === 'ready' && Boolean(text.trim())
+  ocrPanelCopyButton.disabled = !hasText
+  ocrPanelPinButton.disabled = !hasText || ocrPanelTranslationPending
+  ocrPanelTranslateButton.disabled = !hasText || ocrPanelTranslationPending
   if (state === 'hidden') {
     ocrPanel.hidden = true
     ocrPanelStatus.textContent = ''
     ocrPanelText.value = ''
+    ocrPanelTranslation.value = ''
+    ocrPanelShowingTranslation = false
+    ocrPanelTranslation.hidden = true
+    ocrPanelText.hidden = false
     return
   }
   ocrPanel.hidden = false
   ocrPanelStatus.textContent = status
   ocrPanelText.value = text
+  if (state === 'ready' && text !== ocrPanelTranslation.value) {
+    ocrPanelTranslation.value = ''
+    ocrPanelShowingTranslation = false
+    ocrPanelTranslation.hidden = true
+    ocrPanelText.hidden = false
+  }
   ocrPanelText.hidden = state === 'pending'
   layoutOcrPanel()
 }
@@ -557,141 +864,157 @@ function buildScreenshotActionRequest(
 }
 
 /**
- * 生成带标注图片导出请求的基础元数据。
- * @param action 导出动作。
- * @param width 合成图片宽度。
- * @param height 合成图片高度。
- * @returns 请求元数据；当前选区无效时返回 null。
+ * 解码主进程 IPC 传来的 PNG，调用方绘制完成后应关闭位图。
+ * @param png 结构化克隆产生的 Uint8Array。
+ * @returns 解码后的位图，解码失败时拒绝。
  * @author zhenghq
  */
-function buildAnnotatedExportRequest(
-  action: ScreenshotAnnotatedExportRequest['action'],
-  width: number,
-  height: number
-): Omit<ScreenshotAnnotatedExportRequest, 'png'> | null {
-  if (!ocrMode || !currentRect) return null
-  if (currentRect.width < MIN_SELECTION_SIZE || currentRect.height < MIN_SELECTION_SIZE) return null
-  screenshotRequestSeq += 1
-  return {
-    action,
-    sessionId: currentOcrSessionId,
-    requestId: `screenshot-${Date.now()}-${screenshotRequestSeq}`,
-    bounds: { ...currentRect },
-    width,
-    height
+function decodeScreenshotPng(png: Uint8Array): Promise<ImageBitmap> {
+  // IPC 传输的是 ArrayBuffer 上的视图，不需要另切一份字节数组。
+  return createImageBitmap(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' }))
+}
+
+/**
+ * 从源画布复制指定区域，应用高斯模糊后绘回目标画布。
+ * @param target 目标画布上下文。
+ * @param source 原始底图画布。
+ * @param bounds 待模糊区域（目标画布逻辑坐标）。
+ * @param radius 高斯模糊半径（逻辑像素）。
+ * @param scaleX 源图到目标画布的水平缩放比例。
+ * @param scaleY 源图到目标画布的垂直缩放比例。
+ * @param offsetX 源图中选区左上角的水平像素偏移。
+ * @param offsetY 源图中选区左上角的垂直像素偏移。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function drawBlurredSourceRegion(
+  target: CanvasRenderingContext2D,
+  source: CanvasImageSource,
+  bounds: ScreenshotAnnotationRect,
+  radius: number,
+  scaleX: number,
+  scaleY: number,
+  offsetX = 0,
+  offsetY = 0
+): void {
+  if (!bounds || bounds.width <= 0 || bounds.height <= 0) return
+  const sourceX = offsetX + bounds.x * scaleX
+  const sourceY = offsetY + bounds.y * scaleY
+  const sourceWidth = bounds.width * scaleX
+  const sourceHeight = bounds.height * scaleY
+  if (sourceWidth <= 0 || sourceHeight <= 0) return
+  const patch = document.createElement('canvas')
+  patch.width = Math.max(1, Math.ceil(sourceWidth))
+  patch.height = Math.max(1, Math.ceil(sourceHeight))
+  try {
+    const patchContext = patch.getContext('2d')
+    if (!patchContext) return
+    patchContext.filter = `blur(${Math.max(0, radius) * Math.max(scaleX, scaleY)}px)`
+    patchContext.drawImage(source, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, patch.width, patch.height)
+    target.drawImage(patch, bounds.x, bounds.y, bounds.width, bounds.height)
+  } finally {
+    patch.width = patch.height = 0
   }
 }
 
 /**
- * 加载主进程按需返回的原始分辨率选区 PNG。
- * @param dataUrl 原始分辨率选区 PNG data URL。
- * @returns 解码完成的图片；加载失败时返回 null。
- * @author zhenghq
- */
-function loadScreenshotExportImage(dataUrl: string): Promise<HTMLImageElement | null> {
-  return new Promise((resolve) => {
-    const image = new Image()
-    image.onload = () => resolve(image)
-    image.onerror = () => resolve(null)
-    image.src = dataUrl
-  })
-}
-
-/**
- * 将当前选区原图与全部标注合成为带标注 PNG。
- * @returns 带标注导出请求；合成失败时返回 null。
+ * 按需读取选区原图并合成 PNG；无标注且不需要图片时只返回裁剪请求。
+ * @param action 复制或保存动作。
+ * @param includePng 贴图时即使没有标注也需要生成 PNG。
+ * @returns 原图或带标注请求；无效或已过期时返回 null。
  * @author zhenghq
  */
 async function buildAnnotatedExportPayload(
-  action: ScreenshotAnnotatedExportRequest['action']
-): Promise<ScreenshotAnnotatedExportRequest | null> {
-  if (!ocrMode || !currentRect || !hasOcrSnapshotImage()) return null
-  // 覆盖层显示的是原始像素，但带标注导出需要「选区裁剪 + 标注」的合成结果，
-  // 因此这里仍按需向主进程请求当前选区的原始分辨率 PNG，保证导出与识别同源。
-  let exportImageResult: Awaited<ReturnType<typeof window.api.requestOcrSelectionExportImage>>
-  try {
-    exportImageResult = await window.api.requestOcrSelectionExportImage({
-      sessionId: currentOcrSessionId,
-      bounds: { ...currentRect }
-    })
-  } catch {
-    return null
-  }
-  const exportImage = await loadScreenshotExportImage(exportImageResult.dataUrl)
-  if (!exportImage || exportImage.naturalWidth === 0 || exportImage.naturalHeight === 0) return null
-  // 主进程返回的原图已按当前选区裁剪，因此缩放基准是选区而不是整块覆盖层。
-  const exportScale = computeExportScale(currentRect, {
-    width: exportImage.naturalWidth,
-    height: exportImage.naturalHeight
-  })
-  const canvasSize = computeExportCanvasSize(currentRect, exportScale)
+  action: ScreenshotAnnotatedExportRequest['action'],
+  includePng = false
+): Promise<ScreenshotOcrActionRequest | ScreenshotAnnotatedExportRequest | null> {
+  const request = buildScreenshotActionRequest(action)
+  if (!request || !hasOcrSnapshotImage()) return null
+  const annotations = annotationController.annotations
+  if (!includePng && annotations.length === 0) return request
+  const rect = currentRect
+  const token = ocrSnapshotLoadToken
   const canvas = document.createElement('canvas')
-  canvas.width = canvasSize.width
-  canvas.height = canvasSize.height
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return null
-  ctx.drawImage(
-    exportImage,
-    0,
-    0,
-    exportImage.naturalWidth,
-    exportImage.naturalHeight,
-    0,
-    0,
-    canvasSize.width,
-    canvasSize.height
-  )
-  ctx.setTransform(canvasSize.scaleX, 0, 0, canvasSize.scaleY, 0, 0)
-  drawAnnotations(ctx, annotationController.annotations, {
-    sampleColor: (x, y) => sampleSnapshotColor(x, y)
-  })
-  const dataUrl = canvas.toDataURL('image/png')
-  const base64 = dataUrl.slice('data:image/png;base64,'.length)
-  const binary = atob(base64)
-  const png = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index += 1) {
-    png[index] = binary.charCodeAt(index)
+  let exportImage: ImageBitmap | undefined
+  try {
+    const result = await window.api.requestOcrSelectionExportImage({
+      sessionId: request.sessionId,
+      bounds: request.bounds
+    })
+    if (token !== ocrSnapshotLoadToken || rect !== currentRect) return null
+    const image = exportImage = await decodeScreenshotPng(result.png)
+    if (token !== ocrSnapshotLoadToken || rect !== currentRect) return null
+    const { bounds } = request
+    const exportScale = computeExportScale(bounds, image)
+    const canvasSize = computeExportCanvasSize(bounds, exportScale)
+    canvas.width = canvasSize.width
+    canvas.height = canvasSize.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.drawImage(image, 0, 0, canvasSize.width, canvasSize.height)
+    ctx.setTransform(canvasSize.scaleX, 0, 0, canvasSize.scaleY, 0, 0)
+    drawAnnotations(ctx, annotations, {
+      sampleColor: sampleSnapshotColor,
+      drawSourceRegion: (target, region, radius) => {
+        drawBlurredSourceRegion(target, image, region, radius, exportScale.scaleX, exportScale.scaleY)
+      },
+      viewport: { width: bounds.width, height: bounds.height }
+    })
+    image.close()
+    exportImage = undefined
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+    canvas.width = canvas.height = 0
+    if (!blob || blob.size === 0 || blob.size > SCREENSHOT_ANNOTATION_LIMITS.maxExportBytes ||
+        token !== ocrSnapshotLoadToken || rect !== currentRect) return null
+    const png = new Uint8Array(await blob.arrayBuffer())
+    return { ...request, action, width: canvasSize.width, height: canvasSize.height, png }
+  } finally {
+    exportImage?.close()
+    canvas.width = canvas.height = 0
   }
-  if (png.byteLength === 0 || png.byteLength > SCREENSHOT_ANNOTATION_LIMITS.maxExportBytes) return null
-  const request = buildAnnotatedExportRequest(action, canvasSize.width, canvasSize.height)
-  if (!request) return null
-  return { ...request, png }
 }
 
 /**
- * 同步标注画布尺寸与 device pixel ratio，并将画布移动到当前选区位置。
- * @returns 画布 2D 上下文是否可用。
+ * 同步标注预览画布，限制 backing store 大小并将画布移动到当前选区位置。
+ * @param canvas 当前确实需要绘制的图层。
+ * @param rect 图层对应的选区。
+ * @returns 无返回值。
  * @author zhenghq
  */
-function syncAnnotationCanvas(): boolean {
-  if (!currentRect) {
-    ocrAnnotationCanvas.hidden = true
-    ocrAnnotationPreview.hidden = true
-    return false
-  }
+function syncAnnotationCanvas(canvas: HTMLCanvasElement, rect: OcrSelectionBounds): void {
   const dpr = Math.max(1, window.devicePixelRatio || 1)
-  for (const canvas of [ocrAnnotationCanvas, ocrAnnotationPreview]) {
-    canvas.hidden = false
-    canvas.style.left = `${currentRect.x}px`
-    canvas.style.top = `${currentRect.y}px`
-    canvas.style.width = `${currentRect.width}px`
-    canvas.style.height = `${currentRect.height}px`
-    canvas.width = Math.round(currentRect.width * dpr)
-    canvas.height = Math.round(currentRect.height * dpr)
-  }
-  return true
+  canvas.style.left = `${rect.x}px`
+  canvas.style.top = `${rect.y}px`
+  canvas.style.width = `${rect.width}px`
+  canvas.style.height = `${rect.height}px`
+  const { width, height } = computeAnnotationPreviewSize(rect, dpr)
+  if (canvas.width !== width) canvas.width = width
+  if (canvas.height !== height) canvas.height = height
+  canvas.hidden = false
 }
 
 /**
- * 获取正式标注画布上下文并设置高 DPI 变换。
+ * 隐藏空图层并释放它的像素缓冲。
+ * @param canvas 不再需要绘制的标注画布。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function releaseAnnotationCanvas(canvas: HTMLCanvasElement): void {
+  canvas.hidden = true
+  if (canvas.width !== 0) canvas.width = 0
+  if (canvas.height !== 0) canvas.height = 0
+}
+
+/**
+ * 获取正式标注画布上下文，用实际像素比例绘制逻辑坐标。
  * @returns 画布上下文。
  * @author zhenghq
  */
 function getCommittedAnnotationContext(): CanvasRenderingContext2D | null {
   const ctx = ocrAnnotationCanvas.getContext('2d')
   if (!ctx || !currentRect) return null
-  const dpr = Math.max(1, window.devicePixelRatio || 1)
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  const { scaleX, scaleY } = computeExportScale(currentRect, ocrAnnotationCanvas)
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0)
   return ctx
 }
 
@@ -699,11 +1022,13 @@ function getCommittedAnnotationContext(): CanvasRenderingContext2D | null {
  * 从预览截图指定位置采样颜色，用于马赛克块显示。
  * @param x 选区相对 x 坐标。
  * @param y 选区相对 y 坐标。
+ * @param size 马赛克块的逻辑像素边长。
  * @returns 采样颜色。
  * @author zhenghq
  */
-function sampleSnapshotColor(x: number, y: number): string {
-  return snapshotSampler?.(x, y) ?? 'rgba(128, 128, 128, 0.9)'
+function sampleSnapshotColor(x: number, y: number, size?: number): string {
+  snapshotSampler ??= createSnapshotSampler()
+  return snapshotSampler?.(x, y, size) ?? 'rgba(128, 128, 128, 0.9)'
 }
 
 /**
@@ -719,8 +1044,6 @@ function clearOcrSnapshotCanvas(): void {
   ocrSnapshot.hidden = true
   ocrSnapshot.width = 0
   ocrSnapshot.height = 0
-  ocrSnapshotSourcePending = false
-  ocrSnapshotSource.removeAttribute('src')
 }
 
 /**
@@ -773,13 +1096,16 @@ function applyRawOcrSnapshot(
  * @returns 基于选区相对坐标的采样函数；图片未加载或画布不可用时返回 null。
  * @author zhenghq
  */
-function createSnapshotSampler(): ((x: number, y: number) => string) | null {
+function createSnapshotSampler(): typeof snapshotSampler {
   if (!currentRect || !hasOcrSnapshotImage()) {
     return null
   }
   const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(currentRect.width))
-  canvas.height = Math.max(1, Math.round(currentRect.height))
+  const ratio = Math.min(1, SNAPSHOT_SAMPLER_MAX_SIDE / Math.max(currentRect.width, currentRect.height))
+  const width = canvas.width = Math.max(1, Math.round(currentRect.width * ratio))
+  const height = canvas.height = Math.max(1, Math.round(currentRect.height * ratio))
+  const ratioX = width / currentRect.width
+  const ratioY = height / currentRect.height
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) return null
   const scale = computeExportScale(getOverlaySize(), {
@@ -797,23 +1123,25 @@ function createSnapshotSampler(): ((x: number, y: number) => string) | null {
     canvas.width,
     canvas.height
   )
+  const data = ctx.getImageData(0, 0, width, height).data
+  canvas.width = canvas.height = 0
   return (x: number, y: number, size = 1): string => {
-    const radius = Math.max(0, Math.round(size / 2))
-    const left = Math.max(0, Math.min(canvas.width - 1, Math.round(x) - radius))
-    const top = Math.max(0, Math.min(canvas.height - 1, Math.round(y) - radius))
-    const right = Math.min(canvas.width, Math.max(left + 1, Math.round(x) + radius))
-    const bottom = Math.min(canvas.height, Math.max(top + 1, Math.round(y) + radius))
-    const data = ctx.getImageData(left, top, right - left, bottom - top).data
+    const left = Math.max(0, Math.min(width - 1, Math.floor((x - size / 2) * ratioX)))
+    const top = Math.max(0, Math.min(height - 1, Math.floor((y - size / 2) * ratioY)))
+    const right = Math.min(width, Math.max(left + 1, Math.ceil((x + size / 2) * ratioX)))
+    const bottom = Math.min(height, Math.max(top + 1, Math.ceil((y + size / 2) * ratioY)))
     let red = 0
     let green = 0
     let blue = 0
     let alpha = 0
-    const pixelCount = Math.max(1, data.length / 4)
-    for (let index = 0; index < data.length; index += 4) {
-      red += data[index] ?? 0
-      green += data[index + 1] ?? 0
-      blue += data[index + 2] ?? 0
-      alpha += data[index + 3] ?? 255
+    const pixelCount = (right - left) * (bottom - top)
+    for (let row = top; row < bottom; row += 1) {
+      for (let index = (row * width + left) * 4; index < (row * width + right) * 4; index += 4) {
+        red += data[index] ?? 0
+        green += data[index + 1] ?? 0
+        blue += data[index + 2] ?? 0
+        alpha += data[index + 3] ?? 255
+      }
     }
     return `rgba(${Math.round(red / pixelCount)}, ${Math.round(green / pixelCount)}, ${Math.round(blue / pixelCount)}, ${(alpha / pixelCount / 255).toFixed(3)})`
   }
@@ -825,50 +1153,142 @@ function createSnapshotSampler(): ((x: number, y: number) => string) | null {
  * @author zhenghq
  */
 function redrawAnnotations(): void {
+  const rect = currentRect
+  const visibleAnnotations = annotationController.visibleAnnotations
+  if (!rect || visibleAnnotations.length === 0) {
+    releaseAnnotationCanvas(ocrAnnotationCanvas)
+    updateAnnotationSelectionBox()
+    return
+  }
+  syncAnnotationCanvas(ocrAnnotationCanvas, rect)
   const ctx = getCommittedAnnotationContext()
-  if (!ctx || !currentRect) return
-  ctx.clearRect(0, 0, currentRect.width, currentRect.height)
-  drawAnnotations(ctx, annotationController.annotations, { sampleColor: sampleSnapshotColor })
+  if (!ctx) return
+  ctx.clearRect(0, 0, rect.width, rect.height)
+  const snapshotScale = computeExportScale(getOverlaySize(), {
+    width: ocrSnapshot.width,
+    height: ocrSnapshot.height
+  })
+  drawAnnotations(ctx, visibleAnnotations, {
+    sampleColor: sampleSnapshotColor,
+    drawSourceRegion: (target, bounds, radius) => {
+      drawBlurredSourceRegion(
+        target,
+        ocrSnapshot,
+        bounds,
+        radius,
+        snapshotScale.scaleX,
+        snapshotScale.scaleY,
+        rect.x * snapshotScale.scaleX,
+        rect.y * snapshotScale.scaleY
+      )
+    },
+    viewport: { width: rect.width, height: rect.height }
+  })
+  updateAnnotationSelectionBox()
 }
 
 /**
- * 重绘临时标注预览层。
+ * 按实际画布像素比例重绘临时标注预览层。
  * @returns 无返回值。
  * @author zhenghq
  */
 function redrawAnnotationPreview(): void {
-  const ctx = ocrAnnotationPreview.getContext('2d')
-  if (!ctx || !currentRect) return
-  const dpr = Math.max(1, window.devicePixelRatio || 1)
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-  ctx.clearRect(0, 0, currentRect.width, currentRect.height)
-  if (annotationController.preview) {
-    drawAnnotations(ctx, [annotationController.preview], { sampleColor: sampleSnapshotColor })
+  const rect = currentRect
+  const preview = annotationController.preview
+  if (!rect || !preview) {
+    releaseAnnotationCanvas(ocrAnnotationPreview)
+    return
   }
+  syncAnnotationCanvas(ocrAnnotationPreview, rect)
+  const ctx = ocrAnnotationPreview.getContext('2d')
+  if (!ctx) return
+  const { scaleX, scaleY } = computeExportScale(rect, ocrAnnotationPreview)
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0)
+  ctx.clearRect(0, 0, rect.width, rect.height)
+  const snapshotScale = computeExportScale(getOverlaySize(), ocrSnapshot)
+  drawAnnotations(ctx, [preview], {
+    sampleColor: sampleSnapshotColor,
+    drawSourceRegion: (target, bounds, radius) => {
+      drawBlurredSourceRegion(
+        target,
+        ocrSnapshot,
+        bounds,
+        radius,
+        snapshotScale.scaleX,
+        snapshotScale.scaleY,
+        rect.x * snapshotScale.scaleX,
+        rect.y * snapshotScale.scaleY
+      )
+    },
+    viewport: { width: rect.width, height: rect.height }
+  })
 }
 
 /**
- * 更新标注工具按钮、样式控件与历史按钮状态。
+ * 更新标注工具按钮、样式控件与历史按钮状态，无可见控件时隐藏整个二级栏。
  * @returns 无返回值。
  * @author zhenghq
  */
 function updateAnnotationUi(): void {
+  if (quickOcrAutoTranslate) {
+    ocrSelectionBox.style.pointerEvents = 'none'
+    ocrAnnotationSelection.hidden = true
+    for (const handle of ocrAnnotationResizeHandles) handle.hidden = true
+    return
+  }
   const tool = annotationController.tool
   for (const button of ocrAnnotationToolButtons) {
     button.setAttribute('aria-pressed', String(button.dataset['annotationTool'] === tool))
   }
-  ocrStrokeWidth.hidden = tool === 'text' || tool === 'mosaic'
-  ocrColorToggle.hidden = tool === 'mosaic'
+  ocrStrokeWidth.hidden = tool !== 'rect' && tool !== 'ellipse' && tool !== 'arrow' && tool !== 'brush'
+  const rectangleStyleVisible = tool === 'rect' || annotationController.selectedAnnotation?.type === 'rect'
+  ocrFillToggle.hidden = !rectangleStyleVisible
+  ocrFillOpacity.hidden = !rectangleStyleVisible
+  ocrCornerRadius.hidden = !rectangleStyleVisible
+  ocrColorToggle.hidden = tool === 'mosaic' || tool === 'blur' || tool === 'spotlight'
+  if (!tool || ocrColorToggle.hidden) ocrColorPanel.hidden = true
+  ocrColorToggle.setAttribute('aria-expanded', String(!ocrColorPanel.hidden))
   ocrFontSize.hidden = tool !== 'text'
   ocrTextBold.hidden = tool !== 'text'
   ocrMosaicBrush.hidden = tool !== 'mosaic'
   ocrMosaicIntensity.hidden = tool !== 'mosaic'
+  ocrBlurRadius.hidden = tool !== 'blur'
+  // 只检查控件行，避免隐藏色板里的色块或 datalist 让空容器仍保留底板。
+  ocrAnnotationStyle.hidden = !tool || !ocrAnnotationStyle.querySelector(
+    '.ocr-style-panel > button:not([hidden]), .ocr-style-panel > input:not([hidden])'
+  )
   ocrUndoButton.disabled = !annotationController.canUndo
   ocrRedoButton.disabled = !annotationController.canRedo
   ocrClearAnnotationsButton.disabled = annotationController.annotations.length === 0
   ocrSelectionBox.style.pointerEvents = tool ? 'none' : 'auto'
   ocrColorIndicator.style.color = annotationController.style.color
   ocrColorIndicator.style.background = annotationController.style.color
+  ocrFillToggle.setAttribute('aria-pressed', String(annotationController.style.filled))
+  ocrFillOpacity.value = String(annotationController.style.fillOpacity)
+  ocrCornerRadius.value = String(annotationController.style.cornerRadius)
+  updateAnnotationSelectionBox()
+  syncOcrToolbarLayout()
+}
+
+/**
+ * 将当前选中标注的包围盒同步到覆盖层选择框。
+ * 选择框只负责显示边界与控制柄，实际命中与变换仍由标注控制器完成。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function updateAnnotationSelectionBox(): void {
+  const bounds = annotationController.selectedAnnotationBounds
+  if (!ocrMode || !currentRect || !bounds) {
+    ocrAnnotationSelection.hidden = true
+    for (const handle of ocrAnnotationResizeHandles) handle.hidden = true
+    return
+  }
+  ocrAnnotationSelection.hidden = false
+  ocrAnnotationSelection.style.left = `${currentRect.x + bounds.x}px`
+  ocrAnnotationSelection.style.top = `${currentRect.y + bounds.y}px`
+  ocrAnnotationSelection.style.width = `${bounds.width}px`
+  ocrAnnotationSelection.style.height = `${bounds.height}px`
+  for (const handle of ocrAnnotationResizeHandles) handle.hidden = false
 }
 
 /**
@@ -878,7 +1298,7 @@ function updateAnnotationUi(): void {
  */
 function updateTextInput(): void {
   const point = annotationController.textEditorPoint
-  if (!ocrMode || !currentRect || !point) {
+  if (quickOcrAutoTranslate || !ocrMode || !currentRect || !point) {
     ocrTextInput.hidden = true
     return
   }
@@ -912,10 +1332,9 @@ function resizeTextInput(): void {
  * @author zhenghq
  */
 function commitTextInput(): void {
-  if (annotationController.commitText(ocrTextInput.value)) {
-    redrawAnnotations()
-    updateAnnotationUi()
-  }
+  const wasEditing = annotationController.textEditorPoint !== null
+  if (annotationController.commitText(ocrTextInput.value)) updateAnnotationUi()
+  if (wasEditing) redrawAnnotations()
   updateTextInput()
 }
 
@@ -927,6 +1346,7 @@ function commitTextInput(): void {
  */
 function beginTextAnnotationEdit(annotation: ScreenshotAnnotation): void {
   if (annotation.type !== 'text' || !annotationController.beginTextEdit(annotation)) return
+  redrawAnnotations()
   updateTextInput()
 }
 
@@ -951,7 +1371,7 @@ function toAnnotationPoint(point: { x: number; y: number }): { x: number; y: num
 function handleAnnotationToolClick(event: Event): void {
   const button = event.currentTarget as HTMLButtonElement
   const tool = button.dataset['annotationTool']
-  if (tool !== 'rect' && tool !== 'ellipse' && tool !== 'arrow' && tool !== 'brush' && tool !== 'text' && tool !== 'mosaic') return
+  if (!isScreenshotAnnotationTool(tool)) return
   annotationController.setTool(tool)
   updateTextInput()
   updateAnnotationUi()
@@ -960,12 +1380,14 @@ function handleAnnotationToolClick(event: Event): void {
 }
 
 /**
- * 切换颜色面板显示。
+ * 切换颜色面板显示并重新测量工具栏，保持展开后的位置处于屏内。
  * @returns 无返回值。
  * @author zhenghq
  */
 function toggleColorPanel(): void {
   ocrColorPanel.hidden = !ocrColorPanel.hidden
+  ocrColorToggle.setAttribute('aria-expanded', String(!ocrColorPanel.hidden))
+  syncOcrToolbarLayout()
 }
 
 /**
@@ -978,10 +1400,12 @@ function handleAnnotationColorSelect(event: Event): void {
   const target = event.target as HTMLElement
   const color = target instanceof HTMLInputElement ? target.value : target.dataset['color']
   annotationController.setColor(color)
+  annotationController.commitStyleChange()
   ocrColorCustom.value = annotationController.style.color
   ocrColorPanel.hidden = true
   updateTextInput()
   updateAnnotationUi()
+  redrawAnnotations()
 }
 
 /**
@@ -1001,17 +1425,19 @@ function getPointerEventPoint(event: PointerEvent): { x: number; y: number } {
  * @author zhenghq
  */
 function handleAnnotationPointerDown(event: PointerEvent): void {
-  if (!ocrMode || !annotationController.isAnnotating() || event.button !== 0) return
+  if (!ocrReselectConfirmation.hidden) return
+  if (quickOcrAutoTranslate || !ocrMode || !annotationController.isAnnotating() || event.button !== 0) return
   if ((event.target as HTMLElement).closest('#ocr-text-input')) return
   // 点击其它控件或画布时先确认当前文字，避免失焦时丢失输入内容。
   if (annotationController.textEditorPoint) commitTextInput()
   if ((event.target as HTMLElement).closest('#ocr-toolbar')) return
   const point = getPointerEventPoint(event)
+  const annotationPoint = toAnnotationPoint(point)
   if (annotationController.tool === 'text') {
     // 文字输入需要立即独占本次指针事件，避免后续 mousedown 选区处理抢走焦点。
     event.preventDefault()
     event.stopPropagation()
-    const hit = annotationController.findTextAt(toAnnotationPoint(point))
+    const hit = annotationController.findTextAt(annotationPoint)
     if (hit && event.detail >= 2) {
       // 双击的第二次按下可能紧接在第一次拖动结束之前，先结束旧拖动再进入编辑。
       if (textMoveState) {
@@ -1031,6 +1457,50 @@ function handleAnnotationPointerDown(event: PointerEvent): void {
     if (annotationController.beginText(point)) updateTextInput()
     return
   }
+  const handleElement = (event.target as HTMLElement).closest<HTMLElement>('[data-annotation-handle]')
+  const handle = handleElement?.dataset['annotationHandle'] as ScreenshotAnnotationResizeHandle | undefined
+  const selected = annotationController.selectedAnnotation
+  if (handle && selected) {
+    if (!annotationController.beginAnnotationTransform(handle)) return
+    annotationTransformActive = true
+    annotationPointerTarget = event.currentTarget as HTMLElement
+    annotationPointerTarget.setPointerCapture(event.pointerId)
+    annotationController.updateAnnotationTransform(annotationPoint, event.shiftKey)
+    redrawAnnotations()
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+  const selectedBounds = annotationController.selectedAnnotationBounds
+  const insideSelected = selected && selectedBounds &&
+    annotationPoint.x >= selectedBounds.x && annotationPoint.x <= selectedBounds.x + selectedBounds.width &&
+    annotationPoint.y >= selectedBounds.y && annotationPoint.y <= selectedBounds.y + selectedBounds.height
+  if (insideSelected && annotationController.beginAnnotationTransform('move')) {
+    annotationTransformActive = true
+    annotationPointerTarget = event.currentTarget as HTMLElement
+    annotationPointerTarget.setPointerCapture(event.pointerId)
+    annotationController.updateAnnotationTransform(annotationPoint, event.shiftKey)
+    redrawAnnotations()
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+  const hit = annotationController.findAnnotationAt(annotationPoint)
+  if (hit && annotationController.selectAnnotation(hit)) {
+    if (annotationController.beginAnnotationTransform('move')) {
+      annotationTransformActive = true
+      annotationPointerTarget = event.currentTarget as HTMLElement
+      annotationPointerTarget.setPointerCapture(event.pointerId)
+      annotationController.updateAnnotationTransform(annotationPoint, event.shiftKey)
+    }
+    redrawAnnotations()
+    updateAnnotationUi()
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+  annotationController.clearSelection()
+  updateAnnotationUi()
   if (!annotationController.beginStroke(point)) return
   annotationPointerTarget = event.currentTarget as HTMLElement
   annotationPointerTarget.setPointerCapture(event.pointerId)
@@ -1048,6 +1518,15 @@ function handleAnnotationPointerDown(event: PointerEvent): void {
 function handleAnnotationPointerMove(event: PointerEvent): void {
   if (textMoveState) {
     annotationController.updateTextPosition(getPointerEventPoint(event))
+    redrawAnnotations()
+    event.preventDefault()
+    return
+  }
+  if (annotationTransformActive) {
+    annotationController.updateAnnotationTransform(
+      toAnnotationPoint(getPointerEventPoint(event)),
+      event.shiftKey
+    )
     redrawAnnotations()
     event.preventDefault()
     return
@@ -1076,6 +1555,18 @@ function handleAnnotationPointerUp(event: PointerEvent): void {
     event.preventDefault()
     return
   }
+  if (annotationTransformActive) {
+    if (annotationPointerTarget?.hasPointerCapture(event.pointerId)) {
+      annotationPointerTarget.releasePointerCapture(event.pointerId)
+    }
+    annotationPointerTarget = null
+    annotationTransformActive = false
+    annotationController.endAnnotationTransform()
+    redrawAnnotations()
+    updateAnnotationUi()
+    event.preventDefault()
+    return
+  }
   if (annotationPointerTarget?.hasPointerCapture(event.pointerId)) {
     annotationPointerTarget.releasePointerCapture(event.pointerId)
   }
@@ -1094,7 +1585,7 @@ function handleAnnotationPointerUp(event: PointerEvent): void {
  * @author zhenghq
  */
 function handleAnnotationDoubleClick(event: MouseEvent): void {
-  if (!ocrMode || annotationController.tool !== 'text') return
+  if (quickOcrAutoTranslate || !ocrMode || annotationController.tool !== 'text') return
   const hit = annotationController.findTextAt(toAnnotationPoint(getEventPoint(event)))
   if (!hit) return
   event.preventDefault()
@@ -1111,13 +1602,13 @@ function resetAnnotationSession(): void {
   annotationController.resetForNewSession()
   annotationPointerTarget = null
   textMoveState = null
+  annotationTransformActive = false
   ocrColorPanel.hidden = true
+  ocrColorToggle.setAttribute('aria-expanded', 'false')
   ocrTextInput.hidden = true
-  syncAnnotationCanvas()
-  const ctx = getCommittedAnnotationContext()
-  ctx?.clearRect(0, 0, ocrAnnotationCanvas.width, ocrAnnotationCanvas.height)
-  const previewCtx = ocrAnnotationPreview.getContext('2d')
-  previewCtx?.clearRect(0, 0, ocrAnnotationPreview.width, ocrAnnotationPreview.height)
+  snapshotSampler = null
+  releaseAnnotationCanvas(ocrAnnotationCanvas)
+  releaseAnnotationCanvas(ocrAnnotationPreview)
   updateAnnotationUi()
 }
 
@@ -1134,7 +1625,7 @@ function recognizeCurrentOcrSelection(): void {
   if (!request) return
   screenshotRecognizePending = true
   pendingScreenshotRequestId = request.requestId
-  ocrRecognizeButton.disabled = true
+  updateOcrImageActionAvailability()
   ocrPanelStatusMode = 'recognizing'
   ocrPanelStatusEngine = ''
   renderOcrPanel('pending', '', t('selection.recognizing'))
@@ -1201,7 +1692,8 @@ function localizedOcrPanelStatus(): string {
  * @author zhenghq
  */
 function translateCurrentOcrSelection(): void {
-  if (ocrSnapshotState !== 'ready') return
+  // 快捷模式在主进程持有快照后即可提交；完整截图工作台仍等待预览解码，保持原有交互。
+  if (quickOcrAutoTranslate ? !ocrSnapshotAvailable : ocrSnapshotState !== 'ready') return
   const request = buildScreenshotActionRequest('translate')
   if (!request) return
   leaveOcrSelectionMode()
@@ -1215,18 +1707,20 @@ function translateCurrentOcrSelection(): void {
  */
 function copyCurrentOcrSelectionImage(): void {
   if (pendingScreenshotRequestId || screenshotActionPending) return
+  const token = ocrSnapshotLoadToken
   screenshotActionPending = 'copy-image'
   renderOcrTip(t('selection.copyingImage'))
-  ocrCopyImageButton.disabled = true
+  updateOcrImageActionAvailability()
   void (async () => {
     try {
       const request = await buildAnnotatedExportPayload('copy-image')
+      if (token !== ocrSnapshotLoadToken) return
       if (!request) throw new Error(t('selection.screenshotNotReady'))
       pendingScreenshotRequestId = request.requestId
-      // 保留未标注原路径作为兜底调用锚点，带标注导出失败时仍可提交原图选区。
-      if (!request.png) window.api.copyOcrSelectionImage(buildScreenshotActionRequest('copy-image')!)
-      else window.api.copyAnnotatedOcrSelectionImage(request)
+      if ('png' in request) window.api.copyAnnotatedOcrSelectionImage(request)
+      else window.api.copyOcrSelectionImage(request)
     } catch (error) {
+      if (token !== ocrSnapshotLoadToken) return
       pendingScreenshotRequestId = null
       screenshotActionPending = null
       updateOcrImageActionAvailability()
@@ -1247,17 +1741,20 @@ function copyCurrentOcrSelectionImage(): void {
  */
 function saveCurrentOcrSelectionImage(): void {
   if (pendingScreenshotRequestId || screenshotActionPending) return
+  const token = ocrSnapshotLoadToken
   screenshotActionPending = 'save-image'
   renderOcrTip(t('selection.preparingSave'))
-  ocrSaveImageButton.disabled = true
+  updateOcrImageActionAvailability()
   void (async () => {
     try {
       const request = await buildAnnotatedExportPayload('save-image')
+      if (token !== ocrSnapshotLoadToken) return
       if (!request) throw new Error(t('selection.screenshotNotReady'))
       pendingScreenshotRequestId = request.requestId
-      if (!request.png) window.api.saveOcrSelectionImage(buildScreenshotActionRequest('save-image')!)
-      else window.api.saveAnnotatedOcrSelectionImage(request)
+      if ('png' in request) window.api.saveAnnotatedOcrSelectionImage(request)
+      else window.api.saveOcrSelectionImage(request)
     } catch (error) {
+      if (token !== ocrSnapshotLoadToken) return
       pendingScreenshotRequestId = null
       screenshotActionPending = null
       updateOcrImageActionAvailability()
@@ -1269,6 +1766,42 @@ function saveCurrentOcrSelectionImage(): void {
       })
     }
   })()
+}
+
+/** 将选区及标注钉到屏幕，成功后结束截图；无参数，返回完成状态。@author zhenghq */
+async function pinCurrentOcrSelectionImage(): Promise<void> {
+  if (pendingScreenshotRequestId || screenshotActionPending) return
+  const token = ocrSnapshotLoadToken
+  screenshotActionPending = 'pin-image'
+  updateOcrImageActionAvailability()
+  renderOcrTip()
+  try {
+    const exportPayload = await buildAnnotatedExportPayload('copy-image', true)
+    if (token !== ocrSnapshotLoadToken) return
+    if (!exportPayload || !('png' in exportPayload)) throw new Error(t('selection.screenshotNotReady'))
+    const result = await window.api.createScreenshotPin({
+      sessionId: exportPayload.sessionId,
+      requestId: exportPayload.requestId,
+      width: exportPayload.width,
+      height: exportPayload.height,
+      displayWidth: exportPayload.bounds.width,
+      displayHeight: exportPayload.bounds.height,
+      png: exportPayload.png
+    })
+    if (token !== ocrSnapshotLoadToken) return
+    if (!result.ok) throw new Error(result.error || t('selection.pinImageFailed'))
+    leaveOcrSelectionMode()
+  } catch (error) {
+    if (token !== ocrSnapshotLoadToken) return
+    screenshotActionPending = null
+    updateOcrImageActionAvailability()
+    renderOcrTip()
+    window.api.showScreenshotToast({
+      message: error instanceof Error ? error.message : t('selection.pinImageFailed'),
+      kind: 'error',
+      displayTimeMs: 3000
+    })
+  }
 }
 
 /**
@@ -1339,26 +1872,169 @@ function scheduleScreenshotAutoClose(): void {
  * @author zhenghq
  */
 function renderSelectionRect(rect: OcrSelectionBounds | null): void {
+  snapshotSampler = null
   if (!rect || rect.width <= 0 || rect.height <= 0) {
+    releaseAnnotationCanvas(ocrAnnotationCanvas)
+    releaseAnnotationCanvas(ocrAnnotationPreview)
     ocrSelectionBox.hidden = true
+    ocrSelectionBox.style.pointerEvents = quickOcrAutoTranslate ? 'none' : 'auto'
     currentRect = null
+    renderOcrSelectionSize()
+    renderWindowSpotlight()
     updateResizeHandlePositions()
+    updateAnnotationSelectionBox()
     renderOcrToolbar()
     return
   }
   currentRect = rect
+  renderOcrSelectionSize()
+  renderWindowSpotlight()
   ocrSelectionBox.hidden = false
+  ocrSelectionBox.style.pointerEvents = quickOcrAutoTranslate ? 'none' : 'auto'
   ocrSelectionBox.style.left = `${rect.x}px`
   ocrSelectionBox.style.top = `${rect.y}px`
   ocrSelectionBox.style.width = `${rect.width}px`
   ocrSelectionBox.style.height = `${rect.height}px`
   updateResizeHandlePositions()
   renderOcrToolbar()
+  if (quickOcrAutoTranslate) return
   annotationController.setSelection(rect)
-  snapshotSampler = createSnapshotSampler()
-  syncAnnotationCanvas()
   redrawAnnotations()
   redrawAnnotationPreview()
+}
+
+/**
+ * 按原始快照与导出裁剪相同的比例刷新实际像素尺寸，并将提示定位到选区左上。
+ * 无选区、快捷 OCR、快照未就绪或会话退出时清空提示，避免复用窗口残留。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function renderOcrSelectionSize(): void {
+  if (!ocrSelectionSize) return
+  if (!ocrMode || quickOcrAutoTranslate || !currentRect || !hasOcrSnapshotImage()) {
+    ocrSelectionSize.hidden = true
+    ocrSelectionSize.textContent = ''
+    return
+  }
+  const viewport = getOverlaySize()
+  const snapshotBounds = ocrSnapshotBounds ?? viewport
+  const scale = computeExportScale(snapshotBounds, {
+    width: ocrSnapshot.width,
+    height: ocrSnapshot.height
+  })
+  // 导出 IPC 先取整 DIP 坐标并裁到快照逻辑边界，再按实际像素比例换算。
+  const x = Math.round(currentRect.x)
+  const y = Math.round(currentRect.y)
+  const width = Math.min(Math.round(currentRect.width), snapshotBounds.width - x)
+  const height = Math.min(Math.round(currentRect.height), snapshotBounds.height - y)
+  const croppedSize = {
+    width: Math.min(Math.max(1, Math.round(width * scale.scaleX)), ocrSnapshot.width - Math.round(x * scale.scaleX)),
+    height: Math.min(Math.max(1, Math.round(height * scale.scaleY)), ocrSnapshot.height - Math.round(y * scale.scaleY))
+  }
+  if (croppedSize.width <= 0 || croppedSize.height <= 0) {
+    ocrSelectionSize.hidden = true
+    ocrSelectionSize.textContent = ''
+    return
+  }
+  // 复制与保存均走合成画布，提示尺寸也遵循相同的导出像素上限。
+  const canvasSize = computeExportCanvasSize(currentRect, computeExportScale(currentRect, croppedSize))
+  ocrSelectionSize.textContent = `${canvasSize.width} × ${canvasSize.height}`
+  ocrSelectionSize.hidden = false
+  const position = resolveScreenshotSelectionSizePosition(currentRect, ocrSelectionSize.getBoundingClientRect(), viewport)
+  ocrSelectionSize.style.left = `${position.x}px`
+  ocrSelectionSize.style.top = `${position.y}px`
+}
+
+/**
+ * 渲染系统窗口候选及单层暗幕，不写入正式选区、不触发识别或源窗口激活。
+ * @returns 无返回值；暗幕只在当前候选或正式选区处挖空。
+ * @author zhenghq
+ */
+function renderWindowSpotlight(): void {
+  const candidate = !quickOcrAutoTranslate && !currentRect ? windowSelectionState?.hoverCandidate : null
+  const rect = currentRect ?? candidate?.bounds
+  ocrWindowCandidate.hidden = !candidate
+  ocrWindowLabel.hidden = !candidate
+  if (candidate) {
+    const bounds = candidate.bounds
+    Object.assign(ocrWindowCandidate.style, {
+      left: `${bounds.x}px`, top: `${bounds.y}px`, width: `${bounds.width}px`, height: `${bounds.height}px`
+    })
+    ocrWindowLabel.textContent = t('selection.windowLabel', {
+      app: candidate.appName || t('selection.windowGeneric'), width: Math.round(bounds.width), height: Math.round(bounds.height)
+    })
+    const size = getOverlaySize()
+    const labelWidth = ocrWindowLabel.offsetWidth
+    const labelHeight = ocrWindowLabel.offsetHeight
+    const left = clamp(bounds.x + 8, 8, Math.max(8, size.width - labelWidth - 8))
+    const above = bounds.y - labelHeight - 8
+    const top = above >= 8 ? above : clamp(bounds.y + 8, 8, Math.max(8, size.height - labelHeight - 8))
+    ocrWindowLabel.style.left = `${left}px`
+    ocrWindowLabel.style.top = `${top}px`
+  }
+  if (!rect) {
+    ocrSpotlightMask.style.clipPath = ''
+    return
+  }
+  const { x, y, width, height } = rect
+  // evenodd 内环挖空；无需复制/重绘整屏画布，且不会把预览 UI 带入导出。
+  ocrSpotlightMask.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${x}px ${y}px, ${x + width}px ${y}px, ${x + width}px ${y + height}px, ${x}px ${y + height}px, ${x}px ${y}px)`
+}
+
+/**
+ * 消费未锁定选区的鼠标事件，把候选预览与正式选区严格分离。
+ * @param event 本会话带局部 DIP 坐标的事件。
+ * @returns 无返回值；只有开始拖绘或确认时更新正式选区。
+ * @author zhenghq
+ */
+function updateWindowSelection(event: ScreenshotWindowSelectionEvent): void {
+  if (!windowSelectionState) return
+  const previous = windowSelectionState.phase
+  windowSelectionState = reduceScreenshotWindowSelectionState(windowSelectionState, event)
+  const next = windowSelectionState.phase
+  if ((next === 'drawing' || next === 'locked') && previous !== 'drawing' && previous !== 'locked') {
+    discardOcrPanelForNewSelection()
+    annotationController.resetForNewSelection(null)
+  }
+  if (next === 'drawing' || next === 'locked' || previous === 'drawing') {
+    renderSelectionRect(windowSelectionState.currentRect)
+  } else {
+    renderWindowSpotlight()
+  }
+  renderOcrTip()
+}
+
+/** 请求重新选区；无参数，有标注时显示窗口内确认而不是激活系统对话框；无返回值。@author zhenghq */
+function requestOcrReselect(): void {
+  if (!ocrMode || quickOcrAutoTranslate || !currentRect || screenshotActionPending || pendingScreenshotRequestId) return
+  if (annotationController.textEditorPoint) commitTextInput()
+  if (annotationController.annotations.length > 0) {
+    ocrReselectConfirmation.hidden = false
+    ocrReselectNo.focus()
+    return
+  }
+  confirmOcrReselect()
+}
+
+/** 取消重选确认；无参数，保留选区、标注和 OCR 结果并恢复按钮焦点；无返回值。@author zhenghq */
+function cancelOcrReselect(): void {
+  ocrReselectConfirmation.hidden = true
+  ocrReselectButton.focus()
+}
+
+/** 确认重选；无参数，清空当前编辑内容后回到本会话候选预览；无返回值。@author zhenghq */
+function confirmOcrReselect(): void {
+  if (!ocrMode || !windowSelectionState || screenshotActionPending || pendingScreenshotRequestId) return
+  ocrReselectConfirmation.hidden = true
+  dragState = null
+  discardOcrPanelForNewSelection()
+  resetAnnotationSession()
+  windowSelectionState = reduceScreenshotWindowSelectionState(windowSelectionState, {
+    type: 'reselect', sessionId: currentOcrSessionId
+  })
+  renderSelectionRect(null)
+  updateOcrImageActionAvailability()
+  renderOcrTip()
 }
 
 /**
@@ -1368,19 +2044,24 @@ function renderSelectionRect(rect: OcrSelectionBounds | null): void {
  * @author zhenghq
  */
 function renderOcrTip(message?: string): void {
-  const pendingMessage = screenshotActionPending === 'copy-image'
-    ? t('selection.copyingImage')
-    : screenshotActionPending === 'save-image'
-      ? t('selection.preparingSave')
-      : null
+  if (quickOcrAutoTranslate) {
+    ocrTip.hidden = true
+    return
+  }
+  ocrTip.hidden = false
+  const pendingMessage = screenshotActionPending && t({
+    'copy-image': 'selection.copyingImage',
+    'save-image': 'selection.preparingSave',
+    'pin-image': 'selection.pinImageCreating'
+  }[screenshotActionPending])
   ocrTip.textContent = message ?? pendingMessage ?? (ocrSnapshotState === 'ready'
-    ? t('selection.tip')
+    ? t(!currentRect && windowSelectionState?.candidates.length ? 'selection.windowSpotlightTip' : 'selection.tip')
     : t('selection.tipLoading'))
 }
 
 /**
  * 按当前快照状态同步依赖图像的动作可用性。
- * 采集中（loading）或加载失败（error）时禁用识别、翻译、复制与保存，
+ * 采集中（loading）或加载失败（error）时禁用识别、翻译、复制、保存与贴图，
  * 避免用户对着尚未就绪的画面执行会读取像素的操作。
  * @returns 无返回值。
  * @author zhenghq
@@ -1392,6 +2073,8 @@ function updateOcrImageActionAvailability(): void {
   const exportPending = screenshotActionPending !== null || pendingScreenshotRequestId !== null
   ocrCopyImageButton.disabled = blocked || exportPending
   ocrSaveImageButton.disabled = blocked || exportPending
+  ocrPinImageButton.disabled = blocked || exportPending
+  ocrReselectButton.disabled = exportPending
 }
 
 /**
@@ -1401,33 +2084,49 @@ function updateOcrImageActionAvailability(): void {
  * @returns 无返回值。
  * @author zhenghq
  */
-function applyOcrSnapshot(payload: OcrSelectionSnapshotPayload): void {
+async function applyOcrSnapshot(payload: OcrSelectionSnapshotPayload): Promise<void> {
   if (!ocrMode || payload.sessionId !== currentOcrSessionId) return
+  if (windowSelectionState) {
+    windowSelectionState = reduceScreenshotWindowSelectionState(windowSelectionState, { type: 'snapshot', payload })
+    renderWindowSpotlight()
+  }
   const loadToken = ++ocrSnapshotLoadToken
   ocrSnapshotState = 'loading'
+  ocrSnapshotBounds = { width: payload.bounds.width, height: payload.bounds.height }
+  renderOcrSelectionSize()
+  ocrSnapshotAvailable = true
   snapshotSampler = null
   updateOcrImageActionAvailability()
   renderOcrTip()
-  ocrSnapshot.dataset.sessionId = String(payload.sessionId)
-  ocrSnapshot.dataset.loadToken = String(loadToken)
-  // Windows GDI 直采路径直接贴原始像素，同步完成，不需要等解码回调。
-  if (payload.pixels) {
-    // 清掉可能残留的编码图待解码标记，避免旧图片的 load 回调把上一轮画面重绘上来。
-    ocrSnapshotSourcePending = false
-    if (applyRawOcrSnapshot(payload, payload.sessionId, loadToken)) {
-      handleOcrSnapshotLoad()
+  // 快捷 OCR 只依赖主进程内存快照，收到负载即可提交，避免等待整屏 PNG 解码与画布拷贝。
+  if (quickOcrAutoTranslate) {
+    flushPendingQuickOcrSelection()
+    return
+  }
+  try {
+    if (payload.pixels) {
+      if (!applyRawOcrSnapshot(payload, payload.sessionId, loadToken)) throw new Error('Invalid snapshot pixels')
     } else {
+      if (!payload.png?.byteLength) throw new Error('Missing snapshot PNG')
+      const bitmap = await decodeScreenshotPng(payload.png)
+      try {
+        if (!ocrMode || payload.sessionId !== currentOcrSessionId || loadToken !== ocrSnapshotLoadToken) return
+        ocrSnapshot.width = bitmap.width
+        ocrSnapshot.height = bitmap.height
+        const ctx = ocrSnapshot.getContext('2d', { alpha: false })
+        if (!ctx) throw new Error('Missing snapshot canvas context')
+        ctx.drawImage(bitmap, 0, 0)
+        ocrSnapshot.hidden = false
+      } finally {
+        bitmap.close()
+      }
+    }
+    handleOcrSnapshotLoad()
+  } catch {
+    if (ocrMode && payload.sessionId === currentOcrSessionId && loadToken === ocrSnapshotLoadToken) {
       handleOcrSnapshotError()
     }
-    return
   }
-  if (!payload.imageDataUrl) {
-    handleOcrSnapshotError()
-    return
-  }
-  // 回退路径与 macOS/Linux 仍是 PNG data URL，交给 <img> 解码后再贴到画布。
-  ocrSnapshotSourcePending = true
-  ocrSnapshotSource.src = payload.imageDataUrl
 }
 
 /**
@@ -1443,33 +2142,17 @@ function handleOcrSelectionFailed(payload: OcrSelectionFailedPayload): void {
 }
 
 /**
- * 截图资源完成解码后刷新原图采样器与已有标注，避免加载竞态导致马赛克和导出失效。
+ * 截图像素写入后启用图像动作，并刷新依赖原图的标注。
  * @returns 无返回值。
  * @author zhenghq
  */
 function handleOcrSnapshotLoad(): void {
-  if (!ocrMode || Number(ocrSnapshot.dataset.sessionId) !== currentOcrSessionId ||
-      Number(ocrSnapshot.dataset.loadToken) !== ocrSnapshotLoadToken) return
-  // 编码图路径：把解码完成的图片贴到快照画布，保证后续采样与导出统一读取画布。
-  if (ocrSnapshotSourcePending && ocrSnapshotSource.naturalWidth > 0) {
-    ocrSnapshotSourcePending = false
-    ocrSnapshot.width = ocrSnapshotSource.naturalWidth
-    ocrSnapshot.height = ocrSnapshotSource.naturalHeight
-    const ctx = ocrSnapshot.getContext('2d', { alpha: false })
-    if (!ctx) return
-    ctx.drawImage(ocrSnapshotSource, 0, 0)
-    // 编码图路径同样先贴图再显示画布，避免解码期间以黑底上屏。
-    ocrSnapshot.hidden = false
-  }
-  // 注意：这里不能用 hasOcrSnapshotImage() 做守卫。该函数要求状态已经是 ready，
-  // 而本函数正是把状态从 loading 翻到 ready 的地方，先判断会形成死锁，
-  // 导致编码图与原始像素两条路径都无法就绪。改为直接校验画布是否已有像素。
   if (ocrSnapshot.width <= 0 || ocrSnapshot.height <= 0) return
   ocrSnapshotState = 'ready'
+  renderOcrSelectionSize()
   updateOcrImageActionAvailability()
   renderOcrTip()
   if (ocrMode && currentRect) {
-    snapshotSampler = createSnapshotSampler()
     redrawAnnotations()
     redrawAnnotationPreview()
   }
@@ -1481,10 +2164,9 @@ function handleOcrSnapshotLoad(): void {
  * @author zhenghq
  */
 function handleOcrSnapshotError(): void {
-  if (!ocrMode || Number(ocrSnapshot.dataset.sessionId) !== currentOcrSessionId ||
-      Number(ocrSnapshot.dataset.loadToken) !== ocrSnapshotLoadToken) return
-  ocrSnapshotSourcePending = false
+  clearOcrSnapshotCanvas()
   ocrSnapshotState = 'error'
+  renderOcrSelectionSize()
   updateOcrImageActionAvailability()
   renderOcrTip()
   window.api.showScreenshotToast({
@@ -1496,6 +2178,7 @@ function handleOcrSnapshotError(): void {
 
 /**
  * 进入 OCR 框选模式：立即显示半透明遮罩，此时屏幕快照尚未到达。
+ * 隐藏普通划词按钮前复位其字形彩蛋。
  * 用户可以马上拖动选区或按 Esc 取消；依赖图像的动作保持禁用，等 snapshot 到达后启用。
  * @param payload 框选开始负载（仅含覆盖窗口对应的屏幕区域）。
  * @returns 无返回值。
@@ -1504,8 +2187,12 @@ function handleOcrSnapshotError(): void {
 function enterOcrSelectionMode(payload: OcrSelectionBeginPayload): void {
   resetOcrSessionUi()
   currentOcrSessionId = payload.sessionId
+  quickOcrAutoTranslate = payload.autoTranslate === true
+  windowSelectionState = createScreenshotWindowSelectionState(payload)
   ocrMode = true
   document.documentElement.setAttribute('data-ocr-mode', 'true')
+  document.documentElement.setAttribute('data-ocr-quick-mode', String(quickOcrAutoTranslate))
+  resetSelectionGlyphEgg()
   translateButton.hidden = true
   // 采集尚未完成：清掉上一次的背景图，避免残留旧画面误导用户。
   ocrOverlay.hidden = false
@@ -1525,6 +2212,7 @@ function leaveOcrSelectionMode(): void {
   resetOcrSessionUi()
   ocrMode = false
   document.documentElement.removeAttribute('data-ocr-mode')
+  document.documentElement.removeAttribute('data-ocr-quick-mode')
   // OCR 使用独立窗口，退出时窗口随后会隐藏；不要恢复共用页面中的“译”按钮，避免关闭动画期间闪现。
   renderSelectionRect(null)
 }
@@ -1535,17 +2223,27 @@ function leaveOcrSelectionMode(): void {
  * @author zhenghq
  */
 function resetOcrSessionUi(): void {
+  windowSelectionState = null
+  ocrReselectConfirmation.hidden = true
+  ocrWindowCandidate.hidden = true
+  ocrWindowLabel.hidden = true
+  document.documentElement.removeAttribute('data-ocr-quick-mode')
   if (screenshotAutoCloseTimer !== null) window.clearTimeout(screenshotAutoCloseTimer)
   screenshotAutoCloseTimer = null
   ocrSnapshotLoadToken += 1
   dragState = null
   currentRect = null
+  ocrSnapshotBounds = null
+  renderOcrSelectionSize()
+  quickOcrAutoTranslate = false
+  pendingQuickOcrSubmit = false
   screenshotRecognizePending = false
   pendingScreenshotRequestId = null
   screenshotActionPending = null
   snapshotSampler = null
   // 回到 loading 态：画布已被清空，若仍停留在 ready，动作按钮会短暂可用并读取空白像素。
   ocrSnapshotState = 'loading'
+  ocrSnapshotAvailable = false
   // 复用窗口可能残留上一轮的关闭淡出标记：先禁用过渡再清除，避免下一轮显示时
   // 从半透明状态淡入。微信截图按下快捷键就是直接出现遮罩，没有任何过渡动画。
   ocrOverlay.style.transition = 'none'
@@ -1557,10 +2255,15 @@ function resetOcrSessionUi(): void {
   renderOcrPanel('hidden')
   hideOcrTooltip()
   clearOcrSnapshotCanvas()
-  ocrSnapshot.removeAttribute('data-session-id')
-  ocrSnapshot.removeAttribute('data-load-token')
   ocrPanelUserSize = null
   ocrPanelResizeState = null
+  ocrPanelPinned = false
+  ocrPanelPinButton.setAttribute('aria-pressed', 'false')
+  ocrPanelPinButton.title = t('popup.pin')
+  ocrPanelPinButton.setAttribute('aria-label', ocrPanelPinButton.title)
+  ocrPanelDragState = null
+  ocrToolbarUserPosition = false
+  ocrToolbarDragState = null
   ocrPanel.style.width = ''
   ocrPanel.style.height = ''
   resetAnnotationSession()
@@ -1655,6 +2358,19 @@ function isNearSelectionEdge(point: { x: number; y: number }): boolean {
  */
 function handleOcrMouseDown(event: MouseEvent): void {
   if (!ocrMode || event.button !== 0) return
+  if (!ocrReselectConfirmation.hidden) return
+  if (quickOcrAutoTranslate) {
+    // 快捷模式始终从空白处开始新框选，不复用移动、缩放或标注交互。
+    const point = getEventPoint(event)
+    dragState = {
+      type: 'draw',
+      start: point,
+      initial: { x: point.x, y: point.y, width: 0, height: 0 },
+      activated: false
+    }
+    event.preventDefault()
+    return
+  }
   if (textMoveState) return
   const target = event.target as HTMLElement
   if (target.closest('#ocr-toolbar')) return
@@ -1662,6 +2378,11 @@ function handleOcrMouseDown(event: MouseEvent): void {
   // 点击 OCR 结果侧栏时不得触发重新框选，
   // 否则用户选取/复制 OCR 原文会导致当前选区被清空。
   if (target.closest('#ocr-panel')) return
+  if (windowSelectionState && windowSelectionState.phase !== 'locked') {
+    updateWindowSelection({ type: 'pointer-down', sessionId: currentOcrSessionId, point: getEventPoint(event) })
+    event.preventDefault()
+    return
+  }
   const point = getEventPoint(event)
   if (annotationController.isAnnotating()) {
     if (isNearSelectionEdge(point)) {
@@ -1701,6 +2422,17 @@ function handleOcrMouseDown(event: MouseEvent): void {
  * @author zhenghq
  */
 function handleOcrMouseMove(event: MouseEvent): void {
+  if (!ocrReselectConfirmation.hidden) return
+  if (ocrMode && !quickOcrAutoTranslate && windowSelectionState) {
+    if (windowSelectionState.phase !== 'locked') {
+      updateWindowSelection({ type: 'pointer-move', sessionId: currentOcrSessionId, point: getEventPoint(event) })
+      return
+    }
+    // 只记录重选时的光标，不能把模型内锁定时的旧矩形写回已移动/缩放的选区。
+    windowSelectionState = reduceScreenshotWindowSelectionState(windowSelectionState, {
+      type: 'pointer-move', sessionId: currentOcrSessionId, point: getEventPoint(event)
+    })
+  }
   if (!ocrMode || !dragState) return
   const point = getEventPoint(event)
   if (dragState.type === 'draw') {
@@ -1730,10 +2462,36 @@ function handleOcrMouseMove(event: MouseEvent): void {
  * @returns 无返回值。
  * @author zhenghq
  */
-function handleOcrMouseUp(): void {
+function handleOcrMouseUp(event: MouseEvent): void {
+  if (!ocrReselectConfirmation.hidden || event.button !== 0) return
+  if (ocrMode && !quickOcrAutoTranslate && windowSelectionState && windowSelectionState.phase !== 'locked') {
+    updateWindowSelection({ type: 'pointer-up', sessionId: currentOcrSessionId, point: getEventPoint(event) })
+    renderOcrToolbar()
+    return
+  }
   if (!ocrMode || !dragState) return
+  const shouldQuickSubmit = quickOcrAutoTranslate &&
+    dragState.type === 'draw' &&
+    dragState.activated === true
   dragState = null
   renderOcrToolbar()
+  if (shouldQuickSubmit) {
+    pendingQuickOcrSubmit = true
+    flushPendingQuickOcrSelection()
+  }
+}
+
+/**
+ * 快照就绪后提交等待中的快捷 OCR 框选，确保截图采集与用户拖拽可以并发。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function flushPendingQuickOcrSelection(): void {
+  if (!(quickOcrAutoTranslate && pendingQuickOcrSubmit && ocrMode &&
+      ocrSnapshotAvailable && currentRect &&
+      currentRect.width >= MIN_SELECTION_SIZE && currentRect.height >= MIN_SELECTION_SIZE)) return
+  pendingQuickOcrSubmit = false
+  translateCurrentOcrSelection()
 }
 
 /**
@@ -1743,10 +2501,23 @@ function handleOcrMouseUp(): void {
  * @author zhenghq
  */
 function handleKeyDown(event: KeyboardEvent): void {
+  if (!ocrReselectConfirmation.hidden) {
+    // 确认框按钮保留原生键盘激活；直接返回避免 Enter 落入截图提交逻辑。
+    if (event.key === 'Enter' || event.key === ' ') return
+    event.preventDefault()
+    if (event.key === 'Escape') cancelOcrReselect()
+    if (event.key === 'Tab') (document.activeElement === ocrReselectYes ? ocrReselectNo : ocrReselectYes).focus()
+    return
+  }
   // 文字编辑框必须保留浏览器对空格和回车的原生输入行为，不能触发截图提交快捷键。
   if (event.target === ocrTextInput) return
+  if (quickOcrAutoTranslate) {
+    if (event.key === 'Escape') cancelOcrSelection()
+    return
+  }
   if (event.key === 'Escape' && annotationController.cancelAnnotationInput()) {
     redrawAnnotationPreview()
+    redrawAnnotations()
     updateTextInput()
     return
   }
@@ -1755,8 +2526,32 @@ function handleKeyDown(event: KeyboardEvent): void {
     updateAnnotationUi()
     return
   }
+  if (event.key === 'Escape' && annotationController.selectedAnnotation) {
+    annotationController.clearSelection()
+    redrawAnnotations()
+    updateAnnotationUi()
+    return
+  }
+  if (event.key === 'Delete' || event.key === 'Backspace') {
+    if (annotationController.deleteSelectedAnnotation()) {
+      redrawAnnotations()
+      updateAnnotationUi()
+      event.preventDefault()
+    }
+    return
+  }
+  const nudgeX = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+  const nudgeY = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0
+  if ((nudgeX || nudgeY) && annotationController.nudgeSelectedAnnotation(nudgeX, nudgeY, event.shiftKey)) {
+    redrawAnnotations()
+    updateAnnotationUi()
+    event.preventDefault()
+    return
+  }
   if (event.key === 'Escape') cancelOcrSelection()
-  if ((event.key === 'Enter' || event.key === ' ') && ocrMode) submitCurrentOcrSelection()
+  if ((event.key === 'Enter' || event.key === ' ') && ocrMode && !(event.target instanceof HTMLButtonElement)) {
+    submitCurrentOcrSelection()
+  }
 }
 
 /**
@@ -1768,7 +2563,7 @@ function handleKeyDown(event: KeyboardEvent): void {
 function handleTextInputKeyDown(event: KeyboardEvent): void {
   if (event.key === 'Escape') {
     event.preventDefault()
-    annotationController.cancelText()
+    if (annotationController.cancelText()) redrawAnnotations()
     updateTextInput()
   }
 }
@@ -1780,14 +2575,14 @@ function handleTextInputKeyDown(event: KeyboardEvent): void {
  */
 function handleTextInputBlur(): void {
   // 失焦通常表示用户点击了工具栏，需要先保存已有文字；空白输入仍由模型层过滤。
-  if (annotationController.commitText(ocrTextInput.value)) {
-    redrawAnnotations()
-    updateAnnotationUi()
-  }
+  const wasEditing = annotationController.textEditorPoint !== null
+  if (annotationController.commitText(ocrTextInput.value)) updateAnnotationUi()
+  if (wasEditing) redrawAnnotations()
   updateTextInput()
 }
 
 translateButton.addEventListener('click', translateSelection)
+const resetSelectionGlyphEgg = bindSelectionGlyphEgg(translateButton)
 ocrOverlay.addEventListener('pointerdown', handleAnnotationPointerDown)
 ocrOverlay.addEventListener('pointermove', handleAnnotationPointerMove)
 ocrOverlay.addEventListener('pointerup', handleAnnotationPointerUp)
@@ -1798,7 +2593,11 @@ ocrRecognizeButton.addEventListener('click', recognizeCurrentOcrSelection)
 ocrTranslateButton.addEventListener('click', translateCurrentOcrSelection)
 ocrCopyImageButton.addEventListener('click', copyCurrentOcrSelectionImage)
 ocrSaveImageButton.addEventListener('click', saveCurrentOcrSelectionImage)
+ocrPinImageButton.addEventListener('click', pinCurrentOcrSelectionImage)
 ocrCancelButton.addEventListener('click', cancelOcrSelection)
+ocrReselectButton.addEventListener('click', requestOcrReselect)
+ocrReselectYes.addEventListener('click', confirmOcrReselect)
+ocrReselectNo.addEventListener('click', cancelOcrReselect)
 for (const button of ocrAnnotationToolButtons) {
   button.addEventListener('click', handleAnnotationToolClick)
 }
@@ -1806,22 +2605,58 @@ ocrColorToggle.addEventListener('click', toggleColorPanel)
 ocrColorPanel.addEventListener('click', (event) => {
   if ((event.target as HTMLElement).dataset['color']) handleAnnotationColorSelect(event)
 })
+if (typeof ResizeObserver !== 'undefined') {
+  ocrToolbarResizeObserver = new ResizeObserver(() => {
+    syncOcrToolbarLayout()
+  })
+  ocrToolbarResizeObserver.observe(ocrToolbar)
+}
 ocrColorCustom.addEventListener('input', handleAnnotationColorSelect)
+ocrColorCustom.addEventListener('change', () => annotationController.commitStyleChange())
 ocrStrokeWidth.addEventListener('input', () => {
   annotationController.setStrokeWidth(ocrStrokeWidth.value)
   updateAnnotationUi()
+  redrawAnnotations()
 })
+ocrStrokeWidth.addEventListener('change', () => annotationController.commitStyleChange())
+ocrFillToggle.addEventListener('click', () => {
+  annotationController.setFilled(!annotationController.style.filled)
+  annotationController.commitStyleChange()
+  updateAnnotationUi()
+  redrawAnnotations()
+})
+ocrFillOpacity.addEventListener('input', () => {
+  annotationController.setFillOpacity(ocrFillOpacity.value)
+  updateAnnotationUi()
+  redrawAnnotations()
+})
+ocrFillOpacity.addEventListener('change', () => annotationController.commitStyleChange())
+ocrCornerRadius.addEventListener('input', () => {
+  annotationController.setCornerRadius(ocrCornerRadius.value)
+  updateAnnotationUi()
+  redrawAnnotations()
+})
+ocrCornerRadius.addEventListener('change', () => annotationController.commitStyleChange())
 ocrFontSize.addEventListener('input', () => {
   annotationController.setFontSize(ocrFontSize.value)
   updateTextInput()
 })
+ocrFontSize.addEventListener('change', () => annotationController.commitStyleChange())
 ocrTextBold.addEventListener('click', () => {
   annotationController.setBold(!annotationController.style.bold)
+  annotationController.commitStyleChange()
   ocrTextBold.setAttribute('aria-pressed', String(annotationController.style.bold))
   updateTextInput()
 })
 ocrMosaicBrush.addEventListener('input', () => annotationController.setMosaicBrushSize(ocrMosaicBrush.value))
+ocrMosaicBrush.addEventListener('change', () => annotationController.commitStyleChange())
 ocrMosaicIntensity.addEventListener('input', () => annotationController.setMosaicIntensity(ocrMosaicIntensity.value))
+ocrMosaicIntensity.addEventListener('change', () => annotationController.commitStyleChange())
+ocrBlurRadius.addEventListener('input', () => annotationController.setBlurRadius(ocrBlurRadius.value))
+ocrBlurRadius.addEventListener('change', () => annotationController.commitStyleChange())
+window.addEventListener('keyup', (event) => {
+  if (event.key.startsWith('Arrow')) annotationController.commitNudge()
+})
 ocrUndoButton.addEventListener('click', () => {
   if (annotationController.undo()) {
     redrawAnnotations()
@@ -1845,9 +2680,6 @@ ocrTextInput.addEventListener('input', resizeTextInput)
 ocrTextInput.addEventListener('blur', handleTextInputBlur)
 ocrTextInput.addEventListener('pointerdown', (event) => event.stopPropagation())
 ocrTextInput.addEventListener('mousedown', (event) => event.stopPropagation())
-// 快照画布不会触发 load/error，解码回调必须绑定在临时 Image 上。
-ocrSnapshotSource.addEventListener('load', handleOcrSnapshotLoad)
-ocrSnapshotSource.addEventListener('error', handleOcrSnapshotError)
 window.addEventListener('mouseup', handleOcrMouseUp)
 window.addEventListener('keydown', handleKeyDown)
 ocrOverlay.addEventListener('mouseover', handleOcrTooltipHover)
@@ -1856,12 +2688,22 @@ ocrOverlay.addEventListener('mouseout', handleOcrTooltipLeave)
 ocrOverlay.addEventListener('focusout', hideOcrTooltip)
 ocrOverlay.addEventListener('mousedown', hideOcrTooltip)
 ocrPanelResizeHandle.addEventListener('mousedown', handleOcrPanelResizeStart)
+ocrToolbar.addEventListener('mousedown', handleOcrToolbarDragStart)
+ocrPanelDragHandle.addEventListener('mousedown', handleOcrPanelDragStart)
+ocrPanelPinButton.addEventListener('click', () => { void toggleOcrPanelPin() })
+ocrPanelCopyButton.addEventListener('click', copyOcrPanelText)
+ocrPanelTranslateButton.addEventListener('click', () => { void translateOcrPanelText() })
 window.addEventListener('mousemove', handleOcrPanelResizeMove)
 window.addEventListener('mouseup', handleOcrPanelResizeEnd)
+window.addEventListener('mousemove', handleOcrToolbarDragMove)
+window.addEventListener('mouseup', handleOcrToolbarDragEnd)
+window.addEventListener('mousemove', handleOcrPanelDragMove)
+window.addEventListener('mouseup', handleOcrPanelDragEnd)
 window.addEventListener('resize', () => {
   if (currentRect) renderSelectionRect(clampRectToOverlay(currentRect))
   hideOcrTooltip()
   layoutOcrPanel()
+  renderWindowSpotlight()
 })
 window.api.onOcrSelectionBegin(enterOcrSelectionMode)
 window.api.onOcrSelectionSnapshot(applyOcrSnapshot)
@@ -1870,6 +2712,7 @@ window.api.onOcrRecognizeResult(handleOcrRecognizeResult)
 window.api.onOcrActionResult(handleOcrActionResult)
 localeRuntime.onLocaleChanged(() => {
   renderOcrTip()
+  renderWindowSpotlight()
   updateAnnotationUi()
   if (ocrPanelState === 'pending') {
     renderOcrPanel('pending', '', localizedOcrPanelStatus())

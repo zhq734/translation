@@ -15,7 +15,7 @@ test('AI 启用、协议、Base URL 或模型变化后规范化快照应反映�
   assert.equal(enabled.aiEnabled, true)
   assert.notEqual(enabled.aiEnabled, base.aiEnabled)
 
-  const switched = normalizeSettings({ ...base, aiProtocol: 'openai', aiBaseUrl: 'https://api.example.com', aiModel: 'gpt-4o' } as never)
+  const switched = normalizeSettings({ ...base, aiProtocol: 'openai', aiBaseUrl: 'https://api.example.com', aiModel: 'gpt-4o', aiTranslationModels: [{ id: 'primary', name: 'GPT', model: 'gpt-4o' }] } as never)
   assert.equal(switched.aiProtocol, 'openai')
   assert.equal(switched.aiBaseUrl, 'https://api.example.com')
   assert.equal(switched.aiModel, 'gpt-4o')

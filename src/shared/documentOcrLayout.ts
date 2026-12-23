@@ -124,6 +124,17 @@ export function normalizeDocumentOcrRegionBox(
 }
 
 /**
+ * 判断 OCR 区域是否应生成译文侧交互覆盖层。
+ * 已成功识别且有原文的区域即使译文为空或待重试，也必须保留节点供悬停、右键手改和单目标重译。
+ * @param region OCR 区域。
+ * @returns 需要生成可交互译文覆盖层时返回 true。
+ * @author zhenghq
+ */
+export function shouldRenderDocumentOcrTranslationRegion(region: DocumentOcrRegion): boolean {
+  return region.status === 'recognized' && Boolean(region.text?.trim())
+}
+
+/**
  * 计算 OCR 遮罩和可见译文共用的安全覆盖框。
  * 两者必须使用完全相同的边界，避免遮罩仍覆盖原文时译文已扩展到相邻插图。
  * @param bbox OCR 引擎返回的原始区域坐标。
@@ -173,25 +184,6 @@ export function resolveDocumentOcrTranslationHorizontalBounds(
     x: box.x,
     width: Math.round(Math.max(box.width, right - box.x) * 1_000_000) / 1_000_000
   }
-}
-
-/**
- * 计算 OCR 原识别框占扩宽译文框的宽度比例。
- * 可见译文元素会向右扩展以容纳中文，但白底只能覆盖原识别框；
- * CSS 渐变百分比相对译文元素自身宽度，因此不能直接使用图片归一化宽度。
- * @param sourceBox 已归一化的原 OCR 识别框。
- * @param horizontalBounds 译文元素实际使用的横向范围。
- * @returns 白底渐变终点相对译文元素宽度的比例，范围为 0 到 1。
- * @author zhenghq
- */
-export function resolveDocumentOcrSourceWidthRatio(
-  sourceBox: Pick<DocumentOcrNormalizedBox, 'width'>,
-  horizontalBounds: Pick<DocumentOcrTranslationHorizontalBounds, 'width'>
-): number {
-  const sourceWidth = Number.isFinite(sourceBox.width) ? Math.max(0, sourceBox.width) : 0
-  const elementWidth = Number.isFinite(horizontalBounds.width) ? horizontalBounds.width : 0
-  if (elementWidth <= 0) return 1
-  return Math.min(1, Math.max(0, sourceWidth / elementWidth))
 }
 
 /**

@@ -27,8 +27,7 @@ test('Linux 打包脚本应生成 x64 与 arm64 AppImage', () => {
 })
 
 /**
- * 校验 Linux 打包会预取并验证 x64/arm64 的 sharp 与 libvips 运行时，避免交叉打包
- * 把构建机的原生依赖带入 AppImage 后导致 PaddleOCR 初始化失败。
+ * 校验 Linux 仍准备已有构建输入，但基础包不再携带 Paddle 运行库。
  * @returns 无返回值。
  * @author zhenghq
  */
@@ -41,7 +40,7 @@ test('Linux 打包前应准备并校验双架构 sharp 运行时', () => {
   assert.match(prepareScript, /sharp-linux-\$\{arch\}\.node/u)
   assert.match(prepareScript, /sharp-libvips-linux-\$\{arch\}/u)
   assert.match(prepareScript, /libvips-cpp\.so\.8\.16\.1/u)
-  assert.match(packagingDoc, /Linux 双架构 sharp 运行时/u)
+  assert.match(packagingDoc, /afterPack 禁止 Paddle 运行库回流基础包/u)
 })
 
 /**
@@ -74,8 +73,8 @@ test('Linux 打包配置应排除非 Linux 的 N-API Canvas 平台包', () => {
     assert.ok(files.includes(pattern), `Linux 打包应排除 ${pattern}`)
   }
   assert.ok(
-    !files.some((pattern) => pattern.startsWith('!node_modules/@napi-rs/canvas-linux-')),
-    '一次构建同时产出 x64/arm64，不能排除任一 Linux 架构包'
+    files.includes('!node_modules/@napi-rs/canvas-linux-!(${arch}-gnu)/**/*'),
+    '每个 AppImage 只保留当前目标架构的 GNU Canvas 平台包'
   )
 })
 

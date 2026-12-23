@@ -6,7 +6,6 @@ import {
 } from '../../shared/documentFormat'
 import type {
   DocumentBlock,
-  DocumentBoundingBox,
   DocumentContentArea,
   DocumentAsset,
   DocumentFormulaBlock,
@@ -15,6 +14,7 @@ import type {
   DocumentOcrRegion,
   DocumentPage,
   DocumentTableBlock,
+  DocumentTableCell,
   DocumentTextBlock,
   DocumentTextRun,
   DocumentTextStyle,
@@ -25,19 +25,16 @@ import {
   resolveDocumentImageContentBox,
   resolveDocumentOcrRegionFlowTop,
   resolveDocumentOcrOverlayBox,
-  resolveDocumentOcrSourceWidthRatio,
   resolveDocumentOcrTranslationHorizontalBounds,
   resolveOcrRegionFontSize,
   resolveOcrRegionGapBefore,
   resolveOcrRegionLineHeight,
   resolveOcrRegionPadding,
+  shouldRenderDocumentOcrTranslationRegion,
   type DocumentOcrFlowRect
 } from '../../shared/documentOcrLayout'
 import type {
   DocumentAssetResult,
-  DocumentExportProgress,
-  DocumentExportRequest,
-  DocumentExportResult,
   DocumentFileSelectionResult,
   DocumentPlatformCapability,
   DocumentRunResult,
@@ -46,35 +43,47 @@ import type {
   DocumentWorkspaceTranslationUpdate
 } from '../../shared/types'
 import type { DocumentPartialExportSummary } from '../../shared/documentPartialExport'
-import type { DocumentHistoryEntry, Settings } from '../../shared/types'
+import type { Settings } from '../../shared/types'
 import { LANGUAGES, langLabel } from '../../shared/langs'
 import { TRANSLATION_WATERMARK_LOGO_PATH } from '../../shared/translationWatermark'
 import { canApplyDocumentTaskEvent } from '../../shared/documentTask'
 import { applyDocumentWorkspaceTranslationUpdate } from '../../shared/documentWorkspace'
-import { findDocumentTarget } from '../../shared/documentTargetLocator'
+import {
+  findDocumentTarget,
+  parseDocumentTargetId,
+  serializeDocumentBlockPath,
+  type DocumentBlockPath
+} from '../../shared/documentTargetLocator'
 import {
   countVisibleDocumentWarnings,
   filterVisibleDocumentWarnings
 } from '../../shared/documentWarnings'
 import {
+  collectRetryableDocumentTargetIds,
   resolveDocumentRetryActionState
 } from '../../shared/documentCompletion'
 import * as pdfjsModule from 'pdfjs-dist/legacy/build/pdf.js'
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.js?url'
 import { startThemeRuntime } from './theme'
 import { startLocaleRuntime } from './locale'
+import { createDocumentHistoryController } from './documentHistoryController'
+import { createDocumentNavigationController } from './documentNavigationController'
+import { createDocumentExportController } from './documentExportController'
+import { createDocumentManualEditController } from './documentManualEditController'
+import { createDocumentSearchController } from './documentSearchController'
+import { createDocumentBlockActionController } from './documentBlockActionController'
 import {
-  DOCUMENT_FILE_HISTORY_STORAGE_KEY,
-  filterDocumentFileHistory,
-  filterDocumentTaskHistory,
-  mergeDocumentHistoryEntries,
-  normalizeDocumentFileHistory,
-  recordDocumentFileHistory,
-  type DocumentFileHistoryEntry,
-  type DocumentHistoryListItem
-} from './documentHistory'
+  createDocumentDeferredTranslationRenderController,
+  runAfterNextPaint
+} from './documentDeferredTranslationRender'
+import { hasUsableExportResult } from './documentExportAvailability'
+import { createDocumentPdfDocumentCache } from './documentPdfDocumentCache'
+import { createDocumentTranslationDomCache } from './documentTranslationDomCache'
+import { preserveDocumentManualTranslationEdits } from '../../shared/documentManualTranslationEdits'
 import {
   occupiesDocumentTranslationFlow,
+  normalizeDocumentTableColumnWidths,
+  resolveTranslationFlowBlockGap,
   resolveTranslationImageFlowGap,
   resolveTranslationFlowDecorationTop,
   type DocumentFlowDecorationAnchor,
@@ -87,250 +96,142 @@ import {
   shouldSyncDocumentScroll,
   type DocumentScrollSide
 } from './documentScrollSync'
+import {
+  normalizeImageStackLayout,
+  renderDocumentTableCellBlocks,
+  resolveDocumentImageStackBounds,
+  resolveDocumentImageStackMemberOffset,
+  setCssPixelPropertyIfChanged,
+  setInlinePixelPropertyIfChanged
+} from './documentImageStackLayout'
+import {
+  createDocumentImageOverlayGroup,
+  normalizeImageOverlayLayout,
+  resolveDocumentImageOverlayBounds
+} from './documentImageOverlayLayout'
+import {
+  calculateDocumentRemainingMilliseconds,
+  formatDocumentDuration,
+  formatFileSize
+} from './documentFormatting'
+import { resolvePreviewKind } from './documentPreviewKind'
+import {
+  applyScalableTextStyle,
+  effectiveTextStyle,
+  pdfPreviewFontFamily,
+  styleProperties
+} from './documentTextStyle'
 import { resolveDocumentPdfImageAssetLocation } from './documentAssetRequest'
-import { shouldRevealActiveDocumentTab } from './documentTabScroll'
+import {
+  approvedDocumentSourceRequest,
+  hasReusablePdfSourcePreview,
+  isReadOnlyDocumentTab,
+  isRestoredDocumentTab,
+  resolveAuthorizedDocumentSourceRequest
+} from './documentSourceAccess'
+import {
+  resolveDocumentTabScrollState,
+  resolveDocumentTabScrollTarget,
+  shouldRevealActiveDocumentTab
+} from './documentTabScroll'
 import {
   clampDocumentZoom,
   createRestoredDocumentWorkspaceSnapshot,
   DOCUMENT_VIEWER_STATE_STORAGE_KEY,
   DOCUMENT_VIEWER_STATE_VERSION,
+  migrateRestoredPdfDocumentWorkspaceSnapshot,
   parseDocumentViewerState,
-  parseDocumentPageNumber,
   resolveDocumentBlockHighlight,
-  resolveDocumentPageJump,
-  resolveDocumentTocTarget,
   resolveFitDocumentZoom,
   serializeDocumentViewerState,
   validateRestoredDocumentViewerFile,
   type DocumentViewerFileState,
   type DocumentViewerMode,
   type DocumentViewerState,
-  type DocumentViewerTabState,
-  type DocumentNavigationTarget
+  type DocumentViewerTabState
 } from './documentViewer'
 
 startThemeRuntime(window.api)
 const localeRuntime = startLocaleRuntime(window.api)
 pdfjsModule.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
-/** 从本地缓存恢复的工作台固定任务身份。 */
-const RESTORED_DOCUMENT_JOB_ID = 'restored-viewer-state'
+import {
+  actualLanguage,
+  cancelButton,
+  documentColumns,
+  documentFileInput,
+  documentFileTabsNextButton,
+  documentFileTabsPreviousButton,
+  documentPageInput,
+  documentSearchInput,
+  documentSearchNextButton,
+  documentSearchPreviousButton,
+  documentSearchStatus,
+  documentSyncScrollButton,
+  documentViewModeControl,
+  documentWorkbenchReplaceButton,
+  documentWorkspaceTabs,
+  documentZoomValue,
+  dropZone,
+  editRedoButton,
+  editUndoButton,
+  exportButton,
+  fileDetail,
+  fileName,
+  fileReplaceButton,
+  fileSummary,
+  historyButton,
+  partialExportCancelButton,
+  partialExportConfirmButton,
+  partialExportDialog,
+  partialExportRetryButton,
+  partialExportSummary,
+  partialStatus,
+  progressBlocks,
+  progressCount,
+  progressPages,
+  progressRemaining,
+  progressStage,
+  progressWarnings,
+  progressbar,
+  rerunButton,
+  retryButton,
+  sourceContent,
+  sourceLanguageSelect,
+  sourceOcrMode,
+  sourcePageCount,
+  startButton,
+  targetLanguageSelect,
+  titlebar,
+  translationContent,
+  translationHeading,
+  translationPageCount,
+  uploadPanel,
+  uploadStatus,
+  windowCloseButton,
+  windowMaximizeButton,
+  windowMinimizeButton,
+  workbench,
+  workbenchMeta,
+  workbenchName
+} from './documentElements'
+import {
+  DOCUMENT_GENERATION_STORAGE_KEY,
+  DOCUMENT_VIEW_MODE_STORAGE_KEY,
+  EMPTY_SELECTION,
+  type DocumentPreviewKind,
+  type DocumentRenderSide,
+  type DocumentScrollPositions,
+  type DocumentSelectionState,
+  type DocumentTabStatus,
+  type DocumentViewMode,
+  type DocumentWorkspaceTab
+} from './documentUiModel'
 
-/** 任务代际在 Renderer 重载后继续递增，避免主进程拒绝复用旧值。 */
-const DOCUMENT_GENERATION_STORAGE_KEY = 'selection-translator.document-generation'
-/** 文档预览方式在窗口重载后保留；损坏或未知值回退为双面显示。 */
-const DOCUMENT_VIEW_MODE_STORAGE_KEY = 'selection-translator.document-view-mode'
-
-/** 文档双栏的渲染侧；译文栏与 OCR 原文展示层分别在各自侧渲染。 */
-type DocumentRenderSide = 'source' | 'translation'
-
-/** 文档双栏滚动位置快照，用于流式重排后恢复用户视口。 */
-interface DocumentScrollPositions {
-  /** 原文栏当前滚动位置。 */
-  source: number
-  /** 译文栏当前滚动位置。 */
-  translation: number
-}
-
-/** 文档预览按格式采用的渲染方式；HTML 原文使用独立 webview，译文仍采用流式布局。 */
-type DocumentPreviewKind = 'paged' | 'markdown' | 'table' | 'subtitle' | 'flow' | 'html-source'
-
-/** 文档工作台预览方式；双面保留原文与译文对照，单面只显示原文或译文。 */
-type DocumentViewMode = 'source' | 'translation' | 'spread'
-
-/** 目录中的一个可跳转章节项。 */
-interface DocumentTocEntry {
-  /** 面向用户的章节标题。 */
-  title: string
-  /** 跳转目标页面与可选区块。 */
-  target: DocumentNavigationTarget
-}
-
-/** 文档工作台当前上传状态。 */
-interface DocumentSelectionState {
-  /** 已通过校验的本地文件绝对路径；未选择时为 null。 */
-  path: string | null
-  /** 用于界面展示的文件名。 */
-  name: string
-  /** 文件字节数。 */
-  size: number
-  /** 已识别格式；未选择时为空。 */
-  format: string
-  /** 文件内容 SHA-256 指纹，用于恢复时确认译文仍对应当前文件。 */
-  sha256: string
-  /** 当前应展示的错误分类；无错误时为 null。 */
-  error: string | null
-}
-
-/** 单个文件 Tab 的任务状态；只用于顶栏状态点，不参与任务协议。 */
-type DocumentTabStatus = 'idle' | 'starting' | 'running' | 'completed' | 'partial' | 'failed' | 'cancelled'
-
-/** 文档工作台中的独立文件 Tab；每个 Tab 拥有自己的任务、快照与交互状态。 */
-interface DocumentWorkspaceTab {
-  /** 当前窗口内稳定的 Tab 标识。 */
-  id: string
-  /** Tab 的来源；历史任务为只读回放，不得取消或释放原任务。 */
-  sourceKind: 'task' | 'restored' | 'history'
-  /** 已通过主进程批准的文件元数据。 */
-  selection: DocumentSelectionState
-  /** 最近一次属于该 Tab 的任务快照。 */
-  snapshot: DocumentWorkspaceSnapshot | null
-  /** 已确认的主进程任务标识。 */
-  activeJobId: string | null
-  /** 启动请求返回前由首条进度事件推导出的任务标识。 */
-  expectedJobId: string | null
-  /** 最近一次为该 Tab 申请的任务代际。 */
-  generation: number
-  /** runDocument 请求是否尚未返回。 */
-  startInFlight: boolean
-  /** 当前任务的界面状态。 */
-  status: DocumentTabStatus
-  /** 原文栏和译文栏的滚动位置。 */
-  scrollPositions: DocumentScrollPositions
-  /** 该 Tab 自己的用户缩放比例。 */
-  zoom: number
-  /** 该 Tab 自己的原文、译文或双栏显示模式。 */
-  viewMode: DocumentViewerMode
-  /** 该 Tab 当前阅读页，从 1 开始。 */
-  pageNumber: number
-  /** 该 Tab 的双栏滚动同步开关。 */
-  scrollSyncEnabled: boolean
-  /** 该 Tab 提交给任务的源语言。 */
-  sourceLang: string
-  /** 该 Tab 提交给任务的目标语言。 */
-  targetLang: string
-  /** 图片 OCR 原文与译文的展示方式。 */
-  ocrDisplayMode: 'ocr-text' | 'translation'
-  /** 该 Tab 当前高亮的稳定区块标识。 */
-  activeBlockId: string | null
-  /** 启动完成后仍需按最新语言重译。 */
-  pendingLanguageRetranslation: boolean
-  /** 启动完成后仍需按最新 OCR 模式重启。 */
-  pendingOcrModeRestart: boolean
-  /** 当前 Tab 的语言切换序号，用于丢弃过期重译请求。 */
-  languageRevision: number
-  /** 只读历史/恢复 Tab 的源文件是否已重新授权且通过快照校验。 */
-  sourceAuthorized: boolean
-}
-
-/** 初始空选择状态。 */
-const EMPTY_SELECTION: DocumentSelectionState = {
-  path: null,
-  name: '',
-  size: 0,
-  format: '',
-  sha256: '',
-  error: null
-}
-
-const dropZone = document.getElementById('document-drop-zone') as HTMLElement
-const documentFileInput = document.getElementById('document-file-input') as HTMLInputElement
-const fileSummary = document.getElementById('document-file-summary') as HTMLElement
-const fileName = document.getElementById('document-file-name') as HTMLElement
-const fileDetail = document.getElementById('document-file-detail') as HTMLElement
-const fileReplaceButton = document.getElementById('document-file-replace') as HTMLButtonElement
-const uploadStatus = document.getElementById('document-upload-status') as HTMLElement
-const startButton = document.getElementById('document-start-button') as HTMLButtonElement
-const historyButton = document.getElementById('document-history-button') as HTMLButtonElement
-const historyPopover = document.getElementById('document-history-popover') as HTMLElement
-const documentHistorySearch = document.getElementById('document-history-search') as HTMLInputElement
-const documentHistoryList = document.getElementById('document-history-list') as HTMLUListElement
-const documentHistoryEmpty = document.getElementById('document-history-empty') as HTMLElement
-const documentHistoryStatus = document.getElementById('document-history-status') as HTMLElement
-const documentHistoryClearButton = document.getElementById('document-history-clear') as HTMLButtonElement
-const documentHistoryConfirmDialog = document.getElementById('document-history-confirm-dialog') as HTMLDialogElement
-const documentHistoryConfirmTitle = document.getElementById('document-history-confirm-title') as HTMLElement
-const documentHistoryConfirmDescription = document.getElementById('document-history-confirm-description') as HTMLElement
-const documentHistoryConfirmCancel = document.getElementById('document-history-confirm-cancel') as HTMLButtonElement
-const documentHistoryConfirmDelete = document.getElementById('document-history-confirm-delete') as HTMLButtonElement
-const sourceLanguageSelect = document.getElementById('document-source-lang') as HTMLSelectElement
-const targetLanguageSelect = document.getElementById('document-target-lang') as HTMLSelectElement
-const actualLanguage = document.getElementById('document-actual-language') as HTMLElement
-const uploadPanel = document.getElementById('document-upload-panel') as HTMLElement
-const workbench = document.getElementById('document-workbench') as HTMLElement
-const documentWorkspaceTabs = document.getElementById('document-file-tabs') as HTMLElement
-const workbenchName = document.getElementById('document-workbench-name') as HTMLElement
-const workbenchMeta = document.getElementById('document-workbench-meta') as HTMLElement
-const progressStage = document.getElementById('document-progress-stage') as HTMLElement
-const progressCount = document.getElementById('document-progress-count') as HTMLElement
-const progressPages = document.getElementById('document-progress-pages') as HTMLElement
-const progressBlocks = document.getElementById('document-progress-blocks') as HTMLElement
-const progressWarnings = document.getElementById('document-progress-warnings') as HTMLElement
-const progressRemaining = document.getElementById('document-progress-remaining') as HTMLElement
-const progressbar = document.getElementById('document-progressbar') as HTMLElement
-const sourceContent = document.getElementById('document-source-content') as HTMLElement
-const sourceOcrMode = document.getElementById('document-source-ocr-mode') as HTMLElement
-const documentViewModeControl = document.getElementById('document-view-mode') as HTMLElement
-const documentSyncScrollButton = document.getElementById('document-sync-scroll') as HTMLButtonElement
-const documentPageInput = document.getElementById('document-page-input') as HTMLInputElement
-const documentPagePreviousButton = document.getElementById('document-page-previous') as HTMLButtonElement
-const documentPageNextButton = document.getElementById('document-page-next') as HTMLButtonElement
-const documentTocButton = document.getElementById('document-toc-button') as HTMLButtonElement
-const documentTocList = document.getElementById('document-toc-list') as HTMLElement
-const documentZoomOutButton = document.getElementById('document-zoom-out') as HTMLButtonElement
-const documentZoomValue = document.getElementById('document-zoom-value') as HTMLElement
-const documentZoomInButton = document.getElementById('document-zoom-in') as HTMLButtonElement
-const documentZoomResetButton = document.getElementById('document-zoom-reset') as HTMLButtonElement
-const documentZoomFitButton = document.getElementById('document-zoom-fit') as HTMLButtonElement
-const documentColumns = document.querySelector<HTMLElement>('.document-columns') as HTMLElement
-const translationContent = document.getElementById('document-translation-content') as HTMLElement
-const translationHeading = document.getElementById('document-translation-heading') as HTMLElement
-const sourcePageCount = document.getElementById('document-source-page-count') as HTMLElement
-const translationPageCount = document.getElementById('document-translation-page-count') as HTMLElement
-const cancelButton = document.getElementById('document-cancel-button') as HTMLButtonElement
-const exportButton = document.getElementById('document-export-button') as HTMLButtonElement
-const retryButton = document.getElementById('document-retry-button') as HTMLButtonElement
-const documentWorkbenchReplaceButton = document.getElementById('document-workbench-replace') as HTMLButtonElement
-const partialStatus = document.getElementById('document-partial-status') as HTMLElement
-const exportDialog = document.getElementById('document-export-dialog') as HTMLDialogElement
-const exportLayoutTranslation = document.getElementById('document-export-layout-translation') as HTMLInputElement
-const exportLayoutBilingual = document.getElementById('document-export-layout-bilingual') as HTMLInputElement
-const exportIncomplete = document.getElementById('document-export-incomplete') as HTMLElement
-const exportWarningCount = document.getElementById('document-export-warning-count') as HTMLElement
-const exportIncompleteNotice = document.getElementById('document-export-incomplete-notice') as HTMLElement
-const exportRetryButton = document.getElementById('document-export-retry') as HTMLButtonElement
-const exportConfirmButton = document.getElementById('document-export-confirm') as HTMLButtonElement
-const exportCancelButton = document.getElementById('document-export-cancel') as HTMLButtonElement
-const exportProgress = document.getElementById('document-export-progress') as HTMLElement
-const exportProgressStage = document.getElementById('document-export-progress-stage') as HTMLElement
-const exportProgressPage = document.getElementById('document-export-progress-page') as HTMLElement
-const exportProgressPercent = document.getElementById('document-export-progress-percent') as HTMLElement
-const exportProgressTrack = exportProgress.querySelector<HTMLElement>('[role="progressbar"]') as HTMLElement
-const exportProgressbar = document.getElementById('document-export-progressbar') as HTMLElement
-const exportOpenFolderButton = document.getElementById('document-export-open-folder') as HTMLButtonElement
-const partialExportDialog = document.getElementById('document-partial-export-dialog') as HTMLDialogElement
-const partialExportSummary = document.getElementById('document-partial-export-summary') as HTMLElement
-const partialExportRetryButton = document.getElementById('document-partial-export-retry') as HTMLButtonElement
-const partialExportConfirmButton = document.getElementById('document-partial-export-confirm') as HTMLButtonElement
-const partialExportCancelButton = document.getElementById('document-partial-export-cancel') as HTMLButtonElement
-const titlebar = document.getElementById('document-titlebar') as HTMLElement
-const windowMinimizeButton = document.getElementById('window-minimize') as HTMLButtonElement
-const windowMaximizeButton = document.getElementById('window-maximize') as HTMLButtonElement
-const windowCloseButton = document.getElementById('window-close') as HTMLButtonElement
 
 let selectionState: DocumentSelectionState = { ...EMPTY_SELECTION }
-/** 当前本地文件翻译历史；按最近选择时间倒序排列。 */
-let documentFileHistory: DocumentFileHistoryEntry[] = []
-/** 当前搜索条件下实际展示的历史记录，用于把列表项索引映射回完整记录。 */
-let visibleDocumentFileHistory: DocumentFileHistoryEntry[] = []
-/** 主进程持久化的文档任务历史摘要。 */
-let documentTaskHistory: DocumentHistoryEntry[] = []
-/** 当前搜索条件下实际展示的任务历史，用于把列表项索引映射回完整记录。 */
-let visibleDocumentTaskHistory: DocumentHistoryEntry[] = []
-/** 当前搜索条件下合并展示的任务与文件历史，用于统一键盘和指针导航。 */
-let visibleDocumentHistory: DocumentHistoryListItem[] = []
 let platformCapability: DocumentPlatformCapability | null = null
 let dragDepth = 0
-/** 导出对话框当前对应的任务身份；为空表示尚未打开或已结束。 */
-let documentExportTarget: { jobId: string; generation: number } | null = null
-/** 导出对话框当前布局；用户切换单选后立即同步。 */
-let selectedDocumentExportLayout: 'translation' | 'bilingual' = 'translation'
-/** 当前是否正在等待 PDF 导出结束。 */
-let documentExportInFlight = false
-/** 当前导出是否已成功保存，用于显示打开目录入口。 */
-let documentExportSaved = false
-/** 当前导出进度百分比，避免迟到事件造成回退。 */
-let documentExportPercent = 0
 /** 各任务首次观察到运行进度的本地时间，用于在不改变 IPC 快照协议的前提下估算剩余时间。 */
 const documentTaskStartedAt = new Map<string, number>()
 /** 当前 Renderer 任务代际；每次开始翻译递增。 */
@@ -347,8 +248,12 @@ let ocrDisplayMode: 'ocr-text' | 'translation' = 'translation'
 let documentStartInFlight = false
 /** 当前活动 Tab 是否等待启动请求结束后按最新语言重译。 */
 let pendingLanguageRetranslation = false
-/** 当前活动 Tab 是否等待启动请求结束后按最新 OCR 模式重启。 */
-let pendingOcrModeRestart = false
+/** 当前活动 Tab 等待切换到的 OCR 展示模式；null 表示无待切换请求。 */
+let pendingOcrModeTarget: 'ocr-text' | 'translation' | null = null
+/** 当前活动 Tab 是否已发出模式切换请求且尚未收到主进程响应。 */
+let ocrModeSwitchInFlight = false
+/** 已发出但尚未确认的模式切换新代际；用于缓存早到的任务事件。 */
+let pendingModeSwitchGeneration: number | null = null
 /** 当前文档预览方式；默认保留现有的原文与译文双面布局。 */
 let documentViewMode: DocumentViewMode = readDocumentViewMode()
 /** 双栏滚动同步是否由用户开启。 */
@@ -363,6 +268,12 @@ let currentDocumentPageNumber = 1
 let activeDocumentBlockId: string | null = null
 /** 查看器状态保存节流计时器；短时间内的滚动和重排只写入一次。 */
 let documentViewerStatePersistTimer: number | null = null
+/** 恢复期间尚未完成重新授权的持久化 Tab；保存时必须合并，避免覆盖尚未恢复的文件。 */
+let pendingRestoredDocumentViewerTabs: DocumentViewerTabState[] = []
+/** 当前恢复会话代际；关闭全部 Tab 后递增，使旧后台恢复任务失效。 */
+let documentViewerRestoreEpoch = 0
+/** 已恢复 Tab 的原始状态位置；后台逐个补入时用于保持用户原来的 Tab 顺序。 */
+const restoredDocumentTabIndexes = new Map<string, number>()
 /** 部分导出确认对话框的待决结果；关闭对话框时统一解析为取消。 */
 let resolvePartialExportConfirmation: ((confirmed: boolean) => void) | null = null
 /** 等待下一帧合并执行的渲染回调。 */
@@ -373,6 +284,14 @@ const assetUrls = new Map<string, string>()
 const assetRequests = new Map<string, Promise<string | null>>()
 /** 图片资源代际；切换文件或释放缓存后，迟到请求不得重新写回旧文档资源。 */
 let assetUrlEpoch = 0
+
+/** 已解析 PDF 文档缓存；Tab 切换重渲染原文时按文件指纹复用，避免重复读取与解析。 */
+const documentPdfDocumentCache =
+  createDocumentPdfDocumentCache<Awaited<ReturnType<typeof pdfjsModule.getDocument>['promise']>>()
+/** 译文 DOM 缓存；Tab 切换时按签名复用已构建 DOM，避免整棵同步重建。 */
+const translationDomCache = createDocumentTranslationDomCache()
+// 缓存淘汰时同步释放对应 Tab 的图片资源，避免大文档多 Tab 长期占用内存。
+translationDomCache.onEvict(revokeAssetUrlsForTab)
 
 /** 当前 HTML 源文预览 Blob URL；同一时间只允许存在一个。 */
 let htmlPreviewUrl: string | null = null
@@ -435,16 +354,6 @@ let activeDocumentTabId: string | null = null
 let lastRevealedActiveDocumentTabId: string | null = null
 /** 下一个 Tab 序号，用于生成稳定且不重复的标识。 */
 let nextDocumentTabSequence = 1
-/** 是否正在执行历史文件切换，阻止快速重复点击创建并发切换。 */
-let documentHistorySwitchInFlight = false
-/** 当前等待用户确认的历史操作；null 表示没有待确认操作。 */
-let pendingDocumentHistoryAction:
-  | { kind: 'delete'; entry: DocumentHistoryListItem }
-  | { kind: 'clear' }
-  | null = null
-/** 历史确认对话框关闭后应恢复焦点的触发按钮。 */
-let documentHistoryFocusTarget: HTMLElement | null = null
-
 /**
  * 使用当前界面语言翻译词条。
  * @param key 语义化词条 key。
@@ -454,6 +363,141 @@ let documentHistoryFocusTarget: HTMLElement | null = null
  */
 function t(key: string, params?: Record<string, string | number>): string {
   return localeRuntime.translator.t(key, params)
+}
+
+const documentHistory = createDocumentHistoryController({
+  t,
+  getLocale: () => localeRuntime.locale,
+  formatFileSize,
+  validationMessage,
+  isPlatformSupported: () => Boolean(platformCapability?.supported),
+  getDocumentTabs: () => documentTabs,
+  findDocumentTabByPath,
+  addDocumentTab: (tab) => documentTabs.push(tab),
+  allocateDocumentTabId: () => `document-tab-${nextDocumentTabSequence++}`,
+  activateDocumentTab,
+  createDocumentTab: (result, options) => createDocumentTab(result, options),
+  startDocumentTabTranslation: (tab) => startDocumentTabTranslation(tab),
+  getViewerDefaults: () => ({
+    zoom: documentZoom,
+    viewMode: documentViewMode,
+    scrollSyncEnabled: documentScrollSyncEnabled
+  }),
+  resolveDocumentTabStatus
+})
+
+const documentNavigation = createDocumentNavigationController({
+  t,
+  getSnapshot: () => latestSnapshot,
+  getActiveDocumentTab,
+  getCurrentPageNumber: () => currentDocumentPageNumber,
+  setCurrentPageNumber: (pageNumber) => {
+    currentDocumentPageNumber = pageNumber
+    const tab = getActiveDocumentTab()
+    if (tab) tab.pageNumber = pageNumber
+  },
+  setActiveBlockId: (blockId) => {
+    activeDocumentBlockId = blockId
+  },
+  getViewMode: () => documentViewMode,
+  getZoom: () => documentZoom,
+  setZoom: setDocumentZoom,
+  setFitZoom: setDocumentFitZoom,
+  stepZoom: stepDocumentZoom,
+  scheduleStatePersist: scheduleDocumentViewerStatePersist,
+  getSourceContent: () => sourceContent,
+  getTranslationContent: () => translationContent,
+  getPageContentWidth: documentPageContentWidth,
+  getPageAvailableHeight: documentPageAvailableHeight
+})
+
+const documentExport = createDocumentExportController({
+  t,
+  getActiveDocumentTab,
+  getActiveDocumentTabId: () => activeDocumentTabId,
+  isDocumentTabOpen: (tab) => documentTabs.includes(tab),
+  activateDocumentTab,
+  flushSnapshotRenderForTab,
+  isReadOnlyDocumentTab,
+  approvedDocumentSourceRequest,
+  revealFirstIncompleteTarget,
+  confirmPartialExport,
+  localizeDocumentWarning,
+  hasUsableExportResult,
+  retryFailedDocumentTranslation,
+  getApi: () => window.api,
+  commitActiveManualEdit: () => documentManualEdit.commitActiveEdit()
+})
+
+const documentManualEdit = createDocumentManualEditController({
+  getActiveDocumentTab,
+  getTranslationContent: () => translationContent,
+  onCommit: (tab) => {
+    // 手改直接改写译文模型，必须让内容签名失配以触发下一次按需重绘，并恢复样式与检索高亮。
+    if (tab.id === activeDocumentTabId) renderedTranslationSignature = ''
+    documentManualEdit.refresh()
+    documentSearch.refresh()
+    if (tab.snapshot) renderTaskState(tab.snapshot, tab)
+    scheduleDocumentViewerStatePersist()
+  },
+  onHistoryChange: refreshDocumentEditHistoryButtons
+})
+
+/**
+ * 同步译文手改回退与前进按钮的可用状态。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function refreshDocumentEditHistoryButtons(): void {
+  editUndoButton.disabled = !documentManualEdit.canUndo()
+  editRedoButton.disabled = !documentManualEdit.canRedo()
+}
+
+const documentSearch = createDocumentSearchController({
+  t,
+  getInput: () => documentSearchInput,
+  getStatus: () => documentSearchStatus,
+  getPreviousButton: () => documentSearchPreviousButton,
+  getNextButton: () => documentSearchNextButton,
+  getSourceContent: () => sourceContent,
+  getTranslationContent: () => translationContent
+})
+
+const documentBlockActions = createDocumentBlockActionController({
+  t,
+  getTranslationContent: () => translationContent,
+  getActiveDocumentTab,
+  isEditing: () => documentManualEdit.isEditing(),
+  commitActiveEdit: () => documentManualEdit.commitActiveEdit(),
+  startEdit: (element) => documentManualEdit.startEdit(element),
+  retranslateTarget: (targetId) => retranslateDocumentTarget(targetId),
+  undo: () => documentManualEdit.undo(),
+  redo: () => documentManualEdit.redo(),
+  onHistoryChange: refreshDocumentEditHistoryButtons
+})
+
+const deferredTranslationRender = createDocumentDeferredTranslationRenderController({
+  isTranslationRendered: (tab) => hasRenderedTranslation &&
+    renderedTranslationTabId === tab.id &&
+    renderedTranslationSha256 === tab.selection.sha256,
+  canRender: (snapshot, tab) => tab.id === activeDocumentTabId && tab.snapshot === snapshot,
+  render: (snapshot, tab) => renderSnapshot(snapshot, tab),
+  onError: (error) => console.error(
+    'document-restored-translation-render-failed',
+    error instanceof Error ? error.name : 'unknown'
+  )
+})
+
+/** 快照首屏渲染选项；恢复态可先完成原文首帧，再在独立任务中构建译文。 */
+interface DocumentSnapshotRenderOptions {
+  /** 是否延迟译文 DOM 构建，直到原文预览完成首次绘制。 */
+  deferTranslationUntilSourceReady?: boolean
+}
+
+/** 文档模型渲染选项；仅原文侧使用预览就绪回调。 */
+interface DocumentModelRenderOptions {
+  /** 原文首帧完成后通知调用方；PDF 由首张 Canvas 绘制触发。 */
+  onSourcePreviewReady?: () => void
 }
 
 /**
@@ -548,18 +592,6 @@ function localizeDocumentWarning(warning: DocumentWarning): string {
 }
 
 /**
- * 把文件字节数格式化为便于阅读的大小。
- * @param bytes 文件字节数。
- * @returns 带单位的大小文本。
- * @author zhenghq
- */
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-/**
  * 填充文档翻译顶部栏的源语言和目标语言选项。
  * @param settings 当前应用设置。
  * @param sourceValue 可选源语言回填值；省略时读取设置默认值。
@@ -625,36 +657,144 @@ async function initializeDocumentLanguages(): Promise<void> {
 
 /**
  * 从本地缓存恢复上次完成的文档译文工作台。
- * 恢复前必须由主进程重新授权文件，并校验格式、大小与 SHA-256；任何不一致都丢弃缓存。
- * @returns 恢复完成后的 Promise；没有缓存或校验失败时保持上传态。
+ * 首个阶段只等待上次活动 Tab 的文件重新授权、指纹校验和原文渲染；其他 Tab 随后在后台按原顺序补入。
+ * 这样历史中保留的大文件不会阻塞用户重新打开工作台，同时所有恢复文件仍必须通过内容指纹校验。
+ * @returns 活动 Tab 恢复完成后的 Promise；没有缓存或所有候选都失效时保持上传态。
  * @author zhenghq
  */
 async function restoreDocumentViewerState(): Promise<void> {
   const state = readDocumentViewerState()
   if (state.tabs.length === 0 || !platformCapability?.supported) return
-  const restoredTabs: DocumentWorkspaceTab[] = []
-  let restoredActiveTabId: string | null = null
-  for (const savedTab of state.tabs) {
-    try {
-      const authorized = await window.api.approveDocumentFile(savedTab.selection.path)
-      if (!validateRestoredDocumentViewerFile(savedTab.selection, authorized).ok) continue
-      const tab = createRestoredDocumentWorkspaceTab(savedTab)
-      restoredTabs.push(tab)
-      if (savedTab.id === state.activeTabId) restoredActiveTabId = tab.id
-    } catch {
-      // 单个文件移动、删除或内容变化时只丢弃该 Tab，不能阻断其他历史文件恢复。
+  const restoreEpoch = ++documentViewerRestoreEpoch
+  const activeSavedIndex = Math.max(
+    0,
+    state.tabs.findIndex((savedTab) => savedTab.id === state.activeTabId)
+  )
+  const activeSavedTab = state.tabs[activeSavedIndex]!
+  pendingRestoredDocumentViewerTabs = [...state.tabs]
+  restoredDocumentTabIndexes.clear()
+
+  let activeTab: DocumentWorkspaceTab | null = null
+  let activeTabIndex = activeSavedIndex
+  try {
+    activeTab = await restoreDocumentViewerTab(activeSavedTab)
+  } finally {
+    removePendingRestoredDocumentViewerTab(activeSavedTab.selection.path)
+  }
+  // 上次活动文件已移动、删除或内容变化时，只在首屏阶段继续寻找首个有效文件作为回退。
+  if (!activeTab) {
+    for (let index = 0; index < state.tabs.length; index += 1) {
+      if (index === activeSavedIndex) continue
+      const savedTab = state.tabs[index]!
+      try {
+        activeTab = await restoreDocumentViewerTab(savedTab)
+      } finally {
+        removePendingRestoredDocumentViewerTab(savedTab.selection.path)
+      }
+      if (activeTab) {
+        activeTabIndex = index
+        break
+      }
     }
   }
-  if (restoredTabs.length === 0) return
-  documentTabs = restoredTabs
-  activeDocumentTabId = restoredActiveTabId ?? restoredTabs[0]!.id
-  syncActiveTabMirror(getActiveDocumentTab())
+  if (!activeTab || restoreEpoch !== documentViewerRestoreEpoch) {
+    if (restoreEpoch === documentViewerRestoreEpoch) pendingRestoredDocumentViewerTabs = []
+    return
+  }
+
+  documentTabs = [activeTab]
+  restoredDocumentTabIndexes.set(activeTab.id, activeTabIndex)
+  activeDocumentTabId = activeTab.id
+  syncActiveTabMirror(activeTab)
   syncDocumentViewModeControls()
   renderDocumentTabs()
-  renderActiveDocumentTab(getActiveDocumentTab()!)
+  renderActiveDocumentTab(getActiveDocumentTab()!, { deferTranslationUntilSourceReady: true })
   // 模型 DOM 挂载后才能恢复持久化高亮，不能在渲染前操作旧节点。
   const activeBlockId = getActiveDocumentTab()?.activeBlockId
-  if (activeBlockId) requestAnimationFrame(() => highlightDocumentBlock(activeBlockId))
+  if (activeBlockId) requestAnimationFrame(() => documentNavigation.highlightBlock(activeBlockId))
+  // 首屏原文已经可见，剩余文件在后台逐个重新授权并补入顶栏，不阻塞设置页返回工作台。
+  void restoreRemainingDocumentViewerTabs(state, restoreEpoch)
+}
+
+/**
+ * 重新授权并恢复单个持久化 Tab。
+ * @param savedTab 待恢复的持久化 Tab。
+ * @returns 通过文件指纹校验的只读工作台 Tab；文件失效或校验异常时返回 null。
+ * @author zhenghq
+ */
+async function restoreDocumentViewerTab(savedTab: DocumentViewerTabState): Promise<DocumentWorkspaceTab | null> {
+  try {
+    const authorized = await window.api.approveDocumentFile(savedTab.selection.path)
+    if (!validateRestoredDocumentViewerFile(savedTab.selection, authorized).ok) return null
+    return createRestoredDocumentWorkspaceTab(savedTab)
+  } catch {
+    // 单个文件移动、删除或内容变化时只丢弃该 Tab，不能阻断其他历史文件恢复。
+    return null
+  }
+}
+
+/**
+ * 在活动 Tab 首屏完成后逐个恢复其余持久化 Tab。
+ * 后台恢复只增量更新顶栏，不修改活动 Tab；用户期间手动打开同一路径时直接跳过，避免重复 Tab。
+ * @param state 本次读取的完整查看器状态。
+ * @param restoreEpoch 启动后台任务时的恢复会话代际。
+ * @returns 全部剩余 Tab 处理完成后的 Promise。
+ * @author zhenghq
+ */
+async function restoreRemainingDocumentViewerTabs(
+  state: DocumentViewerState,
+  restoreEpoch: number
+): Promise<void> {
+  for (let index = 0; index < state.tabs.length; index += 1) {
+    if (restoreEpoch !== documentViewerRestoreEpoch) return
+    const savedTab = state.tabs[index]!
+    if (findDocumentTabByPath(savedTab.selection.path)) {
+      removePendingRestoredDocumentViewerTab(savedTab.selection.path)
+      continue
+    }
+    let tab: DocumentWorkspaceTab | null = null
+    try {
+      tab = await restoreDocumentViewerTab(savedTab)
+    } finally {
+      removePendingRestoredDocumentViewerTab(savedTab.selection.path)
+    }
+    if (restoreEpoch !== documentViewerRestoreEpoch) return
+    if (!tab || findDocumentTabByPath(savedTab.selection.path)) continue
+    insertRestoredDocumentTabAtOriginalPosition(tab, index)
+    renderDocumentTabs()
+  }
+}
+
+/**
+ * 将后台恢复完成的 Tab 放回持久化时的原始相对位置。
+ * @param tab 已完成授权和模型恢复的 Tab。
+ * @param originalIndex 该 Tab 在持久化状态中的原始下标。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function insertRestoredDocumentTabAtOriginalPosition(
+  tab: DocumentWorkspaceTab,
+  originalIndex: number
+): void {
+  restoredDocumentTabIndexes.set(tab.id, originalIndex)
+  const nextTabIndex = documentTabs.findIndex((candidate) => {
+    const candidateIndex = restoredDocumentTabIndexes.get(candidate.id)
+    return candidateIndex !== undefined && candidateIndex > originalIndex
+  })
+  if (nextTabIndex >= 0) documentTabs.splice(nextTabIndex, 0, tab)
+  else documentTabs.push(tab)
+}
+
+/**
+ * 从待恢复集合中移除已经处理过的文件。
+ * @param path 已尝试重新授权或已经手动打开的文件路径。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function removePendingRestoredDocumentViewerTab(path: string): void {
+  pendingRestoredDocumentViewerTabs = pendingRestoredDocumentViewerTabs.filter((tab) =>
+    tab.selection.path !== path
+  )
 }
 
 /**
@@ -664,7 +804,9 @@ async function restoreDocumentViewerState(): Promise<void> {
  * @author zhenghq
  */
 function createRestoredDocumentWorkspaceTab(savedTab: DocumentViewerTabState): DocumentWorkspaceTab {
-  const snapshot = createRestoredDocumentWorkspaceSnapshot(savedTab)
+  const snapshot = migrateRestoredPdfDocumentWorkspaceSnapshot(
+    createRestoredDocumentWorkspaceSnapshot(savedTab)
+  )
   const restoredModel = snapshot.source ?? snapshot.translation
   const restoredPageIndex = restoredModel && savedTab.activePageId
     ? restoredModel.pages.findIndex((page) => page.pageId === savedTab.activePageId)
@@ -696,7 +838,11 @@ function createRestoredDocumentWorkspaceTab(savedTab: DocumentViewerTabState): D
     ocrDisplayMode: savedTab.ocrDisplayMode,
     activeBlockId: savedTab.activeBlockId,
     pendingLanguageRetranslation: false,
-    pendingOcrModeRestart: false,
+    pendingOcrModeTarget: null,
+    ocrModeSwitchInFlight: false,
+    pendingModeSwitchGeneration: null,
+    pendingModeSwitchSnapshot: null,
+    pendingModeSwitchSnapshotTerminal: false,
     languageRevision: 0,
     sourceAuthorized: true
   }
@@ -762,9 +908,24 @@ function prepareDocumentTabForLanguageRetranslation(tab: DocumentWorkspaceTab): 
   tab.generation = nextGeneration()
   tab.status = 'idle'
   tab.pendingLanguageRetranslation = false
-  tab.pendingOcrModeRestart = false
+  resetDocumentModeSwitchState(tab)
   tab.languageRevision += 1
   return true
+}
+
+/**
+ * 判断当前文档是否具备从源文件重新执行翻译的条件。
+ * 普通任务始终可重跑；恢复态与历史态只有在源文件已重新授权且文件指纹完整时才可提升。
+ * @param tab 待检查的文档 Tab。
+ * @returns 可执行重新翻译时返回 true。
+ * @author zhenghq
+ */
+function canRetranslateDocumentTab(
+  tab: DocumentWorkspaceTab | null | undefined
+): tab is DocumentWorkspaceTab {
+  if (!tab || !tab.selection.path) return false
+  if (!isReadOnlyDocumentTab(tab)) return true
+  return tab.sourceAuthorized && Boolean(tab.selection.sha256)
 }
 
 /**
@@ -784,449 +945,6 @@ function validationMessage(code: string): string {
   return t(keys[code] ?? 'document.error.invalidFile', {
     maxSize: formatFileSize(DOCUMENT_MAX_FILE_BYTES)
   })
-}
-
-/**
- * 从本地存储读取并规范化文件翻译历史。
- * @returns 可安全渲染的历史记录；存储不可用或内容损坏时返回空列表。
- * @author zhenghq
- */
-function readDocumentFileHistory(): DocumentFileHistoryEntry[] {
-  try {
-    const raw = window.localStorage.getItem(DOCUMENT_FILE_HISTORY_STORAGE_KEY)
-    return raw ? normalizeDocumentFileHistory(JSON.parse(raw)) : []
-  } catch {
-    return []
-  }
-}
-
-/**
- * 将文件翻译历史持久化到本地存储。
- * @param entries 待保存的历史记录。
- * @returns 无返回值。
- * @author zhenghq
- */
-function writeDocumentFileHistory(entries: readonly DocumentFileHistoryEntry[]): void {
-  try {
-    window.localStorage.setItem(DOCUMENT_FILE_HISTORY_STORAGE_KEY, JSON.stringify(entries))
-  } catch {
-    // 本地存储受限时仍保留当前窗口内可用的历史记录。
-  }
-}
-
-/**
- * 记录一次成功文件选择，并同步刷新下拉列表。
- * @param selection 已通过校验的文件元数据。
- * @returns 无返回值。
- * @author zhenghq
- */
-function rememberSelectedDocument(selection: Pick<DocumentFileHistoryEntry, 'path' | 'name' | 'size' | 'format'>): void {
-  documentFileHistory = recordDocumentFileHistory(documentFileHistory, selection, Date.now())
-  writeDocumentFileHistory(documentFileHistory)
-  renderDocumentHistory()
-}
-
-/**
- * 从主进程读取持久化的文档任务历史并刷新下拉列表。
- * @returns 读取完成后的 Promise；失败时保留当前列表并显示脱敏提示。
- * @author zhenghq
- */
-async function loadDocumentTaskHistory(): Promise<void> {
-  try {
-    documentTaskHistory = await window.api.listDocumentHistory()
-    renderDocumentHistory()
-  } catch {
-    documentHistoryStatus.textContent = t('document.historyLoadFailed')
-    documentHistoryStatus.hidden = false
-  }
-}
-
-/**
- * 将任务状态转换为当前语言下的简短标签。
- * @param status 历史任务的终态。
- * @returns 可展示的状态文本。
- * @author zhenghq
- */
-function historyStatusLabel(status: DocumentHistoryEntry['status']): string {
-  const keys: Partial<Record<DocumentHistoryEntry['status'], string>> = {
-    completed: 'document.progress.completed',
-    partial: 'document.partial',
-    failed: 'document.progress.failed',
-    cancelled: 'document.progress.cancelled'
-  }
-  return t(keys[status] ?? 'document.progress.preparing')
-}
-
-/**
- * 格式化历史条目的最近更新时间。
- * @param timestamp 毫秒时间戳。
- * @returns 当前界面语言下的日期和时间。
- * @author zhenghq
- */
-function formatDocumentHistoryTime(timestamp: number): string {
-  try {
-    return new Intl.DateTimeFormat(localeRuntime.locale, {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    }).format(new Date(timestamp))
-  } catch {
-    return new Date(timestamp).toLocaleString()
-  }
-}
-
-/**
- * 创建历史列表中的删除图标按钮。
- * @param label 按钮的可访问文本。
- * @param index 条目在当前可见列表中的索引。
- * @returns 带 X 图标和事件数据的删除按钮。
- * @author zhenghq
- */
-function createDocumentHistoryDeleteButton(label: string, index: number): HTMLButtonElement {
-  const button = document.createElement('button')
-  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  const firstLine = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-  const secondLine = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-  button.type = 'button'
-  button.className = 'document-history-delete'
-  button.dataset.historyAction = 'delete'
-  button.dataset.historyIndex = String(index)
-  button.setAttribute('aria-label', label)
-  button.setAttribute('title', label)
-  icon.setAttribute('viewBox', '0 0 16 16')
-  icon.setAttribute('aria-hidden', 'true')
-  firstLine.setAttribute('d', 'm4 4 8 8')
-  secondLine.setAttribute('d', 'm12 4-8 8')
-  icon.append(firstLine, secondLine)
-  button.append(icon)
-  return button
-}
-
-/**
- * 根据当前搜索词渲染任务与文件历史下拉列表。
- * @returns 无返回值。
- * @author zhenghq
- */
-function renderDocumentHistory(): void {
-  const query = documentHistorySearch.value
-  visibleDocumentTaskHistory = filterDocumentTaskHistory(documentTaskHistory, query)
-  visibleDocumentFileHistory = filterDocumentFileHistory(documentFileHistory, query)
-  visibleDocumentHistory = mergeDocumentHistoryEntries(
-    visibleDocumentTaskHistory,
-    visibleDocumentFileHistory
-  )
-  documentHistoryList.replaceChildren()
-  documentHistoryEmpty.hidden = visibleDocumentHistory.length > 0
-  documentHistoryEmpty.textContent = documentTaskHistory.length === 0 && documentFileHistory.length === 0
-    ? t('document.historyEmpty')
-    : t('document.historyNoResults')
-  documentHistoryClearButton.disabled =
-    documentTaskHistory.length === 0 && documentFileHistory.length === 0
-
-  visibleDocumentHistory.forEach((entry, index) => {
-    const item = document.createElement('li')
-    const openButton = document.createElement('button')
-    const copy = document.createElement('span')
-    const name = document.createElement('strong')
-    const meta = document.createElement('span')
-    item.className = 'document-history-row'
-    const isCurrent = entry.kind === 'task'
-      ? documentTabs.some((tab) => tab.sourceKind === 'history' && tab.snapshot?.jobId === entry.jobId)
-      : findDocumentTabByPath(entry.path) !== null
-    item.dataset.selected = String(isCurrent)
-    openButton.type = 'button'
-    openButton.className = 'document-history-item'
-    openButton.dataset.historyIndex = String(index)
-    openButton.dataset.historyAction = 'open'
-    openButton.addEventListener('click', () => void openDocumentHistoryEntry(entry))
-    openButton.setAttribute('role', 'option')
-    openButton.setAttribute('aria-selected', String(isCurrent))
-    openButton.title = entry.kind === 'task' ? entry.task.fileName : entry.path
-    copy.className = 'document-history-item-copy'
-    name.textContent = entry.kind === 'task' ? entry.task.fileName : entry.file.name
-    if (entry.kind === 'task') {
-      const direction = `${langLabel(entry.task.languagePair.sourceLang, localeRuntime.locale)} → ${langLabel(entry.task.languagePair.targetLang, localeRuntime.locale)}`
-      const exportLabel = entry.task.exportStatus === 'saved'
-        ? t('document.historyExported')
-        : t('document.historyNotExported')
-      meta.textContent = `${entry.task.format.toUpperCase()} · ${direction} · ${historyStatusLabel(entry.task.status)} · ${Math.round(entry.task.percent)}% · ${formatDocumentHistoryTime(entry.task.updatedAt)} · ${exportLabel}`
-    } else {
-      meta.textContent = `${entry.file.format.toUpperCase()} · ${formatFileSize(entry.file.size)} · ${formatDocumentHistoryTime(entry.file.lastUsedAt)}`
-    }
-    copy.append(name, meta)
-    openButton.append(copy)
-    item.append(
-      openButton,
-      createDocumentHistoryDeleteButton(t('document.historyDelete'), index)
-    )
-    documentHistoryList.append(item)
-  })
-}
-
-/**
- * 打开或关闭历史文件下拉，并在打开时聚焦搜索框。
- * @param open 是否打开下拉。
- * @param restoreFocus 关闭时是否把焦点还给历史按钮。
- * @returns 无返回值。
- * @author zhenghq
- */
-function setDocumentHistoryOpen(open: boolean, restoreFocus = false): void {
-  if (historyPopover.hidden === !open) return
-  historyPopover.hidden = !open
-  historyButton.setAttribute('aria-expanded', String(open))
-  if (open) {
-    documentHistoryStatus.hidden = true
-    documentHistorySearch.value = ''
-    renderDocumentHistory()
-    requestAnimationFrame(() => documentHistorySearch.focus())
-  } else if (restoreFocus) {
-    historyButton.focus()
-  }
-}
-
-/**
- * 关闭历史操作确认框并恢复触发按钮焦点。
- * @param restoreFocus 是否把焦点恢复到打开确认框前的元素。
- * @returns 无返回值。
- * @author zhenghq
- */
-function closeDocumentHistoryConfirmation(restoreFocus = true): void {
-  pendingDocumentHistoryAction = null
-  const target = documentHistoryFocusTarget
-  documentHistoryFocusTarget = null
-  if (documentHistoryConfirmDialog.open) documentHistoryConfirmDialog.close()
-  else documentHistoryConfirmDialog.removeAttribute('open')
-  if (restoreFocus && target?.isConnected) target.focus()
-}
-
-/**
- * 使用历史记录快速切换到已选择过的文件。
- * @param entry 待切换的历史记录。
- * @returns 无返回值。
- * @author zhenghq
- */
-async function switchToDocumentHistoryEntry(entry: DocumentFileHistoryEntry): Promise<void> {
-  if (!platformCapability?.supported || documentHistorySwitchInFlight) return
-  const existingTab = findDocumentTabByPath(entry.path)
-  if (existingTab) {
-    await activateDocumentTab(existingTab.id)
-    setDocumentHistoryOpen(false, true)
-    return
-  }
-  documentHistorySwitchInFlight = true
-  historyButton.disabled = true
-  documentHistoryStatus.hidden = true
-  try {
-    // 历史路径只作为候选值，切换前仍由主进程重新读取文件并登记授权。
-    const result = await window.api.approveDocumentFile(entry.path)
-    if (result.status === 'cancelled') return
-    if (result.status === 'rejected') {
-      documentHistoryStatus.textContent = validationMessage(result.code)
-      documentHistoryStatus.hidden = false
-      return
-    }
-    // 历史文件与顶栏文件共用同一 Tab 入口；新文件创建后立即启动自己的任务。
-    const tab = await createDocumentTab(result, { activate: true, start: false })
-    if (tab) await startDocumentTabTranslation(tab)
-    setDocumentHistoryOpen(false, true)
-  } catch {
-    documentHistoryStatus.textContent = t('document.error.unreadable')
-    documentHistoryStatus.hidden = false
-  } finally {
-    documentHistorySwitchInFlight = false
-    historyButton.disabled = !platformCapability?.supported
-  }
-}
-
-/**
- * 以只读方式打开持久化的历史任务快照，不创建、取消或释放主进程活动任务。
- * @param entry 待打开的任务历史摘要。
- * @returns 打开完成后的 Promise。
- * @author zhenghq
- */
-async function openDocumentHistoryTask(entry: DocumentHistoryEntry): Promise<void> {
-  if (documentHistorySwitchInFlight) return
-  const existingTab = documentTabs.find((tab) =>
-    tab.sourceKind === 'history' && tab.snapshot?.jobId === entry.jobId
-  )
-  if (existingTab) {
-    await activateDocumentTab(existingTab.id)
-    setDocumentHistoryOpen(false, true)
-    return
-  }
-  documentHistorySwitchInFlight = true
-  documentHistoryStatus.hidden = true
-  try {
-    const result = await window.api.openDocumentHistory(entry.jobId)
-    if (!result) {
-      documentHistoryStatus.textContent = t('document.historyLoadFailed')
-      documentHistoryStatus.hidden = false
-      return
-    }
-    const snapshot = result.snapshot
-    const source = snapshot.source?.source
-    let sourceAuthorized = false
-    if (source?.path && source.sha256 && Number.isSafeInteger(source.size) && source.size > 0) {
-      try {
-        const authorized = await window.api.approveDocumentFile(source.path)
-        sourceAuthorized = authorized.status === 'selected' &&
-          authorized.path === source.path &&
-          authorized.format === source.format &&
-          authorized.size === source.size &&
-          authorized.sha256 === source.sha256
-      } catch {
-        // 源文件已移动、删除或不可读时仍允许回放已保存译文，但不能读取源资源。
-        sourceAuthorized = false
-      }
-    }
-    const tab: DocumentWorkspaceTab = {
-      id: `document-tab-${nextDocumentTabSequence++}`,
-      sourceKind: 'history',
-      selection: {
-        path: source?.path ?? '',
-        name: entry.fileName,
-        size: source?.size ?? 0,
-        format: entry.format,
-        sha256: source?.sha256 ?? '',
-        error: null
-      },
-      snapshot: result.snapshot,
-      activeJobId: null,
-      expectedJobId: null,
-      generation: snapshot.generation,
-      startInFlight: false,
-      status: resolveDocumentTabStatus(snapshot),
-      scrollPositions: { source: 0, translation: 0 },
-      zoom: documentZoom,
-      viewMode: documentViewMode,
-      pageNumber: 1,
-      scrollSyncEnabled: documentScrollSyncEnabled,
-      sourceLang: snapshot.sourcePreference ?? entry.sourcePreference,
-      targetLang: snapshot.targetPreference ?? entry.targetPreference,
-      ocrDisplayMode: snapshot.runMode === 'ocr' ? 'ocr-text' : 'translation',
-      activeBlockId: null,
-      pendingLanguageRetranslation: false,
-      pendingOcrModeRestart: false,
-      languageRevision: 0,
-      sourceAuthorized
-    }
-    documentTabs.push(tab)
-    await activateDocumentTab(tab.id)
-    setDocumentHistoryOpen(false, true)
-  } catch {
-    documentHistoryStatus.textContent = t('document.historyLoadFailed')
-    documentHistoryStatus.hidden = false
-  } finally {
-    documentHistorySwitchInFlight = false
-  }
-}
-
-/**
- * 从历史列表中打开任务摘要或重新授权本地文件。
- * @param entry 统一历史条目。
- * @returns 打开完成后的 Promise。
- * @author zhenghq
- */
-async function openDocumentHistoryEntry(entry: DocumentHistoryListItem): Promise<void> {
-  if (entry.kind === 'task') {
-    await openDocumentHistoryTask(entry.task)
-    return
-  }
-  await switchToDocumentHistoryEntry(entry.file)
-}
-
-/**
- * 打开历史删除或清空确认对话框。
- * @param action 待确认操作；null 表示关闭对话框。
- * @param focusTarget 对话框关闭后恢复焦点的元素。
- * @returns 无返回值。
- * @author zhenghq
- */
-function setDocumentHistoryConfirmation(
-  action: NonNullable<typeof pendingDocumentHistoryAction> | null,
-  focusTarget?: HTMLElement | null
-): void {
-  if (!action) {
-    if (focusTarget) documentHistoryFocusTarget = focusTarget
-    closeDocumentHistoryConfirmation()
-    return
-  }
-  pendingDocumentHistoryAction = action
-  documentHistoryFocusTarget = focusTarget ?? (document.activeElement instanceof HTMLElement
-    ? document.activeElement
-    : null)
-  const isClear = action.kind === 'clear'
-  const isFile = action.kind === 'delete' && action.entry.kind === 'file'
-  const fileName = action.kind === 'delete'
-    ? action.entry.kind === 'task' ? action.entry.task.fileName : action.entry.file.name
-    : ''
-  documentHistoryConfirmDialog.setAttribute('aria-modal', 'true')
-  documentHistoryConfirmTitle.textContent = t(isClear
-    ? 'document.historyClearTitle'
-    : 'document.historyDeleteTitle')
-  documentHistoryConfirmDescription.textContent = isClear
-    ? t('document.historyClearDescription')
-    : t(isFile ? 'document.historyDeleteFileDescription' : 'document.historyDeleteDescription', { name: fileName })
-  documentHistoryConfirmDelete.textContent = t(isClear
-    ? 'document.historyConfirmClear'
-    : 'document.historyConfirmDelete')
-  documentHistoryConfirmDelete.dataset.action = action.kind
-  documentHistoryConfirmDialog.dataset.action = action.kind
-  if (typeof documentHistoryConfirmDialog.showModal === 'function') {
-    documentHistoryConfirmDialog.showModal()
-  } else {
-    documentHistoryConfirmDialog.setAttribute('open', '')
-  }
-  requestAnimationFrame(() => documentHistoryConfirmCancel.focus())
-}
-
-/**
- * 执行已确认的历史删除或清空操作，并同步本地文件历史与缓存状态。
- * @returns 操作完成后的 Promise。
- * @author zhenghq
- */
-async function confirmDocumentHistoryAction(): Promise<void> {
-  const action = pendingDocumentHistoryAction
-  if (!action) return
-  const focusTarget = documentHistoryFocusTarget
-  documentHistoryConfirmDelete.disabled = true
-  try {
-    const entry = action.kind === 'delete' ? action.entry : null
-    if (entry?.kind === 'file') {
-      documentFileHistory = documentFileHistory.filter((candidate) => candidate.path !== entry.file.path)
-      writeDocumentFileHistory(documentFileHistory)
-      renderDocumentHistory()
-      documentHistoryStatus.textContent = t('document.historyDeleted')
-      documentHistoryStatus.hidden = false
-    } else if (entry?.kind === 'task') {
-      const jobId = entry.task.jobId
-      const removed = await window.api.deleteDocumentHistory(jobId)
-      documentTaskHistory = documentTaskHistory.filter((candidate) => candidate.jobId !== jobId)
-      // 同名本地文件入口可能只是该任务的重新授权记录，删除任务时一并移除避免残留重复项。
-      documentFileHistory = documentFileHistory.filter((candidate) => candidate.name !== entry.task.fileName)
-      writeDocumentFileHistory(documentFileHistory)
-      renderDocumentHistory()
-      documentHistoryStatus.textContent = removed
-        ? t('document.historyDeleted')
-        : t('document.historyLoadFailed')
-      documentHistoryStatus.hidden = false
-    } else {
-      await window.api.clearDocumentCache()
-      documentTaskHistory = []
-      documentFileHistory = []
-      writeDocumentFileHistory(documentFileHistory)
-      renderDocumentHistory()
-      documentHistoryStatus.textContent = t('document.historyCleared')
-      documentHistoryStatus.hidden = false
-    }
-    setDocumentHistoryConfirmation(null, focusTarget ?? undefined)
-  } catch {
-    documentHistoryStatus.textContent = t('document.historyLoadFailed')
-    documentHistoryStatus.hidden = false
-  } finally {
-    documentHistoryConfirmDelete.disabled = false
-  }
 }
 
 /**
@@ -1268,47 +986,6 @@ function renderSelectionState(): void {
  */
 function findDocumentTabByPath(path: string): DocumentWorkspaceTab | null {
   return documentTabs.find((tab) => tab.selection.path === path) ?? null
-}
-
-/**
- * 判断 Tab 是否是从本地缓存恢复的只读工作台，而不是当前主进程中的活动任务。
- * @param tab 待检查的文档 Tab。
- * @returns 使用固定恢复任务身份时返回 true。
- * @author zhenghq
- */
-function isRestoredDocumentTab(tab: DocumentWorkspaceTab | null | undefined): boolean {
-  return tab?.snapshot?.jobId === RESTORED_DOCUMENT_JOB_ID
-}
-
-/**
- * 判断 Tab 是否只能只读回放，不能重新读取资源或操作主进程任务。
- * @param tab 待检查的文档 Tab。
- * @returns 历史快照或本地恢复快照返回 true。
- * @author zhenghq
- */
-function isReadOnlyDocumentTab(tab: DocumentWorkspaceTab | null | undefined): boolean {
-  return tab?.sourceKind === 'history' || tab?.sourceKind === 'restored' || isRestoredDocumentTab(tab)
-}
-
-/**
- * 构造只读 Tab 的受控源文件请求；快照与 Tab 必须一致且已重新授权。
- * @param tab 只读文档 Tab。
- * @returns 主进程可校验的源文件请求；未授权或元数据不完整时返回 null。
- * @author zhenghq
- */
-function approvedDocumentSourceRequest(tab: DocumentWorkspaceTab) {
-  const source = tab.snapshot?.source?.source
-  if (!isReadOnlyDocumentTab(tab) || !tab.sourceAuthorized || !source ||
-    !source.path || !source.sha256 || !Number.isSafeInteger(source.size) || source.size < 1 ||
-    source.sha256 !== tab.selection.sha256 || source.size !== tab.selection.size) {
-    return null
-  }
-  return {
-    path: source.path,
-    sourceSha256: source.sha256,
-    sourceSize: source.size,
-    format: source.format
-  }
 }
 
 /**
@@ -1383,10 +1060,16 @@ function persistActiveDocumentViewerState(): void {
     saveDocumentTabScroll(activeTab)
     saveDocumentTabViewerState(activeTab)
   }
-  const tabs = documentTabs.flatMap((tab) => {
+  const persistedTabs = documentTabs.flatMap((tab) => {
     const savedTab = createPersistedDocumentViewerTab(tab)
     return savedTab ? [savedTab] : []
   })
+  // 后台恢复尚未完成时，当前 Tab 集合不包含全部旧文件；必须把待恢复快照合并写入，避免覆盖丢失。
+  const persistedPaths = new Set(persistedTabs.map((tab) => tab.selection.path))
+  const pendingTabs = pendingRestoredDocumentViewerTabs.filter((tab) =>
+    !persistedPaths.has(tab.selection.path)
+  )
+  const tabs = [...persistedTabs, ...pendingTabs]
   if (tabs.length === 0) {
     removeDocumentViewerState()
     return
@@ -1518,7 +1201,9 @@ function syncActiveTabMirror(tab: DocumentWorkspaceTab | null): void {
   activeDocumentBlockId = tab?.activeBlockId ?? null
   documentStartInFlight = tab?.startInFlight ?? false
   pendingLanguageRetranslation = tab?.pendingLanguageRetranslation ?? false
-  pendingOcrModeRestart = tab?.pendingOcrModeRestart ?? false
+  pendingOcrModeTarget = tab?.pendingOcrModeTarget ?? null
+  ocrModeSwitchInFlight = tab?.ocrModeSwitchInFlight ?? false
+  pendingModeSwitchGeneration = tab?.pendingModeSwitchGeneration ?? null
   if (tab) {
     // 多个 Tab 共用会话级单调代际；切回旧 Tab 时不能把全局代际退回旧值。
     generation = Math.max(generation, tab.generation)
@@ -1545,7 +1230,9 @@ function refreshActiveTabMirror(tab: DocumentWorkspaceTab): void {
   activeDocumentBlockId = tab.activeBlockId
   documentStartInFlight = tab.startInFlight
   pendingLanguageRetranslation = tab.pendingLanguageRetranslation
-  pendingOcrModeRestart = tab.pendingOcrModeRestart
+  pendingOcrModeTarget = tab.pendingOcrModeTarget
+  ocrModeSwitchInFlight = tab.ocrModeSwitchInFlight
+  pendingModeSwitchGeneration = tab.pendingModeSwitchGeneration
   generation = Math.max(generation, tab.generation)
 }
 
@@ -1567,7 +1254,8 @@ function findDocumentTabByJob(jobId: string): DocumentWorkspaceTab | null {
  */
 function findDocumentTabForSnapshot(snapshot: DocumentWorkspaceSnapshot): DocumentWorkspaceTab | null {
   return documentTabs.find((tab) =>
-    tab.generation === snapshot.generation &&
+    (tab.generation === snapshot.generation ||
+      tab.pendingModeSwitchGeneration === snapshot.generation) &&
     (tab.activeJobId === snapshot.jobId || tab.expectedJobId === snapshot.jobId)
   ) ?? null
 }
@@ -1582,7 +1270,6 @@ function bindPendingDocumentTabSnapshot(snapshot: DocumentWorkspaceSnapshot): Do
   const candidates = documentTabs.filter((tab) =>
     tab.generation === snapshot.generation &&
     tab.startInFlight &&
-    !tab.pendingOcrModeRestart &&
     tab.activeJobId === null &&
     tab.expectedJobId === null
   )
@@ -1594,23 +1281,35 @@ function bindPendingDocumentTabSnapshot(snapshot: DocumentWorkspaceSnapshot): Do
 
 /**
  * 将任务快照保存到所属 Tab，并仅在活动 Tab 时刷新可见界面。
+ * 自动生成快照必须叠加此前的译文手改，否则流式增量或模式切换会覆盖用户修改。
  * @param tab 目标 Tab。
  * @param snapshot 最新任务快照。
- * @returns 无返回值。
+ * @returns 实际写入 Tab 并可用于渲染的合并快照。
  * @author zhenghq
  */
-function updateDocumentTabSnapshot(tab: DocumentWorkspaceTab, snapshot: DocumentWorkspaceSnapshot): void {
-  tab.snapshot = snapshot
+function updateDocumentTabSnapshot(
+  tab: DocumentWorkspaceTab,
+  snapshot: DocumentWorkspaceSnapshot
+): DocumentWorkspaceSnapshot {
+  const previousTranslation = tab.snapshot?.translation
+  const mergedSnapshot = previousTranslation
+    ? {
+        ...snapshot,
+        translation: preserveDocumentManualTranslationEdits(previousTranslation, snapshot.translation)
+      }
+    : snapshot
+  tab.snapshot = mergedSnapshot
   tab.activeJobId = snapshot.jobId
   tab.expectedJobId = snapshot.jobId
   tab.generation = Math.max(tab.generation, snapshot.generation)
   tab.status = resolveDocumentTabStatus(snapshot)
   if (tab.id !== activeDocumentTabId) {
     renderDocumentTabs()
-    return
+    return mergedSnapshot
   }
   refreshActiveTabMirror(tab)
   renderDocumentTabs()
+  return mergedSnapshot
 }
 
 /**
@@ -1627,7 +1326,6 @@ function canRenderDocumentTabSnapshot(
 ): boolean {
   return documentTabs.includes(tab) &&
     tab.id === activeDocumentTabId &&
-    !tab.pendingOcrModeRestart &&
     tab.generation === snapshot.generation &&
     (tab.activeJobId === snapshot.jobId || tab.expectedJobId === snapshot.jobId)
 }
@@ -1664,8 +1362,13 @@ function canApplyDocumentTabProgressSnapshot(
 function routeDocumentSnapshot(snapshot: DocumentWorkspaceSnapshot, terminal: boolean): boolean {
   const tab = findDocumentTabForSnapshot(snapshot) ?? bindPendingDocumentTabSnapshot(snapshot)
   if (!tab) return false
-  // OCR 模式切换期间旧任务的取消终态和迟到进度都必须丢弃，等待新模式重新建立任务身份。
-  if (tab.pendingOcrModeRestart) return false
+  // 模式切换响应返回前，新代际事件可能先于 IPC 到达；先按代际缓冲，确认后再消费。
+  if (tab.pendingModeSwitchGeneration !== null &&
+    snapshot.generation === tab.pendingModeSwitchGeneration) {
+    tab.pendingModeSwitchSnapshot = snapshot
+    tab.pendingModeSwitchSnapshotTerminal = terminal
+    return true
+  }
   if (!terminal && !canApplyDocumentTabProgressSnapshot(tab, snapshot)) return false
   // 在首次有效运行进度到达时固定 ETA 起点；后续进度必须基于同一时间计算，
   // 否则每次重算都会把已耗时清零，剩余时间会被严重低估。
@@ -1673,13 +1376,17 @@ function routeDocumentSnapshot(snapshot: DocumentWorkspaceSnapshot, terminal: bo
   if (!terminal && !documentTaskStartedAt.has(taskKey)) {
     documentTaskStartedAt.set(taskKey, Date.now())
   }
-  updateDocumentTabSnapshot(tab, snapshot)
+  const appliedSnapshot = updateDocumentTabSnapshot(tab, snapshot)
   if (tab.id !== activeDocumentTabId) return true
   refreshActiveTabMirror(tab)
-  if (terminal) flushSnapshotRenderForTab(tab, snapshot)
-  else scheduleSnapshotRenderForTab(tab, snapshot)
+  if (terminal) flushSnapshotRenderForTab(tab, appliedSnapshot)
+  else scheduleSnapshotRenderForTab(tab, appliedSnapshot)
   if (terminal) scheduleDocumentViewerStatePersist()
   startButton.disabled = false
+  // 旧任务进入终态后才能由主进程复用源模型切换；运行中只保留待切换目标继续等待。
+  if (terminal && tab.pendingOcrModeTarget && !tab.ocrModeSwitchInFlight) {
+    void maybeSwitchDocumentOcrMode(tab)
+  }
   return true
 }
 
@@ -1693,10 +1400,49 @@ function findDocumentTabByTranslationUpdate(
   update: DocumentWorkspaceTranslationUpdate
 ): DocumentWorkspaceTab | null {
   return documentTabs.find((tab) =>
-    !tab.pendingOcrModeRestart &&
-    tab.generation === update.generation &&
+    (tab.generation === update.generation ||
+      tab.pendingModeSwitchGeneration === update.generation) &&
     (tab.activeJobId === update.jobId || tab.expectedJobId === update.jobId)
   ) ?? null
+}
+
+/**
+ * 根据文件 Tab 栏当前尺寸同步左右滚动按钮的禁用状态。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function updateDocumentTabScrollButtons(): void {
+  const state = resolveDocumentTabScrollState(
+    documentWorkspaceTabs.scrollLeft,
+    documentWorkspaceTabs.clientWidth,
+    documentWorkspaceTabs.scrollWidth
+  )
+  documentFileTabsPreviousButton.disabled = !state.canScrollBackward
+  documentFileTabsNextButton.disabled = !state.canScrollForward
+}
+
+/**
+ * 按可视宽度滚动文件 Tab 栏。
+ * @param direction -1 表示向左，1 表示向右。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function scrollDocumentTabs(direction: -1 | 1): void {
+  const target = resolveDocumentTabScrollTarget(
+    documentWorkspaceTabs.scrollLeft,
+    documentWorkspaceTabs.clientWidth,
+    documentWorkspaceTabs.scrollWidth,
+    direction
+  )
+  documentWorkspaceTabs.scrollTo({ left: target, behavior: 'smooth' })
+  // 平滑滚动期间先按目标位置更新禁用态，避免连续点击仍落到已经越界的方向。
+  const nextState = resolveDocumentTabScrollState(
+    target,
+    documentWorkspaceTabs.clientWidth,
+    documentWorkspaceTabs.scrollWidth
+  )
+  documentFileTabsPreviousButton.disabled = !nextState.canScrollBackward
+  documentFileTabsNextButton.disabled = !nextState.canScrollForward
 }
 
 /**
@@ -1741,6 +1487,7 @@ function renderDocumentTabs(): void {
     documentWorkspaceTabs.append(item)
   }
   documentWorkspaceTabs.scrollLeft = previousScrollLeft
+  updateDocumentTabScrollButtons()
   if (!shouldRevealActiveDocumentTab(activeDocumentTabId, lastRevealedActiveDocumentTabId)) return
   const activeElement = documentWorkspaceTabs.querySelector<HTMLElement>('[aria-selected="true"]')
   activeElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -1811,7 +1558,7 @@ function restoreDocumentTabScroll(tab: DocumentWorkspaceTab): void {
  * @author zhenghq
  */
 function resetDocumentTabInteractionState(): void {
-  clearDocumentBlockHighlight()
+  documentNavigation.clearBlockHighlight()
   const activeTab = getActiveDocumentTab()
   if (activeTab) activeTab.activeBlockId = null
   if (userScrollIntentTimer !== null) {
@@ -1842,6 +1589,7 @@ function cleanupPdfPreview(container: HTMLElement): void {
  * @author zhenghq
  */
 function clearActiveTabPreview(): void {
+  deferredTranslationRender.cancel()
   if (pendingRenderFrame !== null) {
     cancelAnimationFrame(pendingRenderFrame)
     pendingRenderFrame = null
@@ -1906,10 +1654,14 @@ function clearActiveTabTranslationPreview(): void {
 /**
  * 渲染激活 Tab 的文件信息、语言、OCR 模式、快照与任务状态。
  * @param tab 要展示的 Tab。
+ * @param options 快照首屏渲染选项；工作台自动恢复时可延迟构建译文。
  * @returns 无返回值。
  * @author zhenghq
  */
-function renderActiveDocumentTab(tab: DocumentWorkspaceTab): void {
+function renderActiveDocumentTab(
+  tab: DocumentWorkspaceTab,
+  options: DocumentSnapshotRenderOptions = {}
+): void {
   syncActiveTabMirror(tab)
   restoreDocumentTabViewerState(tab)
   uploadPanel.hidden = true
@@ -1923,7 +1675,7 @@ function renderActiveDocumentTab(tab: DocumentWorkspaceTab): void {
   syncOcrDisplayModeControls()
   sourceOcrMode.hidden = !(tab.selection.format === 'pdf' || tab.selection.format === 'image' || Boolean(tab.snapshot?.source && hasOcrSourceText(tab.snapshot.source)))
   if (tab.snapshot) {
-    renderSnapshot(tab.snapshot, tab)
+    renderSnapshot(tab.snapshot, tab, options)
     renderTaskState(tab.snapshot, tab)
   } else {
     progressStage.textContent = tab.status === 'starting'
@@ -1935,10 +1687,23 @@ function renderActiveDocumentTab(tab: DocumentWorkspaceTab): void {
     cancelButton.hidden = tab.status !== 'starting' && tab.status !== 'running'
     exportButton.disabled = true
     retryButton.disabled = true
+    rerunButton.disabled = true
     partialStatus.hidden = true
     workbench.dataset.state = tab.status
+    // 文件选择完成后立即使用受控源字节渲染 PDF，不能等待任务接受或首条进度快照。
+    if (tab.selection.format === 'pdf' && !hasReusablePdfSourcePreview(
+      tab,
+      renderedSourcePreviewIdentity,
+      renderedSourcePreviewTabId,
+      renderedSourcePreviewSha256
+    )) {
+      renderPendingPdfSourcePreview(sourceContent, '', tab)
+    }
   }
   restoreDocumentTabScroll(tab)
+  // 切换 Tab 后 DOM 属于新文件，必须按新快照重建手改标识与检索高亮。
+  documentManualEdit.refresh()
+  documentSearch.refresh()
 }
 
 /**
@@ -1949,6 +1714,7 @@ function renderActiveDocumentTab(tab: DocumentWorkspaceTab): void {
  */
 async function activateDocumentTab(tabId: string): Promise<void> {
   if (tabId === activeDocumentTabId) return
+  documentBlockActions.close()
   const currentTab = getActiveDocumentTab()
   if (currentTab) {
     saveDocumentTabScroll(currentTab)
@@ -1964,8 +1730,8 @@ async function activateDocumentTab(tabId: string): Promise<void> {
   restoreDocumentTabViewerState(tab)
   renderDocumentTabs()
   renderActiveDocumentTab(tab)
-  if (tab.activeBlockId) highlightDocumentBlock(tab.activeBlockId)
-  else clearDocumentBlockHighlight()
+  if (tab.activeBlockId) documentNavigation.highlightBlock(tab.activeBlockId)
+  else documentNavigation.clearBlockHighlight()
 }
 
 /**
@@ -2011,7 +1777,7 @@ async function createDocumentTab(
       existing.scrollSyncEnabled = true
       existing.activeBlockId = null
       existing.pendingLanguageRetranslation = false
-      existing.pendingOcrModeRestart = false
+      resetDocumentModeSwitchState(existing)
       existing.languageRevision += 1
       if (existing.id === activeDocumentTabId) {
         clearActiveTabPreview()
@@ -2055,13 +1821,17 @@ async function createDocumentTab(
     ocrDisplayMode,
     activeBlockId: null,
     pendingLanguageRetranslation: false,
-    pendingOcrModeRestart: false,
+    pendingOcrModeTarget: null,
+    ocrModeSwitchInFlight: false,
+    pendingModeSwitchGeneration: null,
+    pendingModeSwitchSnapshot: null,
+    pendingModeSwitchSnapshotTerminal: false,
     languageRevision: 0,
     sourceAuthorized: true
   }
   documentTabs.push(tab)
   if (tab.selection.path) {
-    rememberSelectedDocument({
+    documentHistory.rememberSelectedDocument({
       path: tab.selection.path,
       name: tab.selection.name,
       size: tab.selection.size,
@@ -2090,6 +1860,8 @@ async function closeDocumentTab(tabId: string): Promise<void> {
   }
   documentTabs = documentTabs.filter((candidate) => candidate.id !== tab.id)
   tab.status = 'cancelled'
+  // 关闭 Tab 后立即丢弃其译文 DOM 缓存并释放图片资源。
+  translationDomCache.remove(tab.id)
   if (wasActive) {
     activeDocumentTabId = null
     const nextTab = documentTabs[Math.min(index, documentTabs.length - 1)]
@@ -2105,6 +1877,13 @@ async function closeDocumentTab(tabId: string): Promise<void> {
       uploadPanel.hidden = false
       renderSelectionState()
     }
+  }
+  restoredDocumentTabIndexes.delete(tab.id)
+  if (documentTabs.length === 0) {
+    // 用户明确关闭了最后一个 Tab 时，取消尚未完成的后台恢复，避免旧文件稍后重新出现。
+    documentViewerRestoreEpoch += 1
+    pendingRestoredDocumentViewerTabs = []
+    restoredDocumentTabIndexes.clear()
   }
   renderDocumentTabs()
   // 删除 Tab 后再写入剩余集合；删除前持久化会把刚关闭的文件重新带回下次恢复。
@@ -2282,10 +2061,28 @@ async function chooseDocumentFiles(): Promise<void> {
  * @author zhenghq
  */
 function revokeAssetUrls(): void {
-  assetUrlEpoch += 1
   assetRequests.clear()
-  for (const url of assetUrls.values()) URL.revokeObjectURL(url)
-  assetUrls.clear()
+  // 仍被译文 DOM 缓存引用的 Blob URL 必须保留，否则 Tab 切回时缓存图片全部失效。
+  const keepTabIds = new Set(translationDomCache.cachedTabIds())
+  for (const [key, url] of assetUrls) {
+    if (keepTabIds.has(key.split(':')[0] ?? '')) continue
+    URL.revokeObjectURL(url)
+    assetUrls.delete(key)
+  }
+}
+
+/**
+ * 释放指定 Tab 的全部图片 Blob URL；译文 DOM 缓存淘汰或关闭 Tab 时调用。
+ * @param tabId 待释放的 Tab 标识。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function revokeAssetUrlsForTab(tabId: string): void {
+  for (const [key, url] of assetUrls) {
+    if (!key.startsWith(`${tabId}:`)) continue
+    URL.revokeObjectURL(url)
+    assetUrls.delete(key)
+  }
 }
 
 /**
@@ -2461,74 +2258,6 @@ function loadDocumentImageAsset(
 }
 
 /**
- * 将文档样式转换为 CSS 属性；只接受模型中的受控样式字段。
- * @param style 文档样式。
- * @returns 可应用到 HTMLElement 的样式映射。
- * @author zhenghq
- */
-function styleProperties(style: DocumentTextStyle | undefined): Partial<CSSStyleDeclaration> {
-  if (!style) return {}
-  const result: Partial<CSSStyleDeclaration> = {}
-  if (style.fontFamily) result.fontFamily = style.fontFamily
-  if (style.fontSize !== undefined) result.fontSize = `${style.fontSize}pt`
-  if (style.fontWeight !== undefined) result.fontWeight = String(style.fontWeight)
-  if (style.color) result.color = style.color
-  if (style.backgroundColor) result.backgroundColor = style.backgroundColor
-  if (style.italic) result.fontStyle = 'italic'
-  if (style.underline) result.textDecoration = 'underline'
-  if (style.strikethrough) {
-    result.textDecoration = result.textDecoration === 'underline'
-      ? 'underline line-through'
-      : 'line-through'
-  }
-  if (style.letterSpacing !== undefined) result.letterSpacing = `${style.letterSpacing}pt`
-  if (style.lineHeight !== undefined) result.lineHeight = `${style.lineHeight}pt`
-  return result
-}
-
-/**
- * 将 PDF 原文样式写入可缩放文本元素；字号保留为 CSS 自定义属性供译文页换算。
- * @param element 目标文本元素。
- * @param style 文档文本样式。
- * @returns 无返回值。
- * @author zhenghq
- */
-function applyScalableTextStyle(element: HTMLElement, style: DocumentTextStyle | undefined): void {
-  if (style?.fontSize !== undefined) {
-    // PDF.js 在 scale=1 时页面点与 CSS 像素一一对应；变量显式携带 px，避免 pt 与屏幕像素混算。
-    element.style.setProperty('--document-run-font-size-px', `${style.fontSize}px`)
-  }
-  if (style?.lineHeight !== undefined) {
-    element.style.setProperty('--document-run-line-height-px', `${style.lineHeight}px`)
-  }
-  if (style?.color) element.style.color = style.color
-  if (style?.fontWeight !== undefined) element.style.fontWeight = String(style.fontWeight)
-  if (style?.fontFamily) {
-    element.style.setProperty('--document-run-font-family', pdfPreviewFontFamily(style.fontFamily))
-  }
-  if (style?.italic) element.style.fontStyle = 'italic'
-  if (style?.underline) element.style.textDecoration = 'underline'
-  if (style?.strikethrough) {
-    element.style.textDecoration = element.style.textDecoration === 'underline'
-      ? 'underline line-through'
-      : 'line-through'
-  }
-  if (style?.letterSpacing !== undefined) element.style.letterSpacing = `${style.letterSpacing}px`
-}
-
-/**
- * 合并区块与文本片段的样式，片段样式优先。
- * PDF 解析器常把字号、颜色、字重和行高放在区块上，只读取 run 样式会导致译文回退到默认 12px。
- * @param block 文本区块。
- * @param run 文本片段。
- * @returns 用于预览渲染的最终文本样式。
- * @author zhenghq
- */
-function effectiveTextStyle(block: DocumentTextBlock, run: DocumentTextRun): DocumentTextStyle {
-  return { ...block.style, ...run.style }
-}
-
-/**
  * 计算文档预览栏扣除页面留白后的统一可用宽度。
  * 源文 PDF Canvas 与译文流式页面必须共用该值，避免两栏缩放比例不一致。
  * @param container 当前预览滚动容器。
@@ -2556,6 +2285,19 @@ function documentPageContentWidth(container: HTMLElement): number {
 }
 
 /**
+ * 计算文档预览栏扣除上下留白与边框后的可用高度。
+ * @param container 当前预览滚动容器。
+ * @returns 可用于单页高度适配的 CSS 像素高度。
+ * @author zhenghq
+ */
+function documentPageAvailableHeight(container: HTMLElement): number {
+  const style = getComputedStyle(container)
+  const padding = Number.parseFloat(style.paddingTop || '0') + Number.parseFloat(style.paddingBottom || '0')
+  const borderWidth = Number.parseFloat(style.getPropertyValue('--border-width')) || 0
+  return Math.max(1, container.clientHeight - padding - borderWidth * 2)
+}
+
+/**
  * 计算译文页面首次挂载时的缩放比例，避免先以 1 倍尺寸排版再跳到真实宽度。
  * @param container 译文滚动容器。
  * @param sourceWidth PDF 原始页面宽度。
@@ -2575,7 +2317,7 @@ function initialTranslationPageScale(container: HTMLElement, sourceWidth: number
  * @author zhenghq
  */
 function applyDocumentZoom(nextZoom: number): void {
-  documentZoom = clampDocumentZoom(nextZoom)
+  documentZoom = nextZoom
   documentColumns.style.setProperty('--document-user-zoom', String(documentZoom))
   documentZoomValue.textContent = `${Math.round(documentZoom * 100)}%`
   for (const page of sourceContent.querySelectorAll<HTMLElement>('.document-page, .document-pdf-page')) {
@@ -2673,46 +2415,6 @@ function measureTranslationFlowObstacle(
 }
 
 /**
- * 仅在数值实际变化时写入 CSS 自定义属性，避免流式重排触发无意义的样式失效和观察回调。
- * @param element 目标元素。
- * @param property CSS 自定义属性名。
- * @param value 新的像素值。
- * @returns 是否实际写入属性。
- * @author zhenghq
- */
-function setCssPixelPropertyIfChanged(
-  element: HTMLElement,
-  property: string,
-  value: number
-): boolean {
-  if (!Number.isFinite(value)) return false
-  const currentValue = Number.parseFloat(element.style.getPropertyValue(property))
-  if (Number.isFinite(currentValue) && Math.abs(currentValue - value) < 0.01) return false
-  element.style.setProperty(property, `${value}px`)
-  return true
-}
-
-/**
- * 仅在像素值实际变化时写入元素的内联样式，避免观察器因无意义写入反复触发。
- * @param element 目标元素。
- * @param property 内联样式属性名。
- * @param value 新的像素值。
- * @returns 是否实际写入属性。
- * @author zhenghq
- */
-function setInlinePixelPropertyIfChanged(
-  element: HTMLElement,
-  property: 'top' | 'height' | 'minHeight',
-  value: number
-): boolean {
-  if (!Number.isFinite(value)) return false
-  const currentValue = Number.parseFloat(element.style[property])
-  if (Number.isFinite(currentValue) && Math.abs(currentValue - value) < 0.01) return false
-  element.style[property] = `${value}px`
-  return true
-}
-
-/**
  * 按 OCR 原始坐标绝对定位图片译文，并在横向相交时避让实际增高的前序译文。
  * 覆盖层自身同时承担流式占位高度，确保后续页面区块不会压到扩展后的 OCR 译文。
  * @param page 已挂载的译文页面。
@@ -2777,6 +2479,8 @@ function normalizeTranslationFlowLayout(page: HTMLElement): void {
   if (!page.isConnected || page.dataset.layout !== 'translation-flow') return
   // OCR 覆盖层必须先完成自身锚定，图片区块的实际高度才能参与后续流式避让。
   normalizeOcrTranslationLayout(page)
+  normalizeImageStackLayout(page)
+  normalizeImageOverlayLayout(page)
   const scale = Number.parseFloat(page.style.getPropertyValue('--document-page-scale')) || 1
   const pageMarginTop = Number.parseFloat(page.style.getPropertyValue('--document-page-margin-top')) || 0
   const computed = getComputedStyle(page)
@@ -2788,6 +2492,7 @@ function normalizeTranslationFlowLayout(page: HTMLElement): void {
   let previousBottom = flowOrigin
   const flowDecorationAnchors: DocumentFlowDecorationAnchor[] = []
   const flowObstacles: DocumentFlowObstacle[] = []
+  let alignedImageRow: { sourceTop: number; actualTop: number } | undefined
 
   for (const directChild of page.children) {
     if (!(directChild instanceof HTMLElement)) continue
@@ -2816,34 +2521,58 @@ function normalizeTranslationFlowLayout(page: HTMLElement): void {
     const sourceY = Number(child.dataset.sourceY)
     const sourceGap = Math.max(0, Number(child.dataset.sourceGapBefore) || 0)
     let gapPx = sourceGap * scale
-    if ((child.classList.contains('document-image-block') ||
-      child.querySelector(':scope > .document-image-block')) && Number.isFinite(sourceY)) {
-      const anchoredTop = flowOrigin + Math.max(0, sourceY - pageMarginTop) * scale
-      const imageBlock = child.classList.contains('document-image-block')
+    // 先记录调整前的二维范围；应用段前后重新测量，避免后续区块读到本轮布局之前的旧坐标。
+    const currentObstacle = measureTranslationFlowObstacle(child, pageRect)
+    const imageContainer = child.classList.contains('document-image-overlay') ||
+      child.classList.contains('document-image-stack')
+      ? child
+      : child.classList.contains('document-image-block')
         ? child
-        : child.querySelector<HTMLElement>(':scope > .document-image-block')
-      const imageRect = (imageBlock ?? child).getBoundingClientRect()
+        : child.querySelector<HTMLElement>(
+          ':scope > .document-image-overlay, :scope > .document-image-stack, :scope > .document-image-block'
+        )
+    if (imageContainer && Number.isFinite(sourceY)) {
+      const anchoredTop = flowOrigin + Math.max(0, sourceY - pageMarginTop) * scale
+      const imageRect = imageContainer.getBoundingClientRect()
       const imageHeight = Number.parseFloat(
-        child.style.getPropertyValue('--document-image-height')
+        imageContainer.style.getPropertyValue('--document-image-overlay-height')
+      ) || Number.parseFloat(
+        imageContainer.style.getPropertyValue('--document-image-stack-height')
       ) || imageRect.height / scale
       // 只有横向相交的前序内容才阻挡图片回填；同行分组使用子元素并集，避免弹性空白误判。
       gapPx = resolveTranslationImageFlowGap({
         anchoredTop,
         previousBottom,
+        baseTop: child.getBoundingClientRect().top - (Number.parseFloat(child.style.getPropertyValue('--document-image-flow-gap-before')) || 0) * scale, // 扣除已应用负边距，得到稳定自然顶部。
         flowOrigin,
         imageRange: {
           left: imageRect.left - pageRect.left,
           right: imageRect.right - pageRect.left
         },
         imageHeight: imageHeight * scale,
+        alignedImageRow,
         obstacles: flowObstacles
       })
       setCssPixelPropertyIfChanged(child, '--document-image-flow-gap-before', gapPx / scale)
+      alignedImageRow = { sourceTop: anchoredTop, actualTop: imageContainer.getBoundingClientRect().top }
     } else {
+      const currentGapPx = (Number.parseFloat(
+        child.style.getPropertyValue('--document-flow-gap-before')
+      ) || 0) * scale
+      // 从当前顶部扣除已应用的段前距离，得到稳定的前序内容底边，避免重复叠加历次布局结果。
+      const baseTop = child.getBoundingClientRect().top - currentGapPx
+      gapPx = resolveTranslationFlowBlockGap({
+        sourceGap: sourceGap * scale,
+        baseTop,
+        blockHeight: currentObstacle.bottom - currentObstacle.top,
+        flowOrigin,
+        blockRange: currentObstacle,
+        obstacles: flowObstacles
+      })
       setCssPixelPropertyIfChanged(child, '--document-flow-gap-before', gapPx / scale)
     }
     previousBottom = Math.max(previousBottom, measureTranslationFlowBottom(child))
-    // 每个已排版区块都要登记二维占位，供后续图片判断是否需要避让。
+    // 段前距离写入后再登记当前二维占位，供后续区块和图片判断是否需要避让。
     flowObstacles.push(measureTranslationFlowObstacle(child, pageRect))
     const sourceTop = Number(child.dataset.sourceTop)
     const sourceBottom = Number(child.dataset.sourceBottom)
@@ -2891,26 +2620,6 @@ function appendTranslationFlowBlock(
   group.append(rendered)
   page.append(group)
   return group
-}
-
-/**
- * 为 PDF 内部字体名构造浏览器可用的字体回退链。
- * PDF.js 的 BaseFont 名称通常不是本机字体族，单独使用会回退到默认字体并造成译文观感不一致。
- * @param fontFamily PDF 模型中的字体名称。
- * @returns 带中英文系统字体回退的 CSS font-family 值。
- * @author zhenghq
- */
-function pdfPreviewFontFamily(fontFamily: string): string {
-  const escaped = fontFamily.replace(/\\/gu, '\\\\').replace(/"/gu, '\\"')
-  const normalized = fontFamily.toLowerCase()
-  // PDF.js 对中文 PDF 常把内嵌字体标记为 monospace；优先依据实际字体名选择衬线或无衬线回退。
-  if (/song|simsun|serif|times|georgia|garamond|ming|kai|fang|宋|明|楷|仿/iu.test(normalized)) {
-    return `"${escaped}", "Times New Roman", "Songti SC", "SimSun", "Noto Serif CJK SC", serif`
-  }
-  if (/mono|courier|consolas|menlo|monaco|code/iu.test(normalized)) {
-    return `"${escaped}", Menlo, Consolas, "Songti SC", "SimSun", monospace`
-  }
-  return `"${escaped}", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", Arial, sans-serif`
 }
 
 /**
@@ -3059,7 +2768,8 @@ function hasPageGeometry(block: DocumentBlock): boolean {
  * @author zhenghq
  */
 function hasVisibleText(block: DocumentTextBlock): boolean {
-  return block.runs.some((run) => run.text.trim().length > 0)
+  // 用户清空整块译文后仍要保留占位 DOM，否则双击命中区域会消失且无法再次输入。
+  return block.runs.some((run) => run.text.trim().length > 0 || run.manuallyEdited === true)
 }
 
 /**
@@ -3149,6 +2859,8 @@ function renderTextBlock(
       .filter((run) => run.protected !== true)
       .map((run) => run.text)
       .join('')
+    // 只有译文侧的目录标题允许就地手改，原文侧保持只读。
+    if (side === 'translation') title.dataset.manuallyEditable = 'true'
     applyScalableTextStyle(title, titleRun ? effectiveTextStyle(block, titleRun) : block.style)
     const leader = document.createElement('span')
     leader.className = 'document-toc-leader'
@@ -3159,25 +2871,24 @@ function renderTextBlock(
     element.append(title, leader, pageNumber)
     return element
   }
+  if (side === 'translation' && block.runs.some((run) => run.protected !== true)) {
+    // 不含受保护片段的普通文本块作为整体编辑，避免用户只能逐 run 删除和输入。
+    // 混合块仍按 run 编辑，防止在一次整块提交中覆盖 URL、公式等受保护内容。
+    if (block.runs.every((run) => run.protected !== true)) element.dataset.manuallyEditable = 'true'
+  }
   for (const run of block.runs) {
     const span = document.createElement('span')
     span.className = 'document-text-run'
     span.dataset.runId = run.runId
     span.textContent = run.text
+    // 纯普通文本块由外层承载整块编辑；混合块才逐 run 编辑，受保护片段始终保持只读。
+    if (side === 'translation' && run.protected !== true && !element.dataset.manuallyEditable) {
+      span.dataset.manuallyEditable = 'true'
+    }
     applyScalableTextStyle(span, effectiveTextStyle(block, run))
     element.append(span)
   }
   return element
-}
-
-/**
- * 判断 OCR 区域是否会在译文侧生成可见覆盖层。
- * @param region OCR 区域。
- * @returns 是否存在可展示的译文。
- * @author zhenghq
- */
-function hasVisibleOcrTranslation(region: DocumentOcrRegion): boolean {
-  return Boolean(region.translatedText?.trim())
 }
 
 /**
@@ -3205,7 +2916,8 @@ function orderedOcrRegions(regions: readonly DocumentOcrRegion[]): DocumentOcrRe
  * @author zhenghq
  */
 function ocrTranslationLayerSignature(block: DocumentImageBlock): string {
-  const regions = orderedOcrRegions(block.ocrRegions ?? []).filter(hasVisibleOcrTranslation)
+  const regions = orderedOcrRegions(block.ocrRegions ?? [])
+    .filter(shouldRenderDocumentOcrTranslationRegion)
   if (regions.length === 0) return ''
   return JSON.stringify(regions.map((region) => ({
     regionId: region.regionId,
@@ -3213,12 +2925,14 @@ function ocrTranslationLayerSignature(block: DocumentImageBlock): string {
     translatedText: region.translatedText,
     style: region.style,
     textAlign: region.textAlign,
-    status: region.status
+    status: region.status,
+    manuallyEdited: region.manuallyEdited
   })))
 }
 
 /**
- * 创建 OCR 译文覆盖层；源文侧不叠加识别文本，译文侧也只显示已成功翻译的内容。
+ * 创建 OCR 译文覆盖层；源文侧不叠加识别文本，译文侧为每个已识别区域保留交互槽位。
+ * 缺少译文时槽位保持透明，但仍可悬停、右键手改或触发单目标重译。
  * 覆盖层高度随译文实际换行增长，相邻区域由流式布局避让，避免文字被裁切或重叠。
  * @param imageBlock 图片区块。
  * @param region OCR 区域。
@@ -3233,12 +2947,13 @@ function renderOcrRegion(
   previousRegion: DocumentOcrRegion | undefined,
   side: DocumentRenderSide
 ): HTMLElement | null {
+  void side
   const translatedText = region.translatedText?.trim()
-  // 翻译失败或尚未完成时保留原图，避免把 OCR 原文误当作译文覆盖显示。
-  if (!translatedText) return null
+  if (!shouldRenderDocumentOcrTranslationRegion(region)) return null
   const element = document.createElement('div')
   element.className = 'document-ocr-region'
   element.dataset.status = region.status
+  element.dataset.translationState = translatedText ? 'translated' : 'untranslated'
   element.dataset.regionId = region.regionId
   // 纵向沿用 OCR 安全框；左对齐译文可扩展到同行右侧区域前，避免中文在窄框内逐字换行。
   const box = resolveDocumentOcrOverlayBox(region.bbox)
@@ -3260,9 +2975,6 @@ function renderOcrRegion(
   // CSS 变量使用原图像素坐标，再由页面缩放比例统一换算到预览尺寸。
   element.style.setProperty('--document-ocr-source-top', `${box.y * imageHeight}px`)
   element.style.setProperty('--document-ocr-source-height', `${box.height * imageHeight}px`)
-  // 白底只覆盖原识别框；横向扩展仅用于给译文提供排版空间，不能让遮罩覆盖右侧正文。
-  const sourceWidthRatio = resolveDocumentOcrSourceWidthRatio(box, horizontalBounds)
-  element.style.setProperty('--document-ocr-source-width', `${sourceWidthRatio * 100}%`)
   // 独立图片会随预览栏缩放，百分比坐标可与底图保持同一纵向基准。
   element.style.setProperty('--document-ocr-source-top-percent', `${box.y * 100}%`)
   element.style.setProperty('--document-ocr-source-height-percent', `${box.height * 100}%`)
@@ -3279,18 +2991,25 @@ function renderOcrRegion(
   element.style.fontFamily = pdfPreviewFontFamily(region.style?.fontFamily ?? 'Noto Sans SC')
   if (region.style?.italic) element.style.fontStyle = 'italic'
   if (region.textAlign) element.style.textAlign = region.textAlign
-  element.textContent = translatedText
+  // 白底由译文文字本身绘制，换行后每一行只覆盖实际内容宽度，避免继续沿用原文识别框。
+  const textElement = document.createElement('span')
+  textElement.className = 'document-ocr-region-text'
+  textElement.textContent = translatedText ?? ''
+  // OCR 译文覆盖层只在译文侧渲染，双击即可块级手改。
+  textElement.dataset.manuallyEditable = 'true'
+  element.append(textElement)
   return element
 }
 
 /**
- * 创建图片的 OCR 译文覆盖层；没有可展示译文时返回 null。
+ * 创建图片的 OCR 译文覆盖层；只要存在已识别原文就返回可交互覆盖层。
  * @param block 图片区块。
  * @returns 可直接挂载到图片区块的 OCR 覆盖层。
  * @author zhenghq
  */
 function createOcrTranslationLayer(block: DocumentImageBlock): HTMLElement | null {
-  const regions = orderedOcrRegions(block.ocrRegions ?? []).filter(hasVisibleOcrTranslation)
+  const regions = orderedOcrRegions(block.ocrRegions ?? [])
+    .filter(shouldRenderDocumentOcrTranslationRegion)
   if (regions.length === 0) return null
   const layer = document.createElement('div')
   layer.className = 'document-ocr-translation-layer'
@@ -3623,6 +3342,61 @@ function renderImageBlock(
 }
 
 /**
+ * 创建译文侧的图片叠放组；外层只占一次普通流空间，成员按原始坐标绝对覆盖。
+ * @param blocks 同一 stackGroupId 下的图片区块。
+ * @param side 当前渲染侧。
+ * @param pageWidth 原始页面宽度。
+ * @param jobId 图片所属任务标识。
+ * @param tab 快照所属的文档 Tab。
+ * @param pageIndex 图片所在页面索引。
+ * @returns 叠放组容器。
+ * @author zhenghq
+ */
+function renderImageStackBlock(
+  blocks: readonly DocumentImageBlock[],
+  side: DocumentRenderSide,
+  pageWidth: number,
+  jobId: string,
+  tab: DocumentWorkspaceTab,
+  pageIndex: number
+): HTMLElement {
+  const stack = document.createElement('div')
+  stack.className = 'document-image-stack'
+  stack.dataset.stackGroupId = blocks[0]?.stackGroupId ?? ''
+  const bounds = resolveDocumentImageStackBounds(blocks)
+  if (bounds) {
+    stack.style.setProperty('--document-image-left', `${Math.max(0, Math.min(pageWidth, bounds.x))}px`)
+    stack.style.setProperty('--document-image-width', `${Math.max(1, bounds.width)}px`)
+    stack.style.setProperty('--document-image-height', `${Math.max(1, bounds.height)}px`)
+    stack.style.setProperty('--document-image-stack-height', `${Math.max(1, bounds.height)}px`)
+    stack.style.setProperty('--document-image-stack-base-height', `${Math.max(1, bounds.height)}px`)
+  }
+  const orderedBlocks = [...blocks].sort((left, right) =>
+    (left.stackOrder ?? 0) - (right.stackOrder ?? 0))
+  for (const block of orderedBlocks) {
+    const member = renderImageBlock(block, side, pageWidth, jobId, tab, pageIndex)
+    member.dataset.imageStackMember = 'true'
+    member.dataset.stackOrder = String(block.stackOrder ?? 0)
+    if (bounds && block.bbox) {
+      const offset = resolveDocumentImageStackMemberOffset(block.bbox, bounds)
+      member.style.setProperty(
+        '--document-image-stack-member-left',
+        `${offset.left}px`
+      )
+      member.style.setProperty(
+        '--document-image-stack-member-top',
+        `${offset.top}px`
+      )
+      // 成员本身不能建立堆叠上下文，否则底层图片的 OCR 译文永远无法盖过上层底图。
+      // 只给底图分层；OCR 层在 CSS 中统一提升到全部底图之上。
+      member.style.setProperty('--document-image-stack-layer', String((block.stackOrder ?? 0) + 1))
+    }
+    stack.append(member)
+  }
+  return stack
+}
+
+/**
  * 创建表格区块并递归渲染单元格中的受支持内容。
  * @param block 表格区块。
  * @param side 当前渲染侧。
@@ -3652,11 +3426,18 @@ function renderTableBlock(
     wrapper.style.setProperty('--document-table-width', `${width}px`)
   }
   const table = document.createElement('table')
+  const renderCellBlocks = (cell: DocumentTableCell): HTMLElement[] =>
+    renderDocumentTableCellBlocks(
+      cell.blocks,
+      (child) => renderTableCellBlock(child, side, jobId, tab, pageIndex),
+      (image) => renderTableCellImageBlock(image, side, jobId, tab, pageIndex),
+      (text) => renderTableCellBlock(text, side, jobId, tab, pageIndex)
+    )
   // 两侧都沿用原文列宽，保证译文表格与源 PDF 的列边界一致。
   table.style.tableLayout = 'fixed'
   if (block.columnWidths?.length) {
     const columns = document.createElement('colgroup')
-    for (const width of normalizeTableColumnWidths(block.columnWidths, block.bbox?.width)) {
+    for (const width of normalizeDocumentTableColumnWidths(block.columnWidths, block.bbox?.width)) {
       const column = document.createElement('col')
       column.style.width = `${width}px`
       columns.append(column)
@@ -3674,8 +3455,8 @@ function renderTableBlock(
         tableCell.scope = 'col'
         tableCell.colSpan = Math.max(1, cell.colSpan)
         tableCell.rowSpan = Math.max(1, cell.rowSpan)
-        for (const child of cell.blocks) {
-          tableCell.append(renderTableCellBlock(child, side, jobId, tab, pageIndex))
+        for (const child of renderCellBlocks(cell)) {
+          tableCell.append(child)
         }
         tableRow.append(tableCell)
       }
@@ -3691,8 +3472,8 @@ function renderTableBlock(
       const tableCell = document.createElement('td')
       tableCell.colSpan = Math.max(1, cell.colSpan)
       tableCell.rowSpan = Math.max(1, cell.rowSpan)
-      for (const child of cell.blocks) {
-        tableCell.append(renderTableCellBlock(child, side, jobId, tab, pageIndex))
+      for (const child of renderCellBlocks(cell)) {
+        tableCell.append(child)
       }
       tableRow.append(tableCell)
     }
@@ -3769,25 +3550,19 @@ function renderTableCellImageBlock(
 }
 
 /**
- * 将表格列宽按表格总宽度归一化，防止解析误差导致列宽总和超过页面边界。
- * @param columnWidths 原始列宽。
- * @param tableWidth 表格边界宽度；缺失时保留原始比例。
- * @returns 归一化后的列宽。
+ * 判断 PDF 形状区块是否为需要与表格外边界统一的结构框线。
+ * 原生表格外框通常为 1pt 以上，而原文下划线多为 0.5–0.75pt；仅统一前者，
+ * 避免把正文中的细下划线误画成表格边界。
+ * @param block 形状区块。
+ * @returns 是否为结构框线。
  * @author zhenghq
  */
-function normalizeTableColumnWidths(
-  columnWidths: readonly number[],
-  tableWidth: number | undefined
-): number[] {
-  const validWidths = columnWidths.map((value) => Number.isFinite(value) && value > 0 ? value : 0)
-  const total = validWidths.reduce((sum, value) => sum + value, 0)
-  if (total <= 0) return Array.from({ length: columnWidths.length }, () => 1)
-  if (!tableWidth || !Number.isFinite(tableWidth) || tableWidth <= 0) return validWidths
-  return resolveTranslationTableColumnWidths(validWidths, tableWidth)
+function isPdfStructuralLine(block: Extract<DocumentBlock, { kind: 'shape' }>): boolean {
+  return Boolean(block.line && (block.line.thickness ?? 1) >= 1)
 }
 
 /**
- * 创建可随页面缩放的直线装饰区块；线宽与颜色使用原始 PDF 信息。
+ * 创建可随页面缩放的直线装饰区块；结构框线复用表格边界样式，细线保留原始 PDF 信息。
  * @param block 形状区块。
  * @returns 形状区块元素。
  * @author zhenghq
@@ -3800,8 +3575,14 @@ function renderShapeBlock(block: Extract<DocumentBlock, { kind: 'shape' }>): HTM
   applyBlockGeometry(element, block)
   if (block.line) {
     element.dataset.lineOrientation = block.line.orientation
-    element.style.setProperty('--document-line-color', block.line.color ?? 'var(--document-paper-text)')
-    element.style.setProperty('--document-line-thickness', `${Math.max(0.5, block.line.thickness ?? 1)}px`)
+    if (isPdfStructuralLine(block)) {
+      element.dataset.structuralLine = 'true'
+      element.style.setProperty('--document-line-color', 'var(--document-table-boundary)')
+      element.style.setProperty('--document-line-thickness', '2px')
+    } else {
+      element.style.setProperty('--document-line-color', block.line.color ?? 'var(--document-paper-text)')
+      element.style.setProperty('--document-line-thickness', `${Math.max(0.5, block.line.thickness ?? 1)}px`)
+    }
     if (block.bbox) {
       element.style.setProperty('--document-shape-left', `${Math.max(0, block.bbox.x)}px`)
       element.style.setProperty('--document-shape-top', `${Math.max(0, block.bbox.y)}px`)
@@ -3870,6 +3651,7 @@ function renderBlock(
  * @param translationInitialScale 译文页初始缩放比例。
  * @param jobId 页面所属任务标识。
  * @param tab 快照所属的文档 Tab。
+ * @param layoutOverride 可选的页面布局覆盖；独立图片必须让原文和译文共用绝对布局。
  * @returns 页面元素。
  * @author zhenghq
  */
@@ -3878,7 +3660,8 @@ function renderPage(
   side: DocumentRenderSide,
   translationInitialScale: number,
   jobId: string,
-  tab: DocumentWorkspaceTab
+  tab: DocumentWorkspaceTab,
+  layoutOverride?: 'absolute' | 'translation-flow' | 'flow'
 ): HTMLElement {
   const element = document.createElement('article')
   element.className = 'document-page'
@@ -3901,9 +3684,11 @@ function renderPage(
     // PDF 译文页统一使用纸张主题兜底；显式页面底色已在前面覆盖，空白页也不能露出深色容器。
     element.style.backgroundColor = 'var(--document-paper-bg)'
   }
-  element.dataset.layout = side === 'translation' && hasGeometry
+  // 独立图片的原文和译文都使用绝对布局与统一 zoom，避免两侧适配按钮采用不同缩放路径。
+  const layout = layoutOverride ?? (side === 'translation' && hasGeometry
     ? 'translation-flow'
-    : hasGeometry ? 'absolute' : 'flow'
+    : hasGeometry ? 'absolute' : 'flow')
+  element.dataset.layout = layout
   let previousBottom = 0
   let previousBlock: DocumentBlock | undefined
   let activeFlowGroup: HTMLElement | undefined
@@ -3915,6 +3700,32 @@ function renderPage(
     groupBlocks.push(block)
     flowGroupBlocks.set(block.flowGroupId, groupBlocks)
   }
+  const imageStackBlocks = new Map<string, DocumentImageBlock[]>()
+  const imageOverlayImages = new Map<string, DocumentImageBlock[]>()
+  const imageOverlayTexts = new Map<string, DocumentTextBlock[]>()
+  // stackGroupId 会在译文侧聚合为 .document-image-stack，外层只占一次普通流空间。
+  for (const block of page.blocks) {
+    if (block.kind === 'image') {
+      if (block.stackGroupId) {
+        const stackBlocks = imageStackBlocks.get(block.stackGroupId) ?? []
+        stackBlocks.push(block)
+        imageStackBlocks.set(block.stackGroupId, stackBlocks)
+      }
+      if (block.overlayGroupId) {
+        const overlayImages = imageOverlayImages.get(block.overlayGroupId) ?? []
+        overlayImages.push(block)
+        imageOverlayImages.set(block.overlayGroupId, overlayImages)
+      }
+      continue
+    }
+    if (block.kind === 'text' && block.overlayGroupId) {
+      const overlayTexts = imageOverlayTexts.get(block.overlayGroupId) ?? []
+      overlayTexts.push(block)
+      imageOverlayTexts.set(block.overlayGroupId, overlayTexts)
+    }
+  }
+  const renderedImageStackIds = new Set<string>()
+  const renderedImageOverlayIds = new Set<string>()
   if (element.dataset.layout === 'translation-flow') {
     // 译文页面用原始 PDF 页面宽度作为缩放基准，字号、间距和页边距随双栏宽度等比变化。
     const geometryBlocks = page.blocks.filter((block) => block.bbox)
@@ -3927,29 +3738,67 @@ function renderPage(
     previousBottom = minY
   }
   for (const block of page.blocks) {
-    const rendered = renderBlock(block, side, page.width, page.contentArea, jobId, tab, page.index)
-    const occupiesFlow = occupiesDocumentTranslationFlow(block)
+    const imageBlock = block.kind === 'image' ? block : undefined
+    const overlayGroupId = element.dataset.layout === 'translation-flow'
+      ? block.overlayGroupId
+      : undefined
+    const overlayImages = overlayGroupId ? imageOverlayImages.get(overlayGroupId) ?? [] : []
+    const overlayTexts = overlayGroupId ? imageOverlayTexts.get(overlayGroupId) ?? [] : []
+    const hasOverlay = overlayGroupId !== undefined && overlayImages.length > 0
+    if (hasOverlay) {
+      if (renderedImageOverlayIds.has(overlayGroupId)) continue
+      renderedImageOverlayIds.add(overlayGroupId)
+    }
+    const stackGroupId = hasOverlay ? undefined : imageBlock?.stackGroupId
+    const stackBlocks = element.dataset.layout === 'translation-flow' && imageBlock && stackGroupId
+      ? imageStackBlocks.get(stackGroupId) ?? [imageBlock]
+      : undefined
+    if (stackBlocks && stackGroupId) {
+      if (renderedImageStackIds.has(stackGroupId)) continue
+      renderedImageStackIds.add(stackGroupId)
+    }
+    const stackBounds = stackBlocks ? resolveDocumentImageStackBounds(stackBlocks) : undefined
+    const overlayBounds = hasOverlay
+      ? resolveDocumentImageOverlayBounds(overlayImages, overlayTexts)
+      : undefined
+    const flowBlock: DocumentBlock = overlayBounds
+      ? { ...block, bbox: overlayBounds }
+      : stackBounds && block.kind === 'image' ? { ...block, bbox: stackBounds } : block
+    const rendered = hasOverlay
+      ? createDocumentImageOverlayGroup(
+          overlayImages,
+          overlayTexts,
+          page.width,
+          (imageBlock) => renderImageBlock(imageBlock, side, page.width, jobId, tab, page.index),
+          (textBlock) => renderTextBlock(textBlock, side, page.width)
+        )
+      : stackBlocks
+      ? renderImageStackBlock(stackBlocks, side, page.width, jobId, tab, page.index)
+      : renderBlock(block, side, page.width, page.contentArea, jobId, tab, page.index)
+    const occupiesFlow = hasOverlay || occupiesDocumentTranslationFlow(block)
     rendered.dataset.flowOccupiesSpace = String(occupiesFlow)
     const continuesFlowGroup = element.dataset.layout === 'translation-flow' &&
       block.flowGroupId !== undefined &&
       block.flowGroupId === activeFlowGroupId
-    const blockGapBefore = element.dataset.layout === 'translation-flow' && block.bbox
+    const blockGapBefore = element.dataset.layout === 'translation-flow' && flowBlock.bbox
       ? pdfFlowGapBefore(block, previousBlock, previousBottom)
       : 0
-    if (element.dataset.layout === 'translation-flow' && block.bbox) {
+    if (element.dataset.layout === 'translation-flow' && flowBlock.bbox) {
       // 译文仍按阅读顺序流式换行，但段前距离来自原文坐标，避免统一 gap 破坏标题和正文节奏。
       rendered.style.setProperty('--document-flow-gap-before', `${blockGapBefore}px`)
       // 图片需要优先回到原文纵向锚点；保留原始 y 与段前距离供挂载后的真实 DOM 测量使用。
-      rendered.dataset.sourceY = String(block.bbox.y)
-      rendered.dataset.sourceTop = String(block.bbox.y)
-      rendered.dataset.sourceBottom = String(block.bbox.y + block.bbox.height)
+      rendered.dataset.sourceY = String(flowBlock.bbox.y)
+      rendered.dataset.sourceTop = String(flowBlock.bbox.y)
+      rendered.dataset.sourceBottom = String(flowBlock.bbox.y + flowBlock.bbox.height)
       rendered.dataset.sourceGapBefore = String(blockGapBefore)
       // 装饰线虽然保留原文底边信息，但不占普通流高度；后续文本应继续以最后一个流式区块为基准。
       if (occupiesFlow) {
-        previousBottom = Math.max(previousBottom, block.bbox.y + block.bbox.height)
+        previousBottom = Math.max(previousBottom, flowBlock.bbox.y + flowBlock.bbox.height)
       }
     }
-    previousBlock = block
+    previousBlock = hasOverlay
+      ? overlayTexts[overlayTexts.length - 1] ?? overlayImages[overlayImages.length - 1] ?? block
+      : stackBlocks?.[stackBlocks.length - 1] ?? block
     if (element.dataset.layout !== 'translation-flow') {
       element.append(rendered)
       continue
@@ -4137,25 +3986,6 @@ function appendTranslationWatermark(
 }
 
 /**
- * 根据源文件格式和当前栏位选择预览呈现方式。
- * @param model 当前文档模型。
- * @param side 当前渲染侧。
- * @returns 对应的预览类型。
- * @author zhenghq
- */
-function resolvePreviewKind(model: DocumentModel, side: DocumentRenderSide): DocumentPreviewKind {
-  const format = model.source.format
-  // PDF 与图片文档都按页等比缩放，避免整页图片在窄栏中被压变形。
-  if (format === 'pdf' || format === 'image') return 'paged'
-  if (format === 'markdown') return 'markdown'
-  if (format === 'csv') return 'table'
-  if (format === 'srt' || format === 'vtt') return 'subtitle'
-  if (side === 'source' && format === 'html') return 'html-source'
-  if (format === 'html') return 'flow'
-  return 'flow'
-}
-
-/**
  * 使用隔离 webview 加载主进程净化后的 HTML Blob，避免暴露本地文件路径或远程资源。
  * 异步请求通过文件指纹令牌隔离，旧请求不能覆盖新文档；切换文件和窗口关闭时释放 Blob URL。
  * @param container 源文滚动容器。
@@ -4207,16 +4037,21 @@ function renderHtmlSourcePreview(
 /**
  * 渲染文本 run，保持受保护片段原样并通过 textContent 安全写入。
  * @param block 文本区块。
+ * @param side 当前渲染侧；译文侧的非受保护 run 会标记为可手改。
  * @returns 包含全部 run 的文档片段。
  * @author zhenghq
  */
-function renderTextRuns(block: DocumentTextBlock): DocumentFragment {
+function renderTextRuns(block: DocumentTextBlock, side: DocumentRenderSide): DocumentFragment {
   const fragment = document.createDocumentFragment()
   for (const run of block.runs) {
     const span = document.createElement('span')
     span.className = 'document-text-run'
     span.dataset.runId = run.runId
     span.textContent = run.text
+    // Markdown 等语义块没有外层 document-text-block，run 必须继续独立承载手改入口。
+    if (side === 'translation' && run.protected !== true) {
+      span.dataset.manuallyEditable = 'true'
+    }
     applyScalableTextStyle(span, effectiveTextStyle(block, run))
     fragment.append(span)
   }
@@ -4245,7 +4080,7 @@ function renderMarkdownBlock(
       const pre = document.createElement('pre')
       pre.dataset.blockId = block.blockId
       const code = document.createElement('code')
-      code.append(renderTextRuns(block))
+      code.append(renderTextRuns(block, side))
       pre.append(code)
       return pre
     }
@@ -4253,20 +4088,20 @@ function renderMarkdownBlock(
       const level = Math.max(1, Math.min(6, 7 - Math.round(((block.style?.fontSize ?? 30) - 14) / 3)))
       const heading = document.createElement(`h${level}`)
       heading.dataset.blockId = block.blockId
-      heading.append(renderTextRuns(block))
+      heading.append(renderTextRuns(block, side))
       return heading
     }
     if (block.role === 'quote') {
       const quote = document.createElement('blockquote')
       quote.dataset.blockId = block.blockId
-      quote.append(renderTextRuns(block))
+      quote.append(renderTextRuns(block, side))
       return quote
     }
     if (block.role === 'list-item') {
       const list = document.createElement('ul')
       const item = document.createElement('li')
       item.dataset.blockId = block.blockId
-      item.append(renderTextRuns(block))
+      item.append(renderTextRuns(block, side))
       list.append(item)
       return list
     }
@@ -4406,14 +4241,16 @@ function renderFlowDocument(
  * @param model 当前文档模型，用于同步页面占位尺寸。
  * @param jobId 文档所属任务标识。
  * @param tab 快照所属的文档 Tab。
+ * @param onFirstPageReady 首张 Canvas 完成绘制后的可选回调。
  * @returns 无返回值。
  * @author zhenghq
  */
 async function renderPdfPages(
   container: HTMLElement,
-  model: DocumentModel,
+  model: DocumentModel | undefined,
   jobId: string,
-  tab: DocumentWorkspaceTab
+  tab: DocumentWorkspaceTab,
+  onFirstPageReady?: () => void
 ): Promise<void> {
   cleanupPdfPreview(container)
   const renderToken = Symbol('pdf-preview')
@@ -4425,7 +4262,23 @@ async function renderPdfPages(
   loading.textContent = t('document.waitingSource')
   container.append(loading)
 
-  let pdfDocument: Awaited<ReturnType<typeof pdfjsModule.getDocument>['promise']> | null = null
+  const sha256 = tab.selection.sha256
+  // Tab 切换重渲染时按文件指纹复用已解析文档，避免重新读取 44MB 源字节并重新解析。
+  let pdfDocument: Awaited<ReturnType<typeof pdfjsModule.getDocument>['promise']> | null =
+    documentPdfDocumentCache.get(sha256)
+  // 缓存命中的文档归缓存所有；渲染器只销毁自己新解析、尚未写入缓存的文档。
+  let ownsPdfDocument = pdfDocument === null
+  let firstPageReadyNotified = false
+  let firstPageReadyFallbackTimer: number | null = null
+  // 清理首屏兜底计时器，避免已绘制页面后再次触发译文构建。
+  const clearFirstPageReadyFallback = (): void => {
+    if (firstPageReadyFallbackTimer === null) return
+    window.clearTimeout(firstPageReadyFallbackTimer)
+    firstPageReadyFallbackTimer = null
+  }
+  // IntersectionObserver 的 root 必须是真正的滚动容器；previewHost 自身随内容增长，
+  // 以它为 root 会让所有页面永远相交，Tab 切换时几十页并发绘制会挤占当前页首帧。
+  const pdfScrollRoot = container.closest<HTMLElement>('#document-source-content, #document-translation-content')
   const observer = new IntersectionObserver((entries) => {
     for (const entry of entries) {
       if (!entry.isIntersecting) continue
@@ -4433,24 +4286,39 @@ async function renderPdfPages(
       observer.unobserve(article)
       void renderVisiblePage(article)
     }
-  }, { root: container, rootMargin: '600px 0px' })
+  }, { root: pdfScrollRoot ?? container, rootMargin: '600px 0px' })
   const renderTasks = new Set<{ cancel(): void; promise: Promise<void> }>()
   let disposed = false
   const cleanup = (): void => {
     if (disposed) return
     disposed = true
+    clearFirstPageReadyFallback()
     observer.disconnect()
     for (const renderTask of renderTasks) renderTask.cancel()
     renderTasks.clear()
     if (pdfRenderTokens.get(container) === renderToken) pdfRenderTokens.delete(container)
     if (pdfPreviewCleanups.get(container) === cleanup) pdfPreviewCleanups.delete(container)
-    if (pdfDocument) void pdfDocument.destroy().catch(() => undefined)
+    if (pdfDocument && ownsPdfDocument) void pdfDocument.destroy().catch(() => undefined)
     pdfDocument = null
   }
   pdfPreviewCleanups.set(container, cleanup)
   const isCurrentRender = (): boolean => !disposed &&
     container.isConnected &&
     pdfRenderTokens.get(container) === renderToken
+  // 在首张可见 PDF 页面完成后放行译文构建；隐藏或加载失败时由兜底计时器放行。
+  const notifyFirstPageReady = (): void => {
+    if (firstPageReadyNotified || !onFirstPageReady || !isCurrentRender()) return
+    firstPageReadyNotified = true
+    clearFirstPageReadyFallback()
+    runAfterNextPaint(() => {
+      if (!isCurrentRender()) return
+      try {
+        onFirstPageReady()
+      } catch (error) {
+        console.error('document-pdf-first-page-ready-failed', error instanceof Error ? error.name : 'unknown')
+      }
+    })
+  }
   const renderVisiblePage = async (article: HTMLElement): Promise<void> => {
     if (!pdfDocument || !isCurrentRender() || article.dataset.pdfRendered === 'true') return
     article.dataset.pdfRendered = 'true'
@@ -4488,34 +4356,53 @@ async function renderPdfPages(
       article.dataset.pdfRendered = 'false'
       if (!isCurrentRender()) return
       console.error('document-pdf-page-render-failed', error instanceof Error ? error.name : 'unknown')
+    } finally {
+      notifyFirstPageReady()
     }
   }
   try {
-    const approvedSource = isReadOnlyDocumentTab(tab)
-      ? approvedDocumentSourceRequest(tab)
-      : null
-    const source: DocumentSourceResult = isReadOnlyDocumentTab(tab)
-      ? approvedSource
-        ? await window.api.getApprovedDocumentSource(approvedSource)
-        : { ok: false, code: 'source-not-approved' }
-      : await window.api.getDocumentSource(jobId)
-    if (!source.ok || !source.bytes) throw new Error(source.code ?? 'source-not-found')
-    if (!isCurrentRender()) return
-    const loadingTask = pdfjsModule.getDocument({
-      data: new Uint8Array(source.bytes),
-      isEvalSupported: false,
-      useSystemFonts: true
-    })
-    pdfDocument = await loadingTask.promise
+    if (!pdfDocument) {
+      // 文件选择阶段已经授权路径与文件指纹，任务接受前也能安全读取原始 PDF。
+      const approvedSource = resolveAuthorizedDocumentSourceRequest(
+        tab,
+        isReadOnlyDocumentTab,
+        approvedDocumentSourceRequest
+      )
+      let source: DocumentSourceResult
+      if (approvedSource) {
+        source = await window.api.getApprovedDocumentSource(approvedSource)
+        // 授权读取失败时，活动任务仍可回退到主进程内存中的受控源字节。
+        if (!source.ok && !isReadOnlyDocumentTab(tab) && jobId) {
+          source = await window.api.getDocumentSource(jobId)
+        }
+      } else if (!isReadOnlyDocumentTab(tab) && jobId) {
+        source = await window.api.getDocumentSource(jobId)
+      } else {
+        source = { ok: false, code: 'source-not-approved' }
+      }
+      if (!source.ok || !source.bytes) throw new Error(source.code ?? 'source-not-found')
+      if (!isCurrentRender()) return
+      const loadingTask = pdfjsModule.getDocument({
+        data: new Uint8Array(source.bytes),
+        isEvalSupported: false,
+        useSystemFonts: true
+      })
+      pdfDocument = await loadingTask.promise
+      // 内容只与文件指纹相关；即便渲染已过期，解析结果仍可服务同文件的下一次渲染。
+      documentPdfDocumentCache.set(sha256, pdfDocument)
+      ownsPdfDocument = false
+    }
     if (!isCurrentRender()) return
     container.replaceChildren()
     const contentWidth = documentPageContentWidth(container)
     for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber += 1) {
       // 先使用解析模型中的原始页面尺寸同步建立占位，避免 83 页 PDF 在首屏前
       // 逐页等待 PDF.js getPage。真实页面只在进入视口后加载和绘制。
-      const modelPage = model.pages[pageNumber - 1]
-      const sourceWidth = modelPage?.width
-      const sourceHeight = modelPage?.height
+      const modelPage = model?.pages[pageNumber - 1]
+      // 解析模型尚未到达时先按标准 PDF 页面尺寸建立同步占位，保证原始 PDF 可以
+      // 在 OCR/翻译完成前显示；可见页加载后再用 PDF.js 的真实 viewport 纠正尺寸。
+      const sourceWidth = modelPage?.width ?? 612
+      const sourceHeight = modelPage?.height ?? 792
       if (!Number.isFinite(sourceWidth) || !Number.isFinite(sourceHeight) ||
         !sourceWidth || !sourceHeight || sourceWidth <= 0 || sourceHeight <= 0) {
         continue
@@ -4536,14 +4423,20 @@ async function renderPdfPages(
       canvas.style.height = `${viewportHeight}px`
       article.append(canvas)
       // 扫描页的可见文字由 PDF.js Canvas 绘制，透明 DOM 文字层只负责检索和选择。
-      const textLayer = createPdfOcrTextLayer(modelPage)
-      if (textLayer) article.append(textLayer)
+      if (modelPage) {
+        const textLayer = createPdfOcrTextLayer(modelPage)
+        if (textLayer) article.append(textLayer)
+      }
       container.append(article)
       observer.observe(article)
     }
     // PDF.js 首屏占位完成后重新应用目标状态，避免异步替换 DOM 丢失失败与缓存标记。
     if (tab.id === activeDocumentTabId && tab.snapshot) markDocumentTargetStatuses(tab.snapshot)
     sourcePageCount.textContent = t('document.pageCount', { count: pdfDocument.numPages })
+    // 原文栏可能因单栏阅读模式暂时隐藏，或首屏页绘制异常；不能因此永久阻塞译文构建。
+    if (onFirstPageReady && !firstPageReadyNotified) {
+      firstPageReadyFallbackTimer = window.setTimeout(notifyFirstPageReady, 1200)
+    }
   } catch (error) {
     if (!isCurrentRender()) return
     console.error('document-pdf-preview-failed', error instanceof Error ? error.name : 'unknown')
@@ -4552,7 +4445,34 @@ async function renderPdfPages(
     failed.className = 'document-empty-state'
     failed.textContent = t('document.run.failed')
     container.append(failed)
+    notifyFirstPageReady()
   }
+}
+
+/**
+ * 在解析模型到达前直接挂载原始 PDF 预览宿主。
+ * @param container 源文预览滚动容器。
+ * @param jobId 文档所属任务标识。
+ * @param tab 快照所属的文档 Tab。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function renderPendingPdfSourcePreview(
+  container: HTMLElement,
+  jobId: string,
+  tab: DocumentWorkspaceTab
+): void {
+  cleanupPdfPreview(container)
+  const previewHost = document.createElement('div')
+  previewHost.className = 'document-preview-host'
+  previewHost.dataset.previewKind = 'paged'
+  previewHost.dataset.documentFormat = 'pdf'
+  container.dataset.previewKind = 'paged'
+  container.replaceChildren(previewHost)
+  renderedSourcePreviewIdentity = `pdf-pending:${tab.selection.sha256}`
+  renderedSourcePreviewTabId = tab.id
+  renderedSourcePreviewSha256 = tab.selection.sha256
+  void renderPdfPages(previewHost, undefined, jobId, tab)
 }
 
 /**
@@ -4780,6 +4700,8 @@ function patchTranslationTextBlock(
   contentArea?: DocumentContentArea
 ): boolean {
   if (side !== 'translation') return false
+  // 正在手改的区块不能被流式补丁覆盖，避免用户输入被自动译文覆盖或选中范围失效。
+  if (documentManualEdit.isEditingBlock(block.blockId)) return true
   if (block.toc) {
     const title = element.querySelector<HTMLElement>(':scope > .document-toc-title')
     const pageNumber = element.querySelector<HTMLElement>(':scope > .document-toc-page')
@@ -4805,6 +4727,8 @@ function patchTranslationTextBlock(
   for (let index = 0; index < block.runs.length; index += 1) {
     const run = block.runs[index]!
     const existingRun = existingRuns[index]!
+    // 正在编辑的 run 保留用户输入，不被自动译文覆盖。
+    if (documentManualEdit.isEditingRun(run.runId)) continue
     if (existingRun.dataset.runId !== run.runId) return false
     if (existingRun.textContent !== run.text) existingRun.textContent = run.text
     applyScalableTextStyle(existingRun, effectiveTextStyle(block, run))
@@ -4830,6 +4754,8 @@ function patchTranslationOcrLayer(
   tab: DocumentWorkspaceTab
 ): boolean {
   if (!element.classList.contains('document-image-block')) return false
+  // 图片区块内存在活动 OCR 手改时跳过覆盖层替换，保留用户正在编辑的节点。
+  if (documentManualEdit.hasActiveOcrEditInBlock(block.blockId)) return true
   const renderPending = element.dataset.pending === 'true'
   const nextRenderPending = resolveDocumentImageRenderPending(block, tab)
   const assetFailed = element.dataset.assetState === 'error'
@@ -4986,6 +4912,8 @@ function patchTranslationPreview(
   if (!previewHost) return false
   const kind = resolvePreviewKind(model, 'translation')
   if (kind !== renderedTranslationPreviewKind || previewHost.dataset.previewKind !== kind) return false
+  // 存在活动手改时暂缓原位补丁；直接返回成功可避免触发整页重绘破坏编辑节点。
+  if (documentManualEdit.isEditing()) return true
   beginTranslationLayoutUpdate()
   let layoutScheduled = false
   try {
@@ -5058,8 +4986,14 @@ function renderDocumentModel(
   side: DocumentRenderSide,
   jobId: string,
   warnings: readonly DocumentWarning[] | undefined,
-  tab: DocumentWorkspaceTab
+  tab: DocumentWorkspaceTab,
+  options: DocumentModelRenderOptions = {}
 ): void {
+  // 非 PDF 原文挂载一帧后发出就绪通知；PDF 由首张 Canvas 绘制后通知。
+  const notifySourcePreviewReady = (): void => {
+    if (side !== 'source' || !options.onSourcePreviewReady || model?.source.format === 'pdf') return
+    runAfterNextPaint(options.onSourcePreviewReady)
+  }
   if (container === translationContent) {
     // 页面缩放、流式重排与水印观察器只属于译文容器；重绘左侧不能断开右侧布局观察器。
     pageScaleObserver?.disconnect()
@@ -5087,6 +5021,7 @@ function renderDocumentModel(
     container.replaceChildren(empty)
     if (container === translationContent) renderedTranslationPreviewKind = null
     renderDocumentWarnings(container, warnings)
+    notifySourcePreviewReady()
     return
   }
   try {
@@ -5106,24 +5041,29 @@ function renderDocumentModel(
         container.dataset.previewKind = kind
         // PDF.js 异步渲染要求宿主已连接；此时只挂载空宿主，PDF 数据仍由旧内容保留到加载完成。
         container.replaceChildren(previewHost)
-        void renderPdfPages(previewHost, model, jobId, tab)
+        void renderPdfPages(previewHost, model, jobId, tab, options.onSourcePreviewReady)
       } else if (model.source.format === 'pdf' && tab.ocrDisplayMode === 'ocr-text') {
         // OCR 原文模式在右侧复用 PDF 原文 Canvas，并叠加可检索文字层。
         container.dataset.previewKind = kind
         container.replaceChildren(previewHost)
         void renderPdfPages(previewHost, model, jobId, tab)
       } else {
+        const isImageDocument = model.source.format === 'image'
         for (const page of model.pages) {
           // 横竖混排 PDF 的每页宽度不同，必须在首次挂载前按自身宽度计算比例，
           // 不能先沿用第一页比例再等待观察器纠正，否则会造成可见缩放。
-          const pageScale = side === 'translation'
+          const pageScale = side === 'translation' && !isImageDocument
             ? initialTranslationPageScale(container, page.width)
             : 1
-          // 图片 OCR 原文右侧必须复用源页绝对定位；译文流式布局会拆散底图与透明文字层的坐标。
-          const pageRenderSide = tab.ocrDisplayMode === 'ocr-text' && model.source.format === 'image'
-            ? 'source'
-            : side
-          previewHost.append(renderPage(page, pageRenderSide, pageScale, jobId, tab))
+          // 图片保留实际渲染侧以挂载译文 OCR 覆盖层，只通过布局覆盖统一为绝对定位。
+          previewHost.append(renderPage(
+            page,
+            side,
+            pageScale,
+            jobId,
+            tab,
+            isImageDocument ? 'absolute' : undefined
+          ))
         }
       }
     } else if (kind === 'markdown') {
@@ -5143,6 +5083,7 @@ function renderDocumentModel(
       observeTranslationPageScale(container, previewHost)
     }
     renderDocumentWarnings(container, warnings)
+    notifySourcePreviewReady()
   } catch (error) {
     console.error('document-model-render-failed', error instanceof Error ? error.name : 'unknown')
     if (side === 'translation') renderedTranslationPreviewKind = null
@@ -5153,6 +5094,7 @@ function renderDocumentModel(
     failed.textContent = t('document.renderFailed')
     failedContent.append(failed)
     container.replaceChildren(failedContent)
+    notifySourcePreviewReady()
   }
 }
 
@@ -5202,7 +5144,7 @@ function handleDocumentScroll(side: DocumentScrollSide): void {
   const target = side === 'source' ? translationContent : sourceContent
   const programmatic = consumeProgrammaticScroll(source)
   // 页码必须跟随当前阅读栏更新，即使同步开关关闭也不能停留在旧页。
-  updateCurrentDocumentPage(side)
+  documentNavigation.updateCurrentPage(side)
   if (!shouldSyncDocumentScroll(side, {
     userScrollSide,
     programmatic,
@@ -5294,7 +5236,8 @@ function documentContentSignature(model: DocumentModel | undefined): string {
               runId: run.runId,
               text: run.text,
               style: run.style,
-              protected: run.protected
+              protected: run.protected,
+              manuallyEdited: run.manuallyEdited
             }))
           }
         }
@@ -5313,7 +5256,8 @@ function documentContentSignature(model: DocumentModel | undefined): string {
               style: region.style,
               textAlign: region.textAlign,
               status: region.status,
-              reason: region.reason
+              reason: region.reason,
+              manuallyEdited: region.manuallyEdited
             }))
           }
         }
@@ -5357,15 +5301,51 @@ function documentWarningSignature(warnings: readonly DocumentWarning[] = []): st
 }
 
 /**
- * 仅在正文模型实际变化时释放并重建当前文档页面 DOM。
- * @param snapshot 当前任务快照。
+ * 在恢复态译文尚未构建时显示轻量等待态，避免右栏沿用其他文件内容。
+ * @param snapshot 当前恢复快照。
  * @param tab 快照所属的文档 Tab。
+ * @param displayMode 当前 OCR 展示模式。
  * @returns 无返回值。
  * @author zhenghq
  */
-function renderSnapshot(snapshot: DocumentWorkspaceSnapshot, tab: DocumentWorkspaceTab): void {
+function renderDeferredRestoredTranslationWaitingState(
+  snapshot: DocumentWorkspaceSnapshot,
+  tab: DocumentWorkspaceTab,
+  displayMode: DocumentWorkspaceTab['ocrDisplayMode']
+): void {
+  renderedTranslationSignature = ''
+  renderedTranslationTabId = null
+  renderedTranslationSha256 = ''
+  renderedTranslationPreviewKind = null
+  hasRenderedTranslation = false
+  renderedTranslationWarningSignature = ''
+  renderDocumentModel(
+    translationContent,
+    undefined,
+    displayMode === 'ocr-text' ? 'document.waitingSource' : 'document.waitingTranslation',
+    'translation',
+    snapshot.jobId,
+    undefined,
+    tab
+  )
+}
+
+/**
+ * 仅在正文模型实际变化时释放并重建当前文档页面 DOM。
+ * @param snapshot 当前任务快照。
+ * @param tab 快照所属的文档 Tab。
+ * @param options 首屏渲染选项；工作台自动恢复时可先完成原文首帧。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function renderSnapshot(
+  snapshot: DocumentWorkspaceSnapshot,
+  tab: DocumentWorkspaceTab,
+  options: DocumentSnapshotRenderOptions = {}
+): void {
   // 快照渲染与 Tab 切换共享同一套界面节点，过期回调不得覆盖当前文件。
   if (tab.id !== activeDocumentTabId) return
+  if (!options.deferTranslationUntilSourceReady) deferredTranslationRender.cancel()
   renderActualLanguage(snapshot.languagePair)
   // 新模式准备中的快照可能暂时缺少源模型；只有同一 Tab 与同一文件指纹才可复用已渲染原文。
   const canReuseRenderedSourcePreview = renderedSourcePreviewTabId === tab.id &&
@@ -5374,7 +5354,9 @@ function renderSnapshot(snapshot: DocumentWorkspaceSnapshot, tab: DocumentWorksp
     ? documentPreviewIdentity(snapshot.source)
     : canReuseRenderedSourcePreview
       ? renderedSourcePreviewIdentity
-      : ''
+      : tab.selection.format === 'pdf' && !isReadOnlyDocumentTab(tab)
+        ? `pdf-pending:${tab.selection.sha256}`
+        : ''
   const displayMode = tab.ocrDisplayMode
   const translationPaneModel = displayMode === 'ocr-text' ? snapshot.source : snapshot.translation
   const translationSignature = documentContentSignature(translationPaneModel)
@@ -5384,23 +5366,36 @@ function renderSnapshot(snapshot: DocumentWorkspaceSnapshot, tab: DocumentWorksp
   const sourceWarningsChanged = renderedSourceWarningSignature !== sourceWarningSignature
   const canReuseRenderedTranslation = renderedTranslationTabId === tab.id &&
     renderedTranslationSha256 === tab.selection.sha256
+  const shouldDeferTranslation = options.deferTranslationUntilSourceReady === true &&
+    !(hasRenderedTranslation && canReuseRenderedTranslation)
   const translationChanged = !hasRenderedTranslation ||
     !canReuseRenderedTranslation ||
     renderedTranslationSignature !== translationSignature
   const translationWarningsChanged = renderedTranslationWarningSignature !== translationWarningSignature
+  const onSourcePreviewReady = shouldDeferTranslation
+    ? (): void => deferredTranslationRender.schedule(snapshot, tab)
+    : undefined
+  let sourcePreviewNotificationExpected = false
   // 只有源文件身份变化才释放图片资源；译文流式增量不能破坏仍在使用的源预览。
   if (sourceChanged) revokeAssetUrls()
   if (sourceChanged) releaseHtmlPreviewUrl()
   if (sourceChanged) {
-    renderDocumentModel(
-      sourceContent,
-      snapshot.source,
-      'document.waitingSource',
-      'source',
-      snapshot.jobId,
-      snapshot.source?.warnings,
-      tab
-    )
+    if (!snapshot.source && tab.selection.format === 'pdf' && !isReadOnlyDocumentTab(tab)) {
+      renderPendingPdfSourcePreview(sourceContent, snapshot.jobId, tab)
+      renderDocumentWarnings(sourceContent)
+    } else {
+      renderDocumentModel(
+        sourceContent,
+        snapshot.source,
+        'document.waitingSource',
+        'source',
+        snapshot.jobId,
+        snapshot.source?.warnings,
+        tab,
+        { onSourcePreviewReady }
+      )
+      sourcePreviewNotificationExpected = Boolean(snapshot.source && onSourcePreviewReady)
+    }
     renderedSourcePreviewIdentity = sourcePreviewIdentity
     renderedSourcePreviewTabId = tab.id
     renderedSourcePreviewSha256 = tab.selection.sha256
@@ -5409,11 +5404,54 @@ function renderSnapshot(snapshot: DocumentWorkspaceSnapshot, tab: DocumentWorksp
     renderDocumentWarnings(sourceContent, snapshot.source?.warnings)
     renderedSourceWarningSignature = sourceWarningSignature
   }
-  if (translationChanged) {
+  if (shouldDeferTranslation) {
+    // 恢复首屏只保留原文渲染；完整译文 DOM 是同步重活，必须等左侧首帧实际绘制后再构建。
+    renderDeferredRestoredTranslationWaitingState(snapshot, tab, displayMode)
+  } else if (translationChanged) {
     // OCR 原文模式展示源模型和透明文字层，不能走针对流式译文的原位补丁路径。
-    const patched = displayMode === 'translation' && hasRenderedTranslation &&
+    let patched = displayMode === 'translation' && hasRenderedTranslation &&
       patchTranslationPreview(translationContent, snapshot.translation, tab)
-    if (!patched) {
+    let effectiveTranslationSignature = translationSignature
+    let effectiveTranslationWarningSignature = translationWarningSignature
+    if (!patched && documentManualEdit.isEditing()) {
+      // 结构变化会整页替换译文 DOM；先提交正在编辑的文本，避免用户输入随节点一起丢失。
+      documentManualEdit.commitActiveEdit()
+      const committedTranslation = tab.snapshot?.translation
+      if (committedTranslation) {
+        renderDocumentModel(
+          translationContent,
+          committedTranslation,
+          'document.waitingTranslation',
+          'translation',
+          snapshot.jobId,
+          committedTranslation.warnings,
+          tab
+        )
+        effectiveTranslationSignature = documentContentSignature(committedTranslation)
+        effectiveTranslationWarningSignature = documentWarningSignature(committedTranslation.warnings)
+        patched = true
+      }
+    }
+    const cachedTranslationDom = !patched && displayMode === 'translation'
+      ? translationDomCache.take({
+          tabId: tab.id,
+          sha256: tab.selection.sha256,
+          jobId: snapshot.jobId,
+          signature: translationSignature,
+          warningSignature: translationWarningSignature
+        })
+      : null
+    if (cachedTranslationDom) {
+      // Tab 切换复用缓存 DOM：跳过整棵译文重建，只恢复容器标记并重建页面缩放观察器。
+      cleanupPdfPreview(translationContent)
+      translationContent.replaceChildren(...cachedTranslationDom.content)
+      translationContent.dataset.previewKind = cachedTranslationDom.previewKind
+      renderedTranslationPreviewKind = cachedTranslationDom.previewKind as DocumentPreviewKind
+      const cachedPreviewHost = translationContent
+        .querySelector<HTMLElement>(':scope > .document-preview-host')
+      if (cachedPreviewHost) observeTranslationPageScale(translationContent, cachedPreviewHost)
+      scheduleTranslationPageLayout()
+    } else if (!patched) {
       renderDocumentModel(
         translationContent,
         translationPaneModel,
@@ -5423,12 +5461,26 @@ function renderSnapshot(snapshot: DocumentWorkspaceSnapshot, tab: DocumentWorksp
         translationPaneModel?.warnings,
         tab
       )
+      if (displayMode === 'translation') {
+        // 新构建的译文 DOM 必须写入缓存；后续 Tab 切换按签名复用，避免重复同步重建。
+        translationDomCache.remember({
+          tabId: tab.id,
+          sha256: tab.selection.sha256,
+          jobId: snapshot.jobId,
+          signature: effectiveTranslationSignature,
+          warningSignature: effectiveTranslationWarningSignature,
+          previewKind: renderedTranslationPreviewKind ?? translationContent.dataset.previewKind ?? '',
+          content: Array.from(translationContent.children).filter(
+            (node): node is HTMLElement => node instanceof HTMLElement
+          )
+        })
+      }
     }
-    renderedTranslationSignature = translationSignature
+    renderedTranslationSignature = effectiveTranslationSignature
     renderedTranslationTabId = tab.id
     renderedTranslationSha256 = tab.selection.sha256
     hasRenderedTranslation = true
-    renderedTranslationWarningSignature = translationWarningSignature
+    renderedTranslationWarningSignature = effectiveTranslationWarningSignature
   } else if (translationWarningsChanged) {
     renderDocumentWarnings(translationContent, translationPaneModel?.warnings)
     renderedTranslationWarningSignature = translationWarningSignature
@@ -5437,7 +5489,9 @@ function renderSnapshot(snapshot: DocumentWorkspaceSnapshot, tab: DocumentWorksp
   markDocumentTargetStatuses(snapshot)
   sourcePageCount.textContent = snapshot.source
     ? t('document.pageCount', { count: snapshot.source.pages.length })
-    : ''
+    : tab.selection.format === 'pdf'
+      ? sourcePageCount.textContent
+      : ''
   translationPageCount.textContent = translationPaneModel
     ? t('document.pageCount', { count: translationPaneModel.pages.length })
     : ''
@@ -5447,26 +5501,20 @@ function renderSnapshot(snapshot: DocumentWorkspaceSnapshot, tab: DocumentWorksp
   )
   renderOcrDisplayModeControls(snapshot, tab)
   // 模型重绘会替换页面 DOM，旧高亮节点已失效；统一清理后再恢复当前缩放和导航状态。
-  clearDocumentBlockDomHighlight()
+  documentNavigation.clearBlockDomHighlight()
   applyDocumentZoom(documentZoom)
-  renderDocumentToc()
+  documentNavigation.renderToc()
   markDocumentTargetStatuses(snapshot)
   // DOM 重绘不能抹掉 Tab 的持久化区块锚点，必须在挂载新节点后按锚点恢复高亮。
-  if (tab.activeBlockId) highlightDocumentBlock(tab.activeBlockId)
-  scheduleCurrentDocumentPageUpdate()
-}
-
-/**
- * 判断当前快照是否包含至少一个可导出的成功译文或无需翻译目标。
- * @param snapshot 当前任务快照。
- * @returns 存在可导出内容时返回 true。
- * @author zhenghq
- */
-function hasUsableExportResult(snapshot: DocumentWorkspaceSnapshot | null): boolean {
-  // OCR 原文任务没有翻译目标，完成报告计数为 0 时仍应允许导出双层 PDF。
-  if (snapshot?.runMode === 'ocr') return snapshot.task.status === 'completed'
-  if (!snapshot?.completionReport) return snapshot?.task.status === 'completed'
-  return snapshot.completionReport.translated + snapshot.completionReport.unchanged > 0
+  if (tab.activeBlockId) documentNavigation.highlightBlock(tab.activeBlockId)
+  documentNavigation.schedulePageUpdate()
+  // 重绘会替换译文节点，必须重新绑定手改样式与正文检索高亮。
+  documentManualEdit.refresh()
+  documentSearch.refresh()
+  // 原文已经复用或尚未具备模型时不会收到渲染器回调；仍需在首帧后补一次译文构建。
+  if (onSourcePreviewReady && !sourcePreviewNotificationExpected) {
+    runAfterNextPaint(onSourcePreviewReady)
+  }
 }
 
 /**
@@ -5760,8 +5808,12 @@ function renderTaskState(snapshot: DocumentWorkspaceSnapshot, tab: DocumentWorks
   const percent = Math.max(0, Math.min(100, Math.round(snapshot.percent)))
   progressbar.setAttribute('aria-valuenow', String(percent))
   progressbar.style.width = `${percent}%`
-  progressCount.textContent = snapshot.task.progress.total > 0
-    ? `${snapshot.task.progress.completed} / ${snapshot.task.progress.total} · ${percent}%`
+  const progressCompleted = report
+    ? report.translated + report.unchanged
+    : snapshot.task.progress.completed
+  const progressTotal = report ? report.total : snapshot.task.progress.total
+  progressCount.textContent = progressTotal > 0
+    ? `${progressCompleted} / ${progressTotal} · ${percent}%`
     : `${percent}%`
   const pageTotal = snapshot.source?.pages.length ?? snapshot.translation?.pages.length ?? 0
   const currentPage = pageTotal > 0
@@ -5786,17 +5838,23 @@ function renderTaskState(snapshot: DocumentWorkspaceSnapshot, tab: DocumentWorks
     : t('document.progress.remaining', { time: formatDocumentDuration(remaining) })
   const terminal = ['completed', 'partial', 'cancelled', 'failed'].includes(status)
   cancelButton.hidden = terminal
-  exportButton.disabled = status === 'completed'
-    ? false
-    : status === 'partial' || status === 'failed'
-      ? !hasUsableTranslation
-      : true
+  exportButton.disabled = restored
+    ? !hasUsableExportResult(snapshot) || !approvedDocumentSourceRequest(tab)
+    : status === 'completed'
+      ? false
+      : status === 'partial' || status === 'failed'
+        ? !hasUsableTranslation
+        : true
   // phaseCompleted 只表示阶段流程结束，不代表没有可重试目标；partial 终态
   // 仍需与摘要共用同一动作状态，按失败、未完成和疑似未翻译目标决定按钮状态。
   retryButton.disabled = retryAction.retryDisabled
+  rerunButton.disabled = !canRetranslateDocumentTab(tab) ||
+    tab.startInFlight ||
+    snapshot.task.status === 'validating' || snapshot.task.status === 'parsing' ||
+    snapshot.task.status === 'ocr' || snapshot.task.status === 'translating' ||
+    snapshot.task.status === 'rendering' || snapshot.task.status === 'exporting'
   if (restored) {
-    // 恢复态没有活动主进程任务；旧任务导出、重试和取消入口必须保持不可用。
-    exportButton.disabled = true
+    // 恢复态没有活动主进程任务，但已有译文仍可走受控历史导出通道。
     retryButton.disabled = true
     cancelButton.hidden = true
   }
@@ -5815,6 +5873,8 @@ function renderTaskState(snapshot: DocumentWorkspaceSnapshot, tab: DocumentWorks
     partialStatus.hidden = true
   }
   workbench.dataset.state = status
+  // 切 Tab 或提交手改后，回退/前进栈随 Tab 变化，需要同步按钮可用状态。
+  refreshDocumentEditHistoryButtons()
 }
 
 /**
@@ -5825,30 +5885,33 @@ function renderTaskState(snapshot: DocumentWorkspaceSnapshot, tab: DocumentWorks
  */
 function resolveDocumentRemainingTime(snapshot: DocumentWorkspaceSnapshot): number | null {
   const progress = snapshot.task.progress
-  if (progress.completed <= 0 || progress.total <= 0 || snapshot.percent <= 0 || snapshot.percent >= 100) {
+  if (progress.completed <= 0 || progress.total <= 0) {
     return null
   }
   const taskKey = `${snapshot.jobId}:${snapshot.generation}`
   const startedAt = documentTaskStartedAt.get(taskKey) ?? Date.now()
   if (!documentTaskStartedAt.has(taskKey)) documentTaskStartedAt.set(taskKey, startedAt)
-  const elapsed = Date.now() - startedAt
-  if (elapsed <= 0) return null
-  const remainingPercent = 100 - snapshot.percent
-  return Math.max(0, Math.round(elapsed / snapshot.percent * remainingPercent))
+  return calculateDocumentRemainingMilliseconds(snapshot.percent, startedAt)
 }
 
 /**
- * 将毫秒时长格式化为紧凑的分钟/秒文本。
- * @param milliseconds 毫秒数。
- * @returns 面向进度栏的时长文本。
+ * 同步刷新正文快照与任务状态；正文重绘异常不能阻断终态进度和操作按钮更新。
+ * @param snapshot 当前任务快照。
+ * @param tab 快照所属的文档 Tab。
+ * @returns 无返回值。
  * @author zhenghq
  */
-function formatDocumentDuration(milliseconds: number): string {
-  const seconds = Math.max(1, Math.ceil(milliseconds / 1000))
-  if (seconds < 60) return `${seconds}s`
-  const minutes = Math.floor(seconds / 60)
-  const remainder = seconds % 60
-  return remainder > 0 ? `${minutes}m ${remainder}s` : `${minutes}m`
+function renderSnapshotAndTaskState(
+  snapshot: DocumentWorkspaceSnapshot,
+  tab: DocumentWorkspaceTab
+): void {
+  try {
+    renderSnapshot(snapshot, tab)
+  } catch (error) {
+    console.error('document-snapshot-render-failed', error instanceof Error ? error.name : 'unknown')
+  } finally {
+    renderTaskState(snapshot, tab)
+  }
 }
 
 /**
@@ -5867,8 +5930,7 @@ function scheduleSnapshotRenderForTab(tab: DocumentWorkspaceTab, snapshot: Docum
     pendingRenderFrame = null
     if (!canRenderDocumentTabSnapshot(tab, snapshot)) return
     latestSnapshot = snapshot
-    renderSnapshot(snapshot, tab)
-    renderTaskState(snapshot, tab)
+    renderSnapshotAndTaskState(snapshot, tab)
   })
 }
 
@@ -5887,8 +5949,7 @@ function flushSnapshotRenderForTab(tab: DocumentWorkspaceTab, snapshot: Document
     pendingRenderFrame = null
   }
   latestSnapshot = snapshot
-  renderSnapshot(snapshot, tab)
-  renderTaskState(snapshot, tab)
+  renderSnapshotAndTaskState(snapshot, tab)
 }
 
 /**
@@ -5924,51 +5985,137 @@ async function cancelLateDocumentRunResult(
   await releaseDocumentJob(result.jobId)
 }
 
+/** 模式切换 not-ready 时已延迟重试过的 Tab；每个 Tab 最多自动重试一次。 */
+const documentModeSwitchRetriedTabs = new Set<string>()
+
 /**
- * 在 OCR 原文与译文模式切换时立即清空目标 Tab 的旧进度和右侧译文预览。
- * 不传参数时重置当前活动页；传入 Tab 时同时清理后台任务状态。
- * 保留 activeJobId 供调用方取消旧任务，避免启动请求尚未返回时丢失取消目标。
- * @param tabs 可选的待重置 Tab。
+ * 清空指定 Tab 的 OCR 模式切换状态。
+ * @param tab 目标 Tab。
  * @returns 无返回值。
  * @author zhenghq
  */
-function resetDocumentRunForModeSwitch(tab: DocumentWorkspaceTab | null = getActiveDocumentTab()): void {
-  if (!tab) return
-  tab.snapshot = null
-  tab.expectedJobId = null
-  tab.status = 'starting'
-  if (tab.id !== activeDocumentTabId) {
-    renderDocumentTabs()
+function resetDocumentModeSwitchState(tab: DocumentWorkspaceTab): void {
+  tab.pendingOcrModeTarget = null
+  tab.ocrModeSwitchInFlight = false
+  tab.pendingModeSwitchGeneration = null
+  tab.pendingModeSwitchSnapshot = null
+  tab.pendingModeSwitchSnapshotTerminal = false
+  documentModeSwitchRetriedTabs.delete(tab.id)
+}
+
+/**
+ * 判断任务快照是否已经进入终态；主进程仅允许在这种状态下复用源模型切换模式。
+ * @param snapshot 待检查的任务快照。
+ * @returns 是否已结算。
+ * @author zhenghq
+ */
+function isDocumentSnapshotSettled(snapshot: DocumentWorkspaceSnapshot | null): boolean {
+  if (!snapshot) return false
+  return snapshot.task.status === 'completed' ||
+    snapshot.task.status === 'partial' ||
+    snapshot.task.status === 'failed' ||
+    snapshot.task.status === 'cancelled'
+}
+
+/**
+ * 在旧任务终态后请求主进程复用已解析与已识别的源模型切换 OCR 模式。
+ * 运行中的任务不会被取消或清空；事件先到而响应未到时按新代际缓冲。
+ * @param tab 目标文件 Tab。
+ * @returns 切换请求处理完成后的 Promise。
+ * @author zhenghq
+ */
+async function maybeSwitchDocumentOcrMode(tab: DocumentWorkspaceTab): Promise<void> {
+  const target = tab.pendingOcrModeTarget
+  if (!target || tab.ocrModeSwitchInFlight || !documentTabs.includes(tab) ||
+    isReadOnlyDocumentTab(tab)) {
     return
   }
-  if (pendingRenderFrame !== null) {
-    cancelAnimationFrame(pendingRenderFrame)
-    pendingRenderFrame = null
+  const jobId = tab.activeJobId ?? tab.expectedJobId
+  if (!jobId || !isDocumentSnapshotSettled(tab.snapshot)) return
+  const targetMode = target === 'ocr-text' ? 'ocr' as const : 'translation' as const
+  // 主进程与新快照都已处于目标模式时无需再切换，只清理本地待切换标记。
+  if ((tab.snapshot?.runMode ?? 'translation') === targetMode) {
+    tab.pendingOcrModeTarget = null
+    if (tab.id === activeDocumentTabId) refreshActiveTabMirror(tab)
+    return
   }
-  latestSnapshot = null
-  expectedJobId = null
-  refreshActiveTabMirror(tab)
-  // 重新启动会推进任务代际；只清理右侧，左侧同一源文档继续复用现有预览。
-  clearActiveTabTranslationPreview()
-  progressStage.textContent = t('document.progress.preparing')
-  progressCount.textContent = t('document.progress.pending')
-  progressbar.style.width = '0%'
-  progressbar.setAttribute('aria-valuenow', '0')
-  exportButton.disabled = true
-  retryButton.disabled = true
-  partialStatus.hidden = true
-  closePartialExportDialog(false)
-  syncOcrDisplayModeControls()
+  const settledGeneration = tab.generation
+  let nextModeGeneration = nextGeneration()
+  tab.ocrModeSwitchInFlight = true
+  tab.pendingModeSwitchGeneration = nextModeGeneration
+  tab.pendingModeSwitchSnapshot = null
+  tab.pendingModeSwitchSnapshotTerminal = false
+  if (tab.id === activeDocumentTabId) refreshActiveTabMirror(tab)
+  const requestModeSwitch = (generationValue: number): Promise<DocumentRunResult> =>
+    window.api.switchDocumentMode({
+      jobId,
+      generation: settledGeneration,
+      nextGeneration: generationValue,
+      mode: targetMode
+    })
+  let response = await requestModeSwitch(nextModeGeneration)
+  if (!documentTabs.includes(tab)) return
+  // 本地存储可能落后于主进程；只在主进程给出更高代际时安全重试一次。
+  if (!response.accepted && response.code === 'generation-conflict' &&
+    adoptSuggestedGeneration(response.suggestedGeneration)) {
+    nextModeGeneration = generation
+    tab.pendingModeSwitchGeneration = nextModeGeneration
+    response = await requestModeSwitch(nextModeGeneration)
+  }
+  if (!documentTabs.includes(tab)) return
+  if (!response.accepted) {
+    tab.ocrModeSwitchInFlight = false
+    tab.pendingModeSwitchGeneration = null
+    tab.pendingModeSwitchSnapshot = null
+    tab.pendingModeSwitchSnapshotTerminal = false
+    if (tab.id === activeDocumentTabId) refreshActiveTabMirror(tab)
+    // not-ready 表示主进程尚在结算；每个 Tab 延迟重试一次，其余拒绝留待后续终态事件。
+    if (response.code === 'not-ready' && !documentModeSwitchRetriedTabs.has(tab.id)) {
+      documentModeSwitchRetriedTabs.add(tab.id)
+      window.setTimeout(() => {
+        if (documentTabs.includes(tab)) void maybeSwitchDocumentOcrMode(tab)
+      }, 250)
+    }
+    return
+  }
+  const bufferedSnapshot = tab.pendingModeSwitchSnapshot
+  const bufferedTerminal = tab.pendingModeSwitchSnapshotTerminal
+  tab.generation = nextModeGeneration
+  tab.expectedJobId = response.jobId ?? jobId
+  tab.activeJobId = response.jobId ?? jobId
+  tab.ocrModeSwitchInFlight = false
+  tab.pendingModeSwitchGeneration = null
+  tab.pendingModeSwitchSnapshot = null
+  tab.pendingModeSwitchSnapshotTerminal = false
+  if (tab.pendingOcrModeTarget === target) tab.pendingOcrModeTarget = null
+  documentModeSwitchRetriedTabs.delete(tab.id)
+  if (bufferedSnapshot) {
+    // 主进程新代际事件可能早于 IPC 响应到达，确认后再按终态或流式方式消费。
+    const applied = updateDocumentTabSnapshot(tab, bufferedSnapshot)
+    if (tab.id === activeDocumentTabId) {
+      if (bufferedTerminal) flushSnapshotRenderForTab(tab, applied)
+      else scheduleSnapshotRenderForTab(tab, applied)
+    }
+  } else {
+    if (tab.id === activeDocumentTabId) refreshActiveTabMirror(tab)
+    renderDocumentTabs()
+  }
+  // 请求在途期间用户可能又选择了其他目标，确认后必须继续处理最新选择。
+  if (tab.pendingOcrModeTarget) void maybeSwitchDocumentOcrMode(tab)
 }
 
 /**
  * 启动指定文件 Tab 的翻译或 OCR 任务。
  * 所有请求参数均从目标 Tab 捕获，后台 Tab 的启动结果不会覆盖当前可见 Tab。
  * @param tab 要启动的文件 Tab。
+ * @param options 启动选项；重新翻译时跳过两层缓存。
  * @returns 启动请求完成后的 Promise。
  * @author zhenghq
  */
-async function startDocumentTabTranslation(tab: DocumentWorkspaceTab): Promise<void> {
+async function startDocumentTabTranslation(
+  tab: DocumentWorkspaceTab,
+  options: { bypassCache?: boolean } = {}
+): Promise<void> {
   if (!tab.selection.path || !platformCapability?.supported) return
   // 历史与恢复态只读；需要新任务时应重新选择文件，不能复用旧任务身份发起请求。
   if (isReadOnlyDocumentTab(tab)) return
@@ -5980,7 +6127,7 @@ async function startDocumentTabTranslation(tab: DocumentWorkspaceTab): Promise<v
   if (!documentTabs.includes(tab)) return
 
   tab.pendingLanguageRetranslation = false
-  tab.pendingOcrModeRestart = false
+  resetDocumentModeSwitchState(tab)
   tab.startInFlight = true
   tab.status = 'starting'
   let jobGeneration = nextGeneration()
@@ -6001,6 +6148,14 @@ async function startDocumentTabTranslation(tab: DocumentWorkspaceTab): Promise<v
     workbenchMeta.textContent = `${tab.selection.format.toUpperCase()} · ${formatFileSize(tab.selection.size)}`
     // 模式切换重启时只清空右侧，左侧原文由同一文件继续复用。
     clearActiveTabTranslationPreview()
+    if (tab.selection.format === 'pdf' && !hasReusablePdfSourcePreview(
+      tab,
+      renderedSourcePreviewIdentity,
+      renderedSourcePreviewTabId,
+      renderedSourcePreviewSha256
+    )) {
+      renderPendingPdfSourcePreview(sourceContent, '', tab)
+    }
     progressStage.textContent = t('document.progress.preparing')
     progressCount.textContent = t('document.progress.pending')
     progressbar.setAttribute('aria-valuenow', '0')
@@ -6010,6 +6165,7 @@ async function startDocumentTabTranslation(tab: DocumentWorkspaceTab): Promise<v
     cancelButton.hidden = false
     exportButton.disabled = true
     retryButton.disabled = true
+    rerunButton.disabled = false
     partialStatus.hidden = true
     closePartialExportDialog(false)
     startButton.disabled = true
@@ -6022,7 +6178,8 @@ async function startDocumentTabTranslation(tab: DocumentWorkspaceTab): Promise<v
       generation: jobGeneration,
       sourceLang,
       targetLang,
-      mode
+      mode,
+      bypassCache: options.bypassCache === true
     })
     if (!documentTabs.includes(tab) || tab.generation !== jobGeneration) {
       await cancelLateDocumentRunResult(result, jobGeneration)
@@ -6040,7 +6197,8 @@ async function startDocumentTabTranslation(tab: DocumentWorkspaceTab): Promise<v
         generation: jobGeneration,
         sourceLang,
         targetLang,
-        mode
+        mode,
+        bypassCache: options.bypassCache === true
       })
     }
     if (!documentTabs.includes(tab) || tab.generation !== jobGeneration) {
@@ -6084,20 +6242,59 @@ async function startDocumentTabTranslation(tab: DocumentWorkspaceTab): Promise<v
         documentStartInFlight = false
         startButton.disabled = false
       }
-      if (tab.pendingOcrModeRestart) {
-        const restartJobId = tab.activeJobId ?? tab.expectedJobId
-        const restartGeneration = tab.generation
-        await cancelDocumentJob(restartJobId, restartGeneration)
-        tab.pendingOcrModeRestart = false
-        if (restartJobId) await releaseDocumentJob(restartJobId)
-        await startDocumentTabTranslation(tab)
-      } else if (tab.pendingLanguageRetranslation) {
+      if (tab.pendingLanguageRetranslation) {
         tab.pendingLanguageRetranslation = false
         await startDocumentTabTranslation(tab)
+      }
+      // 完成快照可能早于 runDocument 请求返回；忙碌标记清除后必须重绘任务状态，
+      // 否则重新翻译按钮会保留快照渲染时的禁用状态，直到下一次无关事件才恢复。
+      if (tab.id === activeDocumentTabId && tab.snapshot) {
+        renderTaskState(tab.snapshot, tab)
       }
       renderDocumentTabs()
     }
   }
+}
+
+/**
+ * 取消当前任务并从源文件完整重新翻译，跳过文档缓存与通用翻译缓存。
+ * @returns 重新翻译启动完成后的 Promise。
+ * @author zhenghq
+ */
+async function rerunDocumentTranslation(): Promise<void> {
+  const tab = getActiveDocumentTab()
+  if (!canRetranslateDocumentTab(tab)) return
+  if (tab.startInFlight) return
+  if (isReadOnlyDocumentTab(tab) && !prepareDocumentTabForLanguageRetranslation(tab)) {
+    partialStatus.textContent = t('document.error.unreadable')
+    partialStatus.hidden = false
+    refreshActiveTabMirror(tab)
+    return
+  }
+  const jobId = tab.activeJobId ?? tab.expectedJobId
+  const jobGeneration = tab.generation
+  rerunButton.disabled = true
+  progressStage.textContent = t('document.rerunStarted')
+  progressCount.textContent = t('document.progress.pending')
+  progressbar.setAttribute('aria-valuenow', '0')
+  progressbar.style.width = '0%'
+  partialStatus.hidden = false
+  partialStatus.textContent = t('document.rerunStarted')
+  await cancelDocumentJob(jobId, jobGeneration)
+  if (!documentTabs.includes(tab)) return
+  if (jobId) await releaseDocumentJob(jobId)
+  if (!documentTabs.includes(tab)) return
+  // 清空旧任务身份和快照，避免取消终态或迟到事件混入新任务。
+  tab.snapshot = null
+  tab.activeJobId = null
+  tab.expectedJobId = null
+  if (tab.id === activeDocumentTabId) {
+    latestSnapshot = null
+    activeJobId = null
+    expectedJobId = null
+    clearActiveTabTranslationPreview()
+  }
+  await startDocumentTabTranslation(tab, { bypassCache: true })
 }
 
 /**
@@ -6203,7 +6400,7 @@ async function retryFailedDocumentTarget(targetId: string): Promise<void> {
   const tab = getActiveDocumentTab()
   const snapshot = tab?.snapshot
   if (!tab || !snapshot?.translation) return
-  if (!snapshot.completionReport?.failedTargetIds.includes(targetId)) return
+  if (!collectRetryableDocumentTargetIds(snapshot.completionReport).includes(targetId)) return
   const previousGeneration = tab.generation
   const previousStatus = tab.status
   let jobGeneration = nextGeneration()
@@ -6259,194 +6456,67 @@ async function retryFailedDocumentTarget(targetId: string): Promise<void> {
 }
 
 /**
- * 将当前译文导出为 PDF，并把稳定结果映射为界面提示。
- * @returns 无返回值。
+ * 强制重新翻译当前文档中的指定译文目标，绕过缓存并在失败时保留旧译文。
+ * @param targetId 当前快照中的稳定目标标识。
+ * @returns 重译请求完成后的 Promise。
  * @author zhenghq
  */
-async function exportTranslatedPdf(): Promise<void> {
+async function retranslateDocumentTarget(targetId: string): Promise<void> {
   const tab = getActiveDocumentTab()
   const snapshot = tab?.snapshot
-  if (!tab || !snapshot?.translation) return
-  if (isRestoredDocumentTab(tab) || isReadOnlyDocumentTab(tab)) return
-  // 导出入口可能在最后一帧译文尚未提交时触发，必须先同步刷新快照，避免导出旧的流式内容。
-  flushSnapshotRenderForTab(tab, snapshot)
-  await openDocumentExportDialog(snapshot)
-}
-
-/**
- * 打开导出对话框，展示布局、未完成项与告警，并保留旧的部分导出二次确认。
- * @param snapshot 当前任务快照。
- * @returns 对话框关闭或导出流程结束后的 Promise。
- * @author zhenghq
- */
-async function openDocumentExportDialog(snapshot: DocumentWorkspaceSnapshot): Promise<void> {
-  const tab = getActiveDocumentTab()
-  if (!tab || tab.snapshot?.jobId !== snapshot.jobId || tab.snapshot.generation !== snapshot.generation) {
-    return
+  if (!tab || !snapshot?.translation || !snapshot.source) return
+  if (isReadOnlyDocumentTab(tab)) return
+  if (!findDocumentTarget(snapshot.source, targetId)) return
+  const previousGeneration = tab.generation
+  const previousStatus = tab.status
+  let jobGeneration = nextGeneration()
+  tab.generation = jobGeneration
+  tab.status = 'running'
+  refreshActiveTabMirror(tab)
+  retryButton.disabled = true
+  rerunButton.disabled = true
+  exportButton.disabled = true
+  cancelButton.hidden = false
+  partialStatus.hidden = false
+  partialStatus.textContent = t('document.rerunStarted')
+  progressStage.textContent = t('document.progress.translating')
+  progressCount.textContent = t('document.progress.pending')
+  const restoreRetranslateUi = (): void => {
+    if (!documentTabs.includes(tab) || tab.generation !== jobGeneration) return
+    tab.generation = previousGeneration
+    tab.status = previousStatus
+    refreshActiveTabMirror(tab)
+    cancelButton.hidden = true
+    exportButton.disabled = !hasUsableExportResult(snapshot)
+    renderTaskState(snapshot, tab)
+    renderDocumentTabs()
   }
-  const retryAction = resolveDocumentRetryActionState(snapshot)
-  const incomplete = retryAction.reverted
-  const complete = snapshot.task.status === 'completed'
-  documentExportTarget = { jobId: snapshot.jobId, generation: snapshot.generation }
-  documentExportSaved = false
-  documentExportPercent = 0
-  selectedDocumentExportLayout = exportLayoutBilingual.checked ? 'bilingual' : 'translation'
-  exportLayoutTranslation.checked = selectedDocumentExportLayout === 'translation'
-  exportLayoutBilingual.checked = selectedDocumentExportLayout === 'bilingual'
-  exportIncomplete.textContent = t('document.export.incompleteCount', {
-    count: incomplete
-  })
-  const warningCount = countVisibleDocumentWarnings(
-    snapshot.source?.warnings ?? [],
-    snapshot.translation?.warnings ?? []
-  )
-  exportWarningCount.textContent = t('document.export.warningCount', {
-    count: warningCount
-  })
-  exportIncompleteNotice.hidden = complete || incomplete === 0
-  exportIncompleteNotice.textContent = t('document.export.partialNotice', {
-    count: incomplete
-  })
-  exportRetryButton.hidden = complete || retryAction.retryDisabled
-  exportConfirmButton.disabled = false
-  exportConfirmButton.textContent = complete
-    ? t('document.export.confirm')
-    : t('document.export.confirmPartial')
-  exportCancelButton.disabled = false
-  exportOpenFolderButton.hidden = true
-  exportProgress.hidden = true
-  exportProgressStage.textContent = ''
-  exportProgressPage.textContent = ''
-  exportProgressPercent.textContent = ''
-  exportProgressTrack.setAttribute('aria-valuenow', '0')
-  exportProgressbar.style.width = '0%'
-  if (typeof exportDialog.showModal === 'function') exportDialog.showModal()
-  else exportDialog.setAttribute('open', '')
-}
-
-/**
- * 更新导出对话框中的阶段、百分比和页级进度。
- * @param progress 主进程推送的受控导出进度。
- * @returns 无返回值。
- * @author zhenghq
- */
-function updateDocumentExportProgress(progress: DocumentExportProgress): void {
-  if (!documentExportTarget || progress.jobId !== documentExportTarget.jobId ||
-    progress.generation !== documentExportTarget.generation) return
-  documentExportPercent = Math.max(documentExportPercent, Math.round(progress.percent))
-  exportProgress.hidden = false
-  exportProgressStage.textContent = t(`document.export.phase.${progress.phase}`)
-  exportProgressPage.textContent = progress.completedPages !== undefined && progress.totalPages !== undefined
-    ? t('document.export.progressPages', {
-      completed: progress.completedPages,
-      total: progress.totalPages
-    })
-    : ''
-  exportProgressPercent.textContent = `${documentExportPercent}%`
-  exportProgressTrack.setAttribute('aria-valuenow', String(documentExportPercent))
-  exportProgressbar.style.width = `${documentExportPercent}%`
-  if (progress.warningCount !== undefined) {
-    exportWarningCount.textContent = t('document.export.warningCount', {
-      count: progress.warningCount
-    })
-  }
-}
-
-/**
- * 关闭导出对话框并清空当前导出身份。
- * @returns 无返回值。
- * @author zhenghq
- */
-function closeDocumentExportDialog(): void {
-  if (exportDialog.open) exportDialog.close()
-  else exportDialog.removeAttribute('open')
-  documentExportTarget = null
-  documentExportInFlight = false
-  documentExportSaved = false
-}
-
-/**
- * 提交当前导出对话框选择，完成部分导出确认并等待主进程导出结果。
- * @returns 导出结束后的 Promise。
- * @author zhenghq
- */
-async function confirmDocumentExport(): Promise<void> {
-  const target = documentExportTarget
-  const tab = getActiveDocumentTab()
-  const snapshot = tab?.snapshot
-  if (!target || !tab || !snapshot || snapshot.jobId !== target.jobId ||
-    snapshot.generation !== target.generation || documentExportInFlight) return
-  const isComplete = snapshot.task.status === 'completed'
-  if (!isComplete) {
-    revealFirstIncompleteTarget(snapshot)
-    const confirmed = await confirmPartialExport(snapshot)
-    if (!confirmed) {
-      if (exportDialog.open) exportConfirmButton.focus()
-      return
-    }
-  }
-  if (!documentTabs.includes(tab) || tab.generation !== snapshot.generation ||
-    documentExportTarget !== target) return
-  if (tab.id !== activeDocumentTabId) await activateDocumentTab(tab.id)
-  // 打印直接读取当前 DOM；先同步最新终态，避免保存对话框打开前仍显示流式部分译文。
-  flushSnapshotRenderForTab(tab, snapshot)
-  documentExportInFlight = true
-  exportConfirmButton.disabled = true
-  exportCancelButton.disabled = false
-  exportRetryButton.hidden = true
-  exportOpenFolderButton.hidden = true
   try {
-    // 使用显式对象分支固定导出语义，避免后续修改把部分结果误标为完整导出。
-    const exportMode: Pick<DocumentExportRequest, 'mode'> = isComplete
-      ? { mode: 'complete' }
-      : { mode: 'partial' }
-    const result: DocumentExportResult = await window.api.exportDocumentPdf({
-      jobId: snapshot.jobId,
-      generation: snapshot.generation,
-      mode: exportMode.mode,
-      layout: selectedDocumentExportLayout,
-      // OCR 原文导出必须保留原图并叠加透明文字层，形成可检索的双层 PDF。
-      textLayer: true
-    })
-    if (!documentTabs.includes(tab) || documentExportTarget !== target) return
-    if (result.status === 'saved') {
-      documentExportSaved = true
-      exportOpenFolderButton.hidden = false
-      exportProgressStage.textContent = t('document.export.phase.completed')
-      exportProgressPercent.textContent = '100%'
-      exportProgressTrack.setAttribute('aria-valuenow', '100')
-      exportProgressbar.style.width = '100%'
-      partialStatus.textContent = result.warnings && result.warnings.length > 0
-        ? `${t('document.export.saved')} ${result.warnings.map(localizeDocumentWarning).join(' ')}`
-        : t('document.export.saved')
-    } else if (result.status === 'cancelled') {
-      partialStatus.textContent = t('document.export.cancelled')
-      exportProgressStage.textContent = t('document.export.cancelled')
-    } else {
-      partialStatus.textContent = result.code === 'font-missing'
-        ? t('document.fontMissing')
-        : t('document.export.failed')
-      exportProgressStage.textContent = t('document.export.failed')
-    }
-    partialStatus.hidden = false
-  } catch {
-    partialStatus.textContent = t('document.export.failed')
-    partialStatus.hidden = false
-    exportProgressStage.textContent = t('document.export.failed')
-  } finally {
-    documentExportInFlight = false
-    if (documentExportTarget === target) {
-      exportConfirmButton.disabled = documentExportSaved
-      exportConfirmButton.textContent = documentExportSaved
-        ? t('document.export.saved')
-        : t('document.export.confirm')
-      exportCancelButton.disabled = false
-      const currentSnapshot = tab.snapshot
-      exportButton.disabled = !currentSnapshot || (
-        currentSnapshot.task.status !== 'completed' &&
-        !hasUsableExportResult(currentSnapshot)
+    let result = await window.api.retranslateDocumentTarget(
+      snapshot.jobId,
+      jobGeneration,
+      targetId
+    )
+    if (!result.accepted && result.code === 'generation-conflict' &&
+      adoptSuggestedGeneration(result.suggestedGeneration)) {
+      jobGeneration = generation
+      tab.generation = jobGeneration
+      refreshActiveTabMirror(tab)
+      result = await window.api.retranslateDocumentTarget(
+        snapshot.jobId,
+        jobGeneration,
+        targetId
       )
     }
+    if (!documentTabs.includes(tab) || tab.generation !== jobGeneration) return
+    if (result.accepted) return
+    restoreRetranslateUi()
+    partialStatus.textContent = t('document.run.failedCode', { code: result.code ?? 'retranslate-failed' })
+    partialStatus.hidden = false
+  } catch {
+    restoreRetranslateUi()
+    partialStatus.textContent = t('document.run.failed')
+    partialStatus.hidden = false
   }
 }
 
@@ -6534,6 +6604,21 @@ function setDocumentZoom(nextZoom: number): void {
 }
 
 /**
+ * 应用适合宽度或适合高度的精确缩放比例。
+ * 适配结果允许超出手动缩放的 50% 到 200% 范围，以确保页面真正铺满容器。
+ * @param nextZoom 已按页面与容器尺寸计算出的适配比例。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function setDocumentFitZoom(nextZoom: number): void {
+  const normalized = Number.isFinite(nextZoom) && nextZoom > 0 ? nextZoom : 1
+  applyDocumentZoom(normalized)
+  const tab = getActiveDocumentTab()
+  if (tab) tab.zoom = normalized
+  scheduleDocumentViewerStatePersist()
+}
+
+/**
  * 按固定步长调整文档缩放，并保持 50% 到 200% 的边界。
  * @param delta 相对当前缩放比例的增量。
  * @returns 无返回值。
@@ -6544,284 +6629,6 @@ function stepDocumentZoom(delta: number): void {
 }
 
 /**
- * 在下一帧按当前可见栏刷新页码控件，等待 DOM 重绘完成后再测量页面位置。
- * @returns 无返回值。
- * @author zhenghq
- */
-function scheduleCurrentDocumentPageUpdate(): void {
-  const tabId = activeDocumentTabId
-  requestAnimationFrame(() => {
-    if (tabId === null || tabId !== activeDocumentTabId) return
-    const side: DocumentScrollSide = documentViewMode === 'translation' ? 'translation' : 'source'
-    updateCurrentDocumentPage(side)
-  })
-}
-
-/**
- * 计算当前可见文档页，并同步页码输入框与前后页按钮状态。
- * @param side 最近滚动的栏；省略时优先读取原文栏。
- * @returns 当前页面序号，从 1 开始；没有页面时返回 1。
- * @author zhenghq
- */
-function updateCurrentDocumentPage(side: DocumentScrollSide = 'source'): number {
-  const container = side === 'source' ? sourceContent : translationContent
-  const pages = Array.from(container.querySelectorAll<HTMLElement>('[data-page-id], .document-pdf-page[data-page-number]'))
-  const total = latestSnapshot?.source?.pages.length ?? pages.length
-  if (total < 1) {
-    currentDocumentPageNumber = 1
-    const tab = getActiveDocumentTab()
-    if (tab) tab.pageNumber = currentDocumentPageNumber
-    documentPageInput.value = ''
-    documentPageInput.max = '1'
-    documentPagePreviousButton.disabled = true
-    documentPageNextButton.disabled = true
-    return currentDocumentPageNumber
-  }
-  const containerRect = container.getBoundingClientRect()
-  let visiblePageIndex = 0
-  let visibleDistance = Number.POSITIVE_INFINITY
-  pages.forEach((page, index) => {
-    const rect = page.getBoundingClientRect()
-    if (rect.bottom <= containerRect.top || rect.top >= containerRect.bottom) return
-    const distance = Math.abs(rect.top - containerRect.top)
-    if (distance < visibleDistance) {
-      visibleDistance = distance
-      visiblePageIndex = index
-    }
-  })
-  currentDocumentPageNumber = Math.min(total, Math.max(1, visiblePageIndex + 1))
-  const tab = getActiveDocumentTab()
-  if (tab) tab.pageNumber = currentDocumentPageNumber
-  documentPageInput.value = String(currentDocumentPageNumber)
-  documentPageInput.max = String(total)
-  documentPagePreviousButton.disabled = currentDocumentPageNumber <= 1
-  documentPageNextButton.disabled = currentDocumentPageNumber >= total
-  return currentDocumentPageNumber
-}
-
-/**
- * 在双栏中定位到页面或区块，并同步双侧高亮。
- * @param target 页码、目录或块级导航目标。
- * @param behavior 滚动动画方式。
- * @returns 是否找到可定位元素。
- * @author zhenghq
- */
-function scrollToDocumentTarget(
-  target: DocumentNavigationTarget,
-  behavior: ScrollBehavior = 'smooth'
-): boolean {
-  const selectors = [`[data-page-id="${CSS.escape(target.pageId)}"]`, `.document-pdf-page[data-page-number="${target.pageNumber}"]`]
-  let found = false
-  for (const container of [sourceContent, translationContent]) {
-    const page = selectors.map((selector) => container.querySelector<HTMLElement>(selector))
-      .find((candidate): candidate is HTMLElement => Boolean(candidate))
-    if (!page) continue
-    const block = target.blockId
-      ? page.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(target.blockId)}"]`) ??
-        container.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(target.blockId)}"]`)
-      : null
-    const destination = block ?? page
-    destination.scrollIntoView({ block: 'start', behavior })
-    found = true
-  }
-  currentDocumentPageNumber = target.pageNumber
-  const tab = getActiveDocumentTab()
-  if (tab) tab.pageNumber = target.pageNumber
-  documentPageInput.value = String(target.pageNumber)
-  if (target.blockId) highlightDocumentBlock(target.blockId)
-  else clearDocumentBlockHighlight()
-  const total = latestSnapshot?.source?.pages.length ?? latestSnapshot?.translation?.pages.length ?? 1
-  documentPagePreviousButton.disabled = target.pageNumber <= 1
-  documentPageNextButton.disabled = target.pageNumber >= total
-  if (behavior === 'instant') scheduleCurrentDocumentPageUpdate()
-  scheduleDocumentViewerStatePersist()
-  return found
-}
-
-/**
- * 在双栏中高亮指定稳定区块。
- * @param blockId 待高亮区块标识。
- * @returns 无返回值。
- * @author zhenghq
- */
-function highlightDocumentBlock(blockId: string): void {
-  // 高亮新区块只替换 DOM 标记，不能先清除随后还要写入 Tab 的持久化锚点。
-  clearDocumentBlockDomHighlight()
-  activeDocumentBlockId = blockId
-  const tab = getActiveDocumentTab()
-  if (tab) tab.activeBlockId = blockId
-  for (const container of [sourceContent, translationContent]) {
-    const blocks = container.querySelectorAll<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`)
-    for (const block of blocks) {
-      block.classList.add('document-block-active')
-      // 双引号属性文本便于调试工具直接搜索活动区块标记。
-      block.setAttribute("data-active-block", "true")
-    }
-  }
-  scheduleDocumentViewerStatePersist()
-}
-
-/**
- * 清除双栏中的区块高亮及活动区块标记。
- * @returns 无返回值。
- * @author zhenghq
- */
-function clearDocumentBlockHighlight(): void {
-  const tab = getActiveDocumentTab()
-  if (tab) tab.activeBlockId = null
-  clearDocumentBlockDomHighlight()
-}
-
-/**
- * 仅清除双栏 DOM 中的区块高亮及活动区块标记，保留 Tab 的持久化锚点。
- * @returns 无返回值。
- * @author zhenghq
- */
-function clearDocumentBlockDomHighlight(): void {
-  for (const container of [sourceContent, translationContent]) {
-    for (const block of container.querySelectorAll<HTMLElement>('.document-block-active')) {
-      block.classList.remove('document-block-active')
-      block.removeAttribute('data-active-block')
-    }
-  }
-  activeDocumentBlockId = null
-}
-
-/**
- * 从当前文档模型生成目录项，优先使用显式目录区块，其次使用标题与页面标题。
- * @returns 去重后的目录项。
- * @author zhenghq
- */
-function buildDocumentTocEntries(): DocumentTocEntry[] {
-  const model = latestSnapshot?.source ?? latestSnapshot?.translation
-  if (!model) return []
-  const entries: DocumentTocEntry[] = []
-  const seen = new Set<string>()
-  for (const page of model.pages) {
-    for (const block of page.blocks) {
-      if (block.kind !== 'text') continue
-      const text = block.runs.map((run) => run.text).join('').trim()
-      if (!text) continue
-      const target = block.toc
-        ? resolveDocumentTocTarget(model, text, block.toc.pageNumber)
-        : block.role === 'heading' || block.role === 'subtitle'
-          ? { pageId: page.pageId, pageIndex: page.index, pageNumber: page.index + 1, blockId: block.blockId }
-          : null
-      if (!target || seen.has(text)) continue
-      seen.add(text)
-      entries.push({ title: text, target })
-    }
-  }
-  if (entries.length === 0) {
-    for (const page of model.pages) {
-      const title = page.title?.trim()
-      if (!title || seen.has(title)) continue
-      seen.add(title)
-      entries.push({
-        title,
-        target: { pageId: page.pageId, pageIndex: page.index, pageNumber: page.index + 1, blockId: null }
-      })
-    }
-  }
-  return entries
-}
-
-/**
- * 重新渲染目录列表并同步弹层状态。
- * @returns 无返回值。
- * @author zhenghq
- */
-function renderDocumentToc(): void {
-  const entries = buildDocumentTocEntries()
-  documentTocList.replaceChildren()
-  if (entries.length === 0) {
-    const empty = document.createElement('p')
-    empty.className = 'document-toc-empty'
-    empty.textContent = t('document.toc.empty')
-    documentTocList.append(empty)
-    return
-  }
-  for (const entry of entries) {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = 'document-toc-item'
-    button.setAttribute('role', 'option')
-    button.dataset.tocPage = String(entry.target.pageNumber)
-    button.textContent = entry.title
-    button.addEventListener('click', () => {
-      scrollToDocumentTarget(entry.target)
-      setDocumentTocOpen(false)
-    })
-    documentTocList.append(button)
-  }
-}
-
-/**
- * 打开或关闭章节目录弹层。
- * @param open 是否展开目录。
- * @param focusButton 关闭时是否把焦点返回目录按钮。
- * @returns 无返回值。
- * @author zhenghq
- */
-function setDocumentTocOpen(open: boolean, focusButton = false): void {
-  if (open) renderDocumentToc()
-  documentTocList.hidden = !open
-  documentTocButton.setAttribute('aria-expanded', String(open))
-  if (open) documentTocList.querySelector<HTMLButtonElement>('button')?.focus()
-  else if (focusButton) documentTocButton.focus()
-}
-
-/**
- * 跳转到指定页码；非法或越界输入恢复当前页码。
- * @param value 页码输入文本。
- * @returns 是否成功跳转。
- * @author zhenghq
- */
-function jumpToDocumentPage(value: string): boolean {
-  const model = latestSnapshot?.source ?? latestSnapshot?.translation
-  if (!model) {
-    documentPageInput.value = ''
-    return false
-  }
-  const pageNumber = parseDocumentPageNumber(value, model.pages.length)
-  const target = resolveDocumentPageJump(model, value)
-  if (pageNumber === null || !target) {
-    documentPageInput.value = String(currentDocumentPageNumber)
-    return false
-  }
-  return scrollToDocumentTarget(target, 'instant')
-}
-
-/**
- * 按当前可见页切换上一页或下一页。
- * @param offset 相对当前页的偏移量。
- * @returns 无返回值。
- * @author zhenghq
- */
-function stepDocumentPage(offset: number): void {
-  const model = latestSnapshot?.source ?? latestSnapshot?.translation
-  if (!model) return
-  const nextPage = Math.min(model.pages.length, Math.max(1, currentDocumentPageNumber + offset))
-  jumpToDocumentPage(String(nextPage))
-}
-
-/**
- * 将当前文档缩放到适合可用宽度。
- * @returns 无返回值。
- * @author zhenghq
- */
-function fitDocumentToWidth(): void {
-  const model = latestSnapshot?.source ?? latestSnapshot?.translation
-  const container = documentViewMode === 'source' ? sourceContent : translationContent
-  const renderedPage = container.querySelector<HTMLElement>('[data-page-id], .document-pdf-page[data-page-number]')
-  const availableWidth = documentPageContentWidth(container)
-  // PDF 源页和流式译文会先按容器宽度排版；使用当前渲染宽度除以用户缩放还原基准宽度，避免重复缩放。
-  const renderedWidth = renderedPage?.getBoundingClientRect().width ?? 0
-  const baseWidth = renderedWidth > 0 ? renderedWidth / documentZoom : model?.pages[0]?.width
-  setDocumentZoom(baseWidth ? resolveFitDocumentZoom(baseWidth, availableWidth) : 1)
-}
-
-/**
  * 切换原文与译文双面显示或仅译文单面显示；不中断正在执行的翻译任务。
  * @param nextMode 用户选择的预览方式。
  * @returns 无返回值。
@@ -6829,6 +6636,7 @@ function fitDocumentToWidth(): void {
  */
 function setDocumentViewMode(nextMode: DocumentViewMode): void {
   if (documentViewMode === nextMode) return
+  documentBlockActions.close()
   const layoutTabId = activeDocumentTabId
   const tab = getActiveDocumentTab()
   if (tab) tab.viewMode = nextMode
@@ -6846,6 +6654,8 @@ function setDocumentViewMode(nextMode: DocumentViewMode): void {
     })
   }
   scheduleDocumentViewerStatePersist()
+  // 单面/双面切换不会重绘正文，但会隐藏或显示译文栏，检索高亮需要按新布局重算。
+  documentSearch.refresh()
 }
 
 /**
@@ -6917,6 +6727,40 @@ async function initializePlatformCapability(): Promise<void> {
 }
 
 /**
+ * 初始化顶部设置菜单，同一时间只展开一个菜单，并支持点击空白处或按 Esc 关闭。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+function initializeDocumentToolbarMenus(): void {
+  const menus = Array.from(document.querySelectorAll<HTMLDetailsElement>('.document-toolbar-menu'))
+  if (menus.length === 0) return
+
+  for (const menu of menus) {
+    menu.addEventListener('toggle', () => {
+      if (!menu.open) return
+      for (const otherMenu of menus) {
+        if (otherMenu !== menu) otherMenu.open = false
+      }
+    })
+  }
+
+  document.addEventListener('pointerdown', (event) => {
+    const target = event.target
+    if (!(target instanceof Node)) return
+    if (menus.some((menu) => menu.contains(target))) return
+    for (const menu of menus) menu.open = false
+  })
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return
+    const openMenu = menus.find((menu) => menu.open)
+    if (!openMenu) return
+    openMenu.open = false
+    openMenu.querySelector<HTMLElement>('summary')?.focus()
+  })
+}
+
+/**
  * 初始化上传交互、拖放、键盘操作与窗口控制。
  * @returns 无返回值。
  * @author zhenghq
@@ -6926,8 +6770,14 @@ async function initializeDocumentWorkspace(): Promise<void> {
   await initializeWindowTitlebar()
   await initializePlatformCapability()
   await initializeDocumentLanguages()
+  initializeDocumentToolbarMenus()
   await restoreDocumentViewerState()
-  await loadDocumentTaskHistory()
+  await documentHistory.loadTaskHistory()
+  documentFileTabsPreviousButton.addEventListener('click', () => scrollDocumentTabs(-1))
+  documentFileTabsNextButton.addEventListener('click', () => scrollDocumentTabs(1))
+  documentWorkspaceTabs.addEventListener('scroll', updateDocumentTabScrollButtons)
+  window.addEventListener('resize', updateDocumentTabScrollButtons)
+  updateDocumentTabScrollButtons()
 
   dropZone.addEventListener('click', () => void chooseDocumentFiles())
   dropZone.addEventListener('keydown', (event) => {
@@ -6965,8 +6815,20 @@ async function initializeDocumentWorkspace(): Promise<void> {
   documentWorkbenchReplaceButton.addEventListener('click', () => void addDocumentFilesFromWorkbench())
   startButton.addEventListener('click', () => void startDocumentTranslation())
   cancelButton.addEventListener('click', () => void cancelDocumentTranslation())
-  exportButton.addEventListener('click', () => void exportTranslatedPdf())
+  documentExport.bindEvents()
+  documentManualEdit.bindEvents()
+  documentBlockActions.bindEvents()
+  documentSearch.bindEvents()
   retryButton.addEventListener('click', () => void retryFailedDocumentTranslation())
+  rerunButton.addEventListener('click', () => void rerunDocumentTranslation())
+  editUndoButton.addEventListener('click', () => {
+    documentManualEdit.undo()
+    refreshDocumentEditHistoryButtons()
+  })
+  editRedoButton.addEventListener('click', () => {
+    documentManualEdit.redo()
+    refreshDocumentEditHistoryButtons()
+  })
   partialExportRetryButton.addEventListener('click', () => {
     closePartialExportDialog(false)
     void retryFailedDocumentTranslation()
@@ -6980,46 +6842,6 @@ async function initializeDocumentWorkspace(): Promise<void> {
   partialExportDialog.addEventListener('close', () => {
     // 点击遮罩等原生关闭路径不会经过按钮；统一按取消处理，避免导出 Promise 悬挂。
     if (resolvePartialExportConfirmation) closePartialExportDialog(false)
-  })
-  exportLayoutTranslation.addEventListener('change', () => {
-    if (exportLayoutTranslation.checked) selectedDocumentExportLayout = 'translation'
-  })
-  exportLayoutBilingual.addEventListener('change', () => {
-    if (exportLayoutBilingual.checked) selectedDocumentExportLayout = 'bilingual'
-  })
-  exportConfirmButton.addEventListener('click', () => void confirmDocumentExport())
-  exportRetryButton.addEventListener('click', () => {
-    closeDocumentExportDialog()
-    void retryFailedDocumentTranslation()
-  })
-  exportCancelButton.addEventListener('click', () => {
-    const target = documentExportTarget
-    if (documentExportInFlight && target) {
-      void window.api.cancelDocumentExport(target.jobId, target.generation)
-      exportCancelButton.disabled = true
-      return
-    }
-    closeDocumentExportDialog()
-  })
-  exportOpenFolderButton.addEventListener('click', () => {
-    const target = documentExportTarget
-    if (target) void window.api.openDocumentExportFolder(target.jobId, target.generation)
-  })
-  exportDialog.addEventListener('cancel', (event) => {
-    event.preventDefault()
-    if (documentExportInFlight) {
-      const target = documentExportTarget
-      if (target) void window.api.cancelDocumentExport(target.jobId, target.generation)
-      exportCancelButton.disabled = true
-      return
-    }
-    closeDocumentExportDialog()
-  })
-  exportDialog.addEventListener('close', () => {
-    if (!documentExportInFlight) {
-      documentExportTarget = null
-      documentExportSaved = false
-    }
   })
   sourceLanguageSelect.addEventListener('change', () => void retranslateDocumentAfterLanguageChange())
   targetLanguageSelect.addEventListener('change', () => void retranslateDocumentAfterLanguageChange())
@@ -7039,27 +6861,18 @@ async function initializeDocumentWorkspace(): Promise<void> {
       tab.ocrDisplayMode = nextMode
       ocrDisplayMode = nextMode
       syncOcrDisplayModeControls()
-      // 展示方式改变即代表新的执行流程：先中断旧任务，再清空旧进度和预览。
-      if (tab.startInFlight || tab.pendingOcrModeRestart) {
-        // reset 会清空 expectedJobId；必须在重置前捕获旧任务，确保迟到任务仍可取消并释放。
-        const jobId = tab.activeJobId ?? tab.expectedJobId
-        const jobGeneration = tab.generation
-        tab.pendingOcrModeRestart = true
-        tab.pendingLanguageRetranslation = false
-        refreshActiveTabMirror(tab)
-        resetDocumentRunForModeSwitch(tab)
-        // 若启动请求已创建任务但尚未返回，这里先尝试取消；finally 会再次按最新 jobId 兜底。
-        void cancelDocumentJob(jobId, jobGeneration)
+      // 本地展示立即切换；主进程只在旧任务终态后复用已解析源模型，不再取消或整篇重跑。
+      tab.pendingOcrModeTarget = nextMode
+      if (tab.id === activeDocumentTabId) refreshActiveTabMirror(tab)
+      renderDocumentTabs()
+      if (!(tab.activeJobId ?? tab.expectedJobId)) {
+        // 尚未创建任务的文件没有可复用源模型，按目标模式正常启动首次任务。
+        tab.pendingOcrModeTarget = null
+        if (tab.id === activeDocumentTabId) refreshActiveTabMirror(tab)
+        await startDocumentTabTranslation(tab)
         return
       }
-      // reset 会清空 expectedJobId；正常切换也必须先保存旧任务标识，避免资源泄漏。
-      const jobId = tab.activeJobId ?? tab.expectedJobId
-      const jobGeneration = tab.generation
-      await cancelDocumentJob(jobId, jobGeneration)
-      if (!documentTabs.includes(tab) || tab.ocrDisplayMode !== nextMode) return
-      if (jobId) await releaseDocumentJob(jobId)
-      resetDocumentRunForModeSwitch(tab)
-      await startDocumentTabTranslation(tab)
+      void maybeSwitchDocumentOcrMode(tab)
     })
   }
   syncOcrDisplayModeControls()
@@ -7076,57 +6889,36 @@ async function initializeDocumentWorkspace(): Promise<void> {
   syncDocumentViewModeControls()
   syncDocumentScrollSyncControl()
   applyDocumentZoom(documentZoom)
-  setDocumentTocOpen(false)
+  documentNavigation.bindEvents()
   documentSyncScrollButton.addEventListener('click', () => {
     setDocumentScrollSync(!documentScrollSyncEnabled)
   })
-  documentPageInput.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault()
-      jumpToDocumentPage(documentPageInput.value)
-      return
-    }
-    if (event.key !== 'Escape') return
-    event.preventDefault()
-    documentPageInput.value = String(currentDocumentPageNumber)
-    documentPageInput.blur()
-  })
-  documentPageInput.addEventListener('change', () => jumpToDocumentPage(documentPageInput.value))
-  documentPagePreviousButton.addEventListener('click', () => stepDocumentPage(-1))
-  documentPageNextButton.addEventListener('click', () => stepDocumentPage(1))
-  documentTocButton.addEventListener('click', () => setDocumentTocOpen(documentTocList.hidden))
-  documentTocButton.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || documentTocList.hidden) return
-    event.preventDefault()
-    setDocumentTocOpen(false, true)
-  })
-  documentTocList.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return
-    event.preventDefault()
-    setDocumentTocOpen(false, true)
-  })
-  documentZoomOutButton.addEventListener('click', () => stepDocumentZoom(-0.1))
-  documentZoomInButton.addEventListener('click', () => stepDocumentZoom(0.1))
-  documentZoomResetButton.addEventListener('click', () => setDocumentZoom(1))
-  documentZoomFitButton.addEventListener('click', fitDocumentToWidth)
-  documentFileHistory = readDocumentFileHistory()
-  renderDocumentHistory()
+  documentHistory.initialize()
   // 订阅任务进度前先同步当前 OCR 展示模式，确保启动期间切换模式时旧事件不会污染新状态。
   syncOcrDisplayModeControls()
   window.api.onDocumentProgress((snapshot) => { routeDocumentSnapshot(snapshot, false) })
   window.api.onDocumentExportProgress((progress) => {
-    updateDocumentExportProgress(progress)
+    documentExport.updateProgress(progress)
   })
   window.api.onDocumentBlockTranslated((update: DocumentWorkspaceTranslationUpdate) => {
     const tab = findDocumentTabByTranslationUpdate(update)
-    const snapshot = tab?.snapshot
-    if (!tab || !snapshot || snapshot.jobId !== update.jobId || snapshot.generation !== update.generation) return
+    if (!tab) return
+    if (tab.pendingModeSwitchGeneration === update.generation) {
+      // 模式切换确认前的新代际增量先并入缓冲快照，避免污染旧代际模型。
+      const buffered = tab.pendingModeSwitchSnapshot
+      if (!buffered || buffered.jobId !== update.jobId || buffered.generation !== update.generation) return
+      const nextBuffered = applyDocumentWorkspaceTranslationUpdate(buffered, update)
+      if (nextBuffered !== buffered) tab.pendingModeSwitchSnapshot = nextBuffered
+      return
+    }
+    const snapshot = tab.snapshot
+    if (!snapshot || snapshot.jobId !== update.jobId || snapshot.generation !== update.generation) return
     const next = applyDocumentWorkspaceTranslationUpdate(snapshot, update)
     if (next === snapshot) return
-    updateDocumentTabSnapshot(tab, next)
+    const applied = updateDocumentTabSnapshot(tab, next)
     if (tab.id !== activeDocumentTabId) return
     refreshActiveTabMirror(tab)
-    scheduleSnapshotRenderForTab(tab, next)
+    scheduleSnapshotRenderForTab(tab, applied)
     scheduleDocumentViewerStatePersist()
   })
   // 重试按钮会随增量重绘被替换，使用文档级事件委托保证始终响应最新按钮。
@@ -7170,77 +6962,10 @@ async function initializeDocumentWorkspace(): Promise<void> {
     revokeAssetUrls()
     releaseHtmlPreviewUrl()
   })
-  historyButton.addEventListener('click', () => setDocumentHistoryOpen(historyPopover.hidden))
-  documentHistoryClearButton.addEventListener('click', () => {
-    setDocumentHistoryConfirmation({ kind: 'clear' }, documentHistoryClearButton)
-  })
-  documentHistoryConfirmDelete.addEventListener('click', () => void confirmDocumentHistoryAction())
-  documentHistoryConfirmCancel.addEventListener('click', () => closeDocumentHistoryConfirmation())
-  documentHistoryConfirmDialog.addEventListener('cancel', (event) => {
-    event.preventDefault()
-    closeDocumentHistoryConfirmation()
-  })
-  documentHistoryConfirmDialog.addEventListener('close', () => {
-    // 原生关闭路径只清理待确认状态；焦点由显式按钮或 cancel 路径恢复，避免重复 focus。
-    if (pendingDocumentHistoryAction) closeDocumentHistoryConfirmation(false)
-  })
-  documentHistorySearch.addEventListener('input', renderDocumentHistory)
-  documentHistorySearch.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      const firstEntry = visibleDocumentHistory[0]
-      if (firstEntry) {
-        event.preventDefault()
-        void openDocumentHistoryEntry(firstEntry)
-      }
-      return
-    }
-    if (event.key !== 'ArrowDown') return
-    event.preventDefault()
-    documentHistoryList.querySelector<HTMLButtonElement>('.document-history-item')?.focus()
-  })
-  documentHistoryList.addEventListener('click', (event) => {
-    const deleteButton = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-history-action="delete"]')
-    if (!deleteButton) return
-    // 删除按钮与整行打开按钮分开渲染，按列表索引找回任务或文件历史条目。
-    const entry = visibleDocumentHistory[Number(deleteButton.dataset.historyIndex)]
-    if (entry) setDocumentHistoryConfirmation({ kind: 'delete', entry }, deleteButton)
-  })
-  documentHistoryList.addEventListener('keydown', (event) => {
-    const item = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-history-action]')
-    if (!item) return
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-    event.preventDefault()
-    // 上下键在整行打开按钮之间移动；X 删除按钮通过 Tab 单独访问，避免误触删除。
-    const items = Array.from(documentHistoryList.querySelectorAll<HTMLButtonElement>('.document-history-item'))
-    const currentIndex = items.indexOf(item as HTMLButtonElement)
-    if (currentIndex < 0) return
-    const nextIndex = event.key === 'Home'
-      ? 0
-      : event.key === 'End'
-        ? items.length - 1
-        : (currentIndex + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
-    items[nextIndex]?.focus()
-  })
-  document.addEventListener('click', (event) => {
-    if (historyPopover.hidden || historyPopover.contains(event.target as Node) || historyButton.contains(event.target as Node)) return
-    setDocumentHistoryOpen(false)
-  })
-  document.addEventListener('click', (event) => {
-    if (documentTocList.hidden ||
-      documentTocList.contains(event.target as Node) ||
-      documentTocButton.contains(event.target as Node)) return
-    setDocumentTocOpen(false)
-  })
-  document.addEventListener('keydown', (event) => {
-    // 确认框打开时由原生 cancel 处理 Escape，避免同时关闭其背后的历史面板。
-    if (event.key === 'Escape' && !historyPopover.hidden && !documentHistoryConfirmDialog.open) {
-      event.preventDefault()
-      setDocumentHistoryOpen(false, true)
-    }
-  })
+  documentHistory.bindEvents()
   localeRuntime.onLocaleChanged(() => {
     renderSelectionState()
-    renderDocumentHistory()
+    documentHistory.render()
     if (currentSettings) {
       populateDocumentLanguages(currentSettings, sourceLanguageSelect.value, targetLanguageSelect.value)
     }

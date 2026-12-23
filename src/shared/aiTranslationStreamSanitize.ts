@@ -1,4 +1,9 @@
 import { sanitizeAiTranslation } from './aiTranslationSanitize'
+import {
+  isWrongTargetLanguage,
+  shouldHoldForLanguageGuard,
+  type AiTranslationLanguageGuard
+} from './aiTranslationLanguageGuard'
 
 /** 可能作为工具调用起始的已知关键字。 */
 const TOOL_KEYWORDS = [
@@ -53,8 +58,36 @@ function findUnstableStart(raw: string): number {
   const tool = findPartialToolCallStart(raw)
   if (tool !== null) candidates.push(tool)
 
+  const image = findImageGenerationStart(raw)
+  if (image !== null) candidates.push(image)
+
   if (candidates.length === 0) return raw.length
   return Math.min(...candidates)
+}
+
+/**
+ * 查找可能构成图片生成结果的尾部片段，避免在完整结果到达前展示图片地址。
+ * @param raw 到目前为止累积的原始文本。
+ * @returns 需要暂存的起点；不存在图片生成结果时返回 null。
+ * @author zhenghq
+ */
+function findImageGenerationStart(raw: string): number | null {
+  const lineStart = raw.lastIndexOf('\n') + 1
+  const line = raw.slice(lineStart)
+  const trimmed = line.trimStart()
+  if (!trimmed) return null
+  const offset = lineStart + (line.length - trimmed.length)
+
+  // Markdown 图片尚未闭合时，先暂存整行，防止图片地址短暂显示。
+  if (trimmed.startsWith('![') && !/!\[[^\]]*\]\([^)]*\)/u.test(trimmed)) return offset
+
+  // 图片生成说明与 URL 都可能跨网络片段，完整结束前不输出。
+  if (/^(?:图片|图像|照片|插图|海报)?\s*(?:已|成功)?\s*(?:生成|创建|绘制)/u.test(trimmed)) return offset
+  if (/^(?:generated|created|rendered|here\s+is)\b/iu.test(trimmed)) return offset
+
+  // 独立的图片 URL 需要等待整行完成，才能判断是否只是图片地址。
+  if (/^https?:\/\/\S+$/iu.test(trimmed)) return offset
+  return null
 }
 
 /**
@@ -203,6 +236,13 @@ export class AiTranslationStreamSanitizer {
   private emitted = ''
 
   /**
+   * 创建流式译文净化器。
+   * @param guard 可选的源文与语言方向，用于结束前校验模型是否返回了错误目标语言。
+   * @author zhenghq
+   */
+  constructor(private readonly guard?: AiTranslationLanguageGuard) {}
+
+  /**
    * 追加一段原始流式文本并返回新增的安全译文片段。
    * @param chunk 原始流式文本片段。
    * @returns 本次可以安全展示的新增译文；尚未稳定时返回空字符串。
@@ -220,8 +260,9 @@ export class AiTranslationStreamSanitizer {
    */
   finish(): string {
     const cleaned = sanitizeAiTranslation(this.raw)
-    this.emitted = cleaned
-    return cleaned
+    const guarded = this.guard && isWrongTargetLanguage(cleaned, this.guard) ? '' : cleaned
+    this.emitted = guarded
+    return guarded
   }
 
   /**
@@ -231,7 +272,12 @@ export class AiTranslationStreamSanitizer {
    */
   private flushStable(): string {
     const stableRaw = this.raw.slice(0, findUnstableStart(this.raw))
-    const cleaned = sanitizeAiTranslation(stableRaw)
+    const rawCleaned = sanitizeAiTranslation(stableRaw)
+    // 目标语言校验依赖完整输出；未结束前保持原有增量展示，结束时再校正或清空。
+    const cleaned = this.guard && (
+      isWrongTargetLanguage(rawCleaned, this.guard) ||
+      shouldHoldForLanguageGuard(rawCleaned, this.guard)
+    ) ? '' : rawCleaned
     if (!cleaned.startsWith(this.emitted)) {
       // 净化结果发生回退时以最新稳定结果为准，避免输出过期片段。
       this.emitted = cleaned

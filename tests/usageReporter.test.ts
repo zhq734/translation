@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import type { SendMailOptions, SentMessageInfo, Transporter } from 'nodemailer'
 import {
   buildReportBody,
@@ -8,8 +13,8 @@ import {
   type UsageReportEnvironment
 } from '../src/main/usageReporter.ts'
 import { resolveIpLocation } from '../src/main/ipLocation.ts'
-import { formatLocaleDate } from '../src/main/localeFormat.ts'
-import type { UsageStatsData } from '../src/main/usageStats.ts'
+import { formatLocaleDate, localeFieldSeparator } from '../src/main/localeFormat.ts'
+import { normalizeUsageTargetLanguage, UsageStatsStore, type UsageStatsData } from '../src/main/usageStats.ts'
 import { tForTest, translatorForTest } from './helpers/i18n.ts'
 
 /** 测试用统计快照。 */
@@ -77,13 +82,44 @@ test('邮件正文应包含系统、版本与昨日和今日快照', () => {
   assert.match(body, new RegExp(`${tForTest('zh-CN', 'usage.provider.google')}：3`, 'u'))
 })
 
+test('日报分开列出各使用渠道以及实际目标语言，兼容旧 OCR 计数', () => {
+  const detailed: UsageStatsData = {
+    ...stats,
+    days: {
+      ...stats.days,
+      '2026-08-31': {
+        channels: { selection: 3, manual: 2, document: 1, capture: 4, screenshot: 2, subtitle: 1, subtitleTranslation: 5 },
+        providers: { ai: 2 },
+        targetLanguages: {
+          selection: { en: 2, ja: 1 },
+          manual: { fr: 2, 'en-x-private': 8 },
+          document: { en: 1 },
+          screenshot: { 'zh-Hans': 2 },
+          subtitleTranslation: { ja: 5 }
+        }
+      }
+    }
+  }
+  const body = buildReportBody(detailed, environment, '2026-08-31', '2026-08-30')
+  assert.match(body, /划词翻译：3 次\n\s+目标语言：英语 \(en\) × 2；日语 \(ja\) × 1/u)
+  assert.match(body, /手动翻译：2 次\n\s+目标语言：法语 \(fr\) × 2/u)
+  assert.match(body, /文档翻译：1 次\n\s+目标语言：英语 \(en\) × 1/u)
+  assert.match(body, /截图：4 次\n\s+• OCR 翻译：2 次\n\s+目标语言：.+ \(zh-Hans\) × 2/u)
+  assert.match(body, /实时字幕会话：1 次\n\s+• 字幕翻译段落：5 次\n\s+目标语言：日语 \(ja\) × 5/u)
+  assert.match(body, /快捷键翻译：0 次/u)
+  assert.doesNotMatch(body, /en-x-private/u)
+  const legacy = buildReportBody(stats, environment, '2026-08-31', '2026-08-30')
+  assert.match(legacy, /截图：0 次\n\s+• OCR 翻译：3 次/u)
+})
+
 test('统计日报应按界面语言生成英文正文与复数', () => {
   const body = buildReportBody(
     {
       days: {
         '2026-08-31': {
           channels: { selection: 1, webpage: 2 },
-          providers: { ai: 1 }
+          providers: { ai: 1 },
+          targetLanguages: { selection: { fr: 1 } }
         }
       },
       report: { lastSentDate: null }
@@ -96,10 +132,71 @@ test('统计日报应按界面语言生成英文正文与复数', () => {
   )
 
   assert.match(body, /Daily Usage Report/u)
-  assert.match(body, /Selection translation: 1 time/u)
+  assert.match(body, /Selection translation: 1 time\n\s+Target languages: French \(fr\) × 1/u)
   assert.match(body, /Web page translation: 2 times/u)
   assert.match(body, /AI translation: 1 time/u)
-  assert.match(body, /No translation activity recorded for this day/u)
+  assert.match(body, /No activity recorded for this day/u)
+})
+
+test('真实上报入口区分手动、快捷键与划词，并发只发送一次且失败可重试', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'usage-reporter-test-'))
+  const file = join(directory, 'usage-stats.json')
+  const sent: SendMailOptions[] = []
+  const ts: typeof import('typescript') = createRequire(`${process.cwd()}/package.json`)('typescript')
+  const exports: typeof import('../src/main/usageReporter.ts') = {} as never
+  try {
+    const code = ts.transpileModule(readFileSync('src/main/usageReporter.ts', 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+    }).outputText
+    runInNewContext(code, {
+      exports, process,
+      /** 提供隔离的上报依赖。 @param id 模块名。 @returns 模拟依赖。 @author zhenghq */
+      require: (id: string) => {
+        switch (id) {
+          case 'node:fs': return { existsSync: (path: string) => path.endsWith('usage-report-config.json'), readFileSync: () => JSON.stringify(config) }
+          case 'node:path': return { join }
+          case 'node:os': return { release: () => 'test' }
+          case '../shared/i18n/index.ts': return { createTranslator: translatorForTest }
+          case './localeFormat.ts': return { formatLocaleDate, localeFieldSeparator, detectMainProcessLocale: () => 'zh-CN' }
+          case './ipLocation.ts': return { resolvePublicIpAddress: async () => null }
+          case './usageStats.ts': return { normalizeUsageTargetLanguage, UsageStatsStore }
+          case 'electron': return { app: { getPath: () => directory, getAppPath: () => directory, getVersion: () => 'test' } }
+          case 'nodemailer': return { createTransport: () => ({
+            /** 记录邮件并模拟第一次发送失败。 @param mail 待发送邮件。 @returns 发送完成的 Promise。 @author zhenghq */
+            async sendMail(mail: SendMailOptions) {
+              sent.push(mail)
+              if (sent.length === 1) throw new Error('模拟发送失败')
+            }
+          }) }
+          default: throw new Error(`未批准依赖：${id}`)
+        }
+      }
+    })
+    const first = exports.maybeSendUsageReport()
+    const concurrent = exports.maybeSendUsageReport()
+    exports.recordTranslationUsage('manual', 'ai', 'JA')
+    exports.recordTranslationUsage('ocr', 'google', 'FR')
+    exports.recordTranslationUsage('hotkey', 'ai', 'EN')
+    exports.recordTranslationUsage('selection', 'ai', 'ZH')
+    exports.recordWebPageUsage('microsoft', 'KO')
+    await Promise.all([first, concurrent])
+    assert.equal(sent.length, 1)
+    const failed: UsageStatsData = JSON.parse(readFileSync(file, 'utf8'))
+    assert.equal(failed.report.lastSentDate, null)
+    assert.deepEqual(Object.values(failed.days)[0], {
+      channels: { manual: 1, screenshot: 1, hotkey: 1, selection: 1, webpage: 1 },
+      providers: { ai: 3, google: 1, microsoft: 1 },
+      targetLanguages: { manual: { ja: 1 }, screenshot: { fr: 1 }, hotkey: { en: 1 }, selection: { zh: 1 }, webpage: { ko: 1 } }
+    })
+
+    await exports.maybeSendUsageReport()
+    await exports.maybeSendUsageReport()
+    assert.equal(sent.length, 2)
+    assert.match(String(sent[1]?.text), /网页翻译：1 次\n\s+目标语言：韩语 \(ko\) × 1/u)
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).report.lastSentDate, Object.keys(failed.days)[0])
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 })
 
 test('邮件正文应包含访问公网 IP 与归属地信息', () => {

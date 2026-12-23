@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "components": [
+    {
+      "id": "paddle-models",
+      "license": "MIT",
+      "version": "v1-953c8444a7edfae4",
+      "files": [
+        {
+          "path": "ch_PP-OCRv4_det_infer.onnx",
+          "size": 4745517,
+          "sha256": "30a86f5731181461d08021402766601e4302a9b9b9666be8aff402696339cdff",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/paddle-models-v1-953c8444a7edfae4-ch_PP-OCRv4_det_infer.onnx"
+        },
+        {
+          "path": "ch_PP-OCRv4_rec_infer.onnx",
+          "size": 10822323,
+          "sha256": "06b3e6af6c59a1ba5d53790ed8c2e4b2de389870b6cf5a97f349f3412cb269c0",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/paddle-models-v1-953c8444a7edfae4-ch_PP-OCRv4_rec_infer.onnx"
+        },
+        {
+          "path": "ppocr_keys_v1.txt",
+          "size": 26249,
+          "sha256": "28b2362ad4ab2dc38769aa72feb535e3a9ddb3fd2a7585a05920e6393b1dc7f7",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/paddle-models-v1-953c8444a7edfae4-ppocr_keys_v1.txt"
+        },
+        {
+          "path": "GUTEN-OCR-LICENSE.txt",
+          "size": 1082,
+          "sha256": "715b88cbf2514d594f2add74b68fdffe1db20e57a8a5b3ce4bdaf6cec97075db",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/paddle-models-v1-953c8444a7edfae4-GUTEN-OCR-LICENSE.txt"
+        }
+      ]
+    },
+    {
+      "id": "pdf-font",
+      "license": "OFL-1.1",
+      "version": "v1-dbc181b92b970773",
+      "files": [
+        {
+          "path": "NotoSansSC-Regular.ttf",
+          "size": 10540644,
+          "sha256": "450625c8d46ab3df97b7904ded955ec2746d17ec76740cb1e91d1ba63a0f89af",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-font-v1-dbc181b92b970773-NotoSansSC-Regular.ttf"
+        },
+        {
+          "path": "OFL.txt",
+          "size": 4301,
+          "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-font-v1-dbc181b92b970773-OFL.txt"
+        }
+      ]
+    }
+  ]
+}

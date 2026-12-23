@@ -161,6 +161,23 @@ test('Edge 中英混排应按长度分段但始终保留主音色语言且不丢
   assert.equal(segments.map((segment) => segment.text).join(''), text)
 })
 
+test('Edge 不应把连续句末标点、网址或小数拆成独立请求', () => {
+  assert.deepEqual(
+    splitSpeechSegmentsWithSingleVoice('Really?! See example.com/search?q=3.14. 好的？！收到。', 'EN')
+      .map((chunk) => chunk.text),
+    ['Really?!', 'See example.com/search?q=3.14.', '好的？！', '收到。']
+  )
+})
+
+/** 验证纯标点片段被过滤，数字和已有的句末标点边界保留；无参数、无返回值。@author zhenghq */
+test('Edge 应跳过纯标点行和长度切分产生的纯标点尾段，并保留数字', () => {
+  assert.deepEqual(
+    splitSpeechSegmentsWithSingleVoice('---\n1234!!!!\n42', 'EN', 4).map((chunk) => chunk.text),
+    ['1234!', '42']
+  )
+  assert.deepEqual(splitSpeechSegmentsWithSingleVoice('？！\n…', 'auto'), [])
+})
+
 test('纯中文和纯英文文本应保持单段语言且明确语言优先于脚本判断', () => {
   assert.deepEqual(splitSpeechSegments('这是中文。', 'auto'), [
     { text: '这是中文。', language: 'ZH' }

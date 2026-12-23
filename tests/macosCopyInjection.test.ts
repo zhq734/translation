@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMainSource } from './helpers/mainSource.ts'
 
 /**
  * 校验 macOS 模拟复制脚本不再调用 CGEventSourceKeyState。
@@ -21,7 +22,7 @@ test('macOS 模拟复制脚本不应调用可能无限阻塞的 CGEventSourceKey
  */
 test('macOS 模拟复制应带脚本超时并从快捷键入口接收 Command 键状态', () => {
   const captureSource = readFileSync('src/main/capture.ts', 'utf8')
-  const mainSource = readFileSync('src/main/index.ts', 'utf8')
+  const mainSource = readMainSource()
 
   assert.equal(captureSource.includes('MACOS_COPY_SCRIPT_TIMEOUT_MS'), true)
   assert.equal(captureSource.includes('getKeyState'), false)
@@ -112,6 +113,47 @@ test('未启用复制事件观测时不得输出未观测诊断', () => {
     ),
     '超时日志不得把未知状态打印为 false'
   )
+})
+
+/**
+ * 校验同一轮多次注入只初始化一次观测状态，后续结果必须累计 OR。
+ * 第一次已观测到事件后，第二次观测窗口漏掉事件不得把整体状态覆写回 false。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('同一轮多次复制注入的观测状态必须累计保留', () => {
+  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const captureStart = source.indexOf('async function captureByCopy(')
+  const captureEnd = source.indexOf('/**\n * 捕获当前选中文字', captureStart)
+  const captureSource = source.slice(captureStart, captureEnd)
+
+  assert.match(
+    captureSource,
+    /if \(syntheticCopyObserved === undefined\)\s*\{\s*syntheticCopyObserved = false\s*\}/u,
+    '只允许在首次登记观测时把状态初始化为 false'
+  )
+  assert.match(
+    captureSource,
+    /syntheticCopyObserved = \(await expectation\.finish\(\)\) \|\| syntheticCopyObserved === true/u,
+    '后续观测结果必须与已观测状态做累计 OR'
+  )
+})
+
+/**
+ * 校验 AX helper 明确报告 APIDisabled 时，复制兜底最终必须保留独立失败原因。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('AX 接口禁用应在复制兜底失败时保留 api-disabled 原因', () => {
+  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const captureStart = source.indexOf('async function captureByCopy(')
+  const captureEnd = source.indexOf('/**\n * 捕获当前选中文字', captureStart)
+  const captureSource = source.slice(captureStart, captureEnd)
+
+  assert.match(captureSource, /native\?\.reason === 'api-disabled'/u,
+    '必须从 AX helper 结果识别 APIDisabled')
+  assert.match(captureSource, /apiDisabledDetected \? 'api-disabled' : 'timeout'/u,
+    '复制兜底失败时必须优先返回 api-disabled')
 })
 
 /**

@@ -1,0 +1,210 @@
+/* 原按钮保留尺寸、命中区与焦点描边；仅该按钮退出标题栏拖拽。@author zhenghq */
+#settings-brand-egg {
+  -webkit-app-region: no-drag;
+  position: relative;
+  flex: none;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  appearance: none;
+  font-weight: inherit;
+  line-height: 1;
+  overflow: visible;
+  transition: none;
+}
+
+#settings-brand-egg:has(> .settings-brand-egg-surface) {
+  background: transparent;
+}
+
+/* 底牌与原字共用绘制层，弹跳不改变真实按钮的位置。@author zhenghq */
+.settings-brand-egg-surface {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: var(--accent-soft);
+  transform-origin: center bottom;
+  pointer-events: none;
+}
+
+/* 冲击环和四枚微小光屑独立于文字，均不响应指针。@author zhenghq */
+#settings-brand-egg::before,
+#settings-brand-egg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+#settings-brand-egg::before {
+  border: 1px solid var(--focus-outline);
+}
+
+#settings-brand-egg::after {
+  inline-size: 2px;
+  block-size: 2px;
+  color: var(--button-bg);
+  box-shadow: -13px -3px currentColor, 14px -7px currentColor,
+    23px 5px currentColor, -5px 16px currentColor;
+}
+
+/* 笔画以绝对定位叠在原字上，可向标题栏下方绘制。@author zhenghq */
+.settings-brand-egg-splinters {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  inline-size: 1em;
+  block-size: 1em;
+  margin: auto;
+  pointer-events: none;
+  visibility: hidden;
+  overflow: visible;
+  color: inherit;
+  font: inherit;
+}
+
+.settings-brand-egg-splinters > span > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: inherit;
+  clip-path: var(--glyph-clip);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #settings-brand-egg[data-brand-egg-effect='press'] .settings-brand-egg-surface {
+    animation: settings-brand-egg-press var(--settings-brand-egg-duration) ease-out both;
+  }
+
+  #settings-brand-egg[data-brand-egg-effect='bounce'] .settings-brand-egg-surface {
+    --brand-egg-landing: 16px;
+    animation: settings-brand-egg-bounce var(--settings-brand-egg-duration) both;
+  }
+
+  #settings-brand-egg[data-brand-egg-effect='burst'] .settings-brand-egg-surface {
+    transform-origin: center;
+    animation: settings-brand-egg-charge var(--settings-brand-egg-duration) ease-in-out both;
+  }
+
+  #settings-brand-egg[data-brand-egg-effect='burst'] .settings-brand-egg-glyph {
+    animation: settings-brand-egg-swap var(--settings-brand-egg-duration) ease-in-out both;
+  }
+
+  #settings-brand-egg[data-brand-egg-effect='burst'] .settings-brand-egg-splinters {
+    visibility: visible;
+    animation: settings-brand-egg-burst var(--settings-brand-egg-duration) ease-in-out both;
+  }
+
+  #settings-brand-egg[data-brand-egg-effect='burst']::before {
+    animation: settings-brand-egg-ring var(--settings-brand-egg-duration) ease-out both;
+  }
+
+  #settings-brand-egg[data-brand-egg-effect='burst']::after {
+    animation: settings-brand-egg-spark var(--settings-brand-egg-duration) ease-out both;
+  }
+
+  #settings-brand-egg[data-brand-egg-effect='burst'] .settings-brand-egg-splinters > span > span {
+    transform-origin: center;
+    animation: settings-brand-egg-stroke var(--settings-brand-egg-duration) linear both,
+      settings-brand-egg-recall calc(var(--settings-brand-egg-duration) * 0.23) cubic-bezier(0.5, 0, 0.24, 1)
+      calc(var(--settings-brand-egg-duration) * 0.58 + var(--brand-egg-stroke-lag)) forwards;
+  }
+}
+
+@keyframes settings-brand-egg-press {
+  0%, 100% { transform: none; }
+  30% { transform: scale(1.06, 0.84); }
+}
+
+/* 前两次向下落地，第三次直接落回原位；上升减速、下落加速。@author zhenghq */
+@keyframes settings-brand-egg-bounce {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.55, 0.06, 0.84, 0.27); }
+  6% { transform: translate(0px, var(--brand-egg-landing)) scale(1.22, 0.72); animation-timing-function: ease-out; }
+  9% { transform: translate(0px, var(--brand-egg-landing)) scale(0.85, 1.17); animation-timing-function: cubic-bezier(0.12, 0.58, 0.28, 1); }
+  19% { transform: translate(3px, -7px) scale(1); animation-timing-function: cubic-bezier(0.52, 0, 0.91, 0.42); }
+  31% { transform: translate(6px, var(--brand-egg-landing)) scale(1.2, 0.74); animation-timing-function: ease-out; }
+  35% { transform: translate(6px, var(--brand-egg-landing)) scale(0.87, 1.15); animation-timing-function: cubic-bezier(0.12, 0.58, 0.28, 1); }
+  45% { transform: translate(3px, -2px) scale(1); animation-timing-function: cubic-bezier(0.52, 0, 0.91, 0.42); }
+  57% { transform: translate(0px, var(--brand-egg-landing)) scale(1.17, 0.77); animation-timing-function: ease-out; }
+  62% { transform: translate(0px, var(--brand-egg-landing)) scale(0.9, 1.12); animation-timing-function: cubic-bezier(0.12, 0.58, 0.28, 1); }
+  72% { transform: translate(-3px, -4px) scale(1); animation-timing-function: cubic-bezier(0.52, 0, 0.91, 0.42); }
+  84% { transform: translate(0px, 0px) scale(1.14, 0.81); animation-timing-function: ease-out; }
+  93%, 100% { transform: none; }
+}
+
+/* 底牌先蓄力、暂时退场，原字随处于相同位置的矢量字交接。@author zhenghq */
+@keyframes settings-brand-egg-charge {
+  0%, 92%, 100% { opacity: 1; transform: none; }
+  12%, 17% { opacity: 1; transform: scale(0.86, 0.78); }
+  30%, 66% { opacity: 0; transform: translateY(3px) scale(0.78, 0.68); }
+}
+
+@keyframes settings-brand-egg-swap {
+  0%, 12%, 94%, 100% { opacity: 1; }
+  17%, 89% { opacity: 0; }
+}
+
+@keyframes settings-brand-egg-burst {
+  0%, 12% { opacity: 0; transform: scale(0.86, 0.78); }
+  17% { opacity: 1; transform: scale(0.86, 0.78); animation-timing-function: cubic-bezier(0.18, 0.7, 0.3, 1); }
+  39%, 70% { opacity: 1; transform: translate(18px, 30px) scale(1.75); }
+  89% { opacity: 1; transform: none; }
+  94%, 100% { opacity: 0; transform: none; }
+}
+
+@keyframes settings-brand-egg-ring {
+  0%, 17% { opacity: 0; transform: scale(0.68); }
+  23% { opacity: 0.56; }
+  46%, 100% { opacity: 0; transform: translate(14px, 25px) scale(2.2); }
+}
+
+@keyframes settings-brand-egg-spark {
+  0%, 19% { opacity: 0; transform: translate(3px, 8px) scale(0.6); }
+  35% { opacity: 0.56; transform: translate(7px, 26px) scale(1.1); }
+  65%, 100% { opacity: 0; transform: translate(7px, 36px) scale(1.45); }
+}
+
+/* 所有笔画同时飞散；第二个动画延迟接管位移，使停驻和错峰归位互不干扰。@author zhenghq */
+@keyframes settings-brand-egg-stroke {
+  0%, 17% { transform: none; animation-timing-function: cubic-bezier(0.18, 0.7, 0.3, 1); }
+  37%, 100% {
+    transform: translate(var(--brand-egg-stroke-x), var(--brand-egg-stroke-y))
+      rotate(var(--brand-egg-stroke-turn));
+  }
+}
+
+@keyframes settings-brand-egg-recall {
+  from {
+    transform: translate(var(--brand-egg-stroke-x), var(--brand-egg-stroke-y))
+      rotate(var(--brand-egg-stroke-turn));
+  }
+  to { transform: none; }
+}
+
+/* 减少动态时只在底牌上给予静态描边，不显示笔画或光效。@author zhenghq */
+@media (prefers-reduced-motion: reduce) {
+  /* 共享样式仍保留 1ms 过渡时长；禁用属性过渡，描边与笔画显隐立即生效。@author zhenghq */
+  #settings-brand-egg,
+  #settings-brand-egg *,
+  #settings-brand-egg::before,
+  #settings-brand-egg::after,
+  #settings-brand-egg *::before,
+  #settings-brand-egg *::after {
+    transition-property: none;
+  }
+
+  #settings-brand-egg[data-brand-egg-effect] .settings-brand-egg-surface {
+    box-shadow: inset 0 0 0 1px var(--focus-outline);
+  }
+
+  #settings-brand-egg[data-brand-egg-effect='press'] .settings-brand-egg-surface,
+  #settings-brand-egg[data-brand-egg-effect='burst'] .settings-brand-egg-surface {
+    box-shadow: inset 0 0 0 2px var(--focus-outline);
+  }
+}

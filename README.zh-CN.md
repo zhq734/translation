@@ -27,6 +27,7 @@
 - [快速使用](#快速使用)
 - [手动翻译](#手动翻译)
 - [截图 OCR 翻译](#截图-ocr-翻译)
+- [实时字幕](#实时字幕)
 - [网页全文翻译](#网页全文翻译)
 - [文档翻译工作台](#文档翻译工作台)
 - [外观与界面语言](#外观与界面语言)
@@ -55,7 +56,7 @@
 - 阅读英文网页、技术文档、论文和 PDF；
 - 在 IDE、终端、Office、即时通讯工具中快速理解单词或短句；
 - 需要在不离开当前工作流的情况下反复查看译文；
-- 希望使用微软翻译、自建 DeepLX 或企业内部钉钉翻译服务的个人和团队。
+- 希望开箱使用 Bilibili Index-Translate，或接入微软翻译、自建 DeepLX、企业内部钉钉翻译服务的个人和团队。
 
 ## 核心能力
 
@@ -71,12 +72,15 @@
 - **语言自动适配**：目标语言为“自动中英互译”时，中文默认翻译为英文，其他文本默认翻译为中文；也支持手动指定源语言和目标语言。
 - **多语言支持**：内置中文、英语、日语、韩语、法语、德语、西班牙语、葡萄牙语、意大利语、荷兰语、波兰语、俄语、土耳其语、印尼语、乌克兰语、阿拉伯语、瑞典语、丹麦语、捷克语、希腊语、芬兰语、匈牙利语、罗马尼亚语、斯洛伐克语、保加利亚语、立陶宛语、拉脱维亚语、爱沙尼亚语和斯洛文尼亚语。
 - **AI 翻译通道**：可接入本地或云端大模型，支持 Ollama、OpenAI 兼容和 Claude Code（Anthropic）兼容三种 HTTP 协议，API Key 使用 `safeStorage` 加密存储；支持在线检测和自动拉取模型列表。
-- **多通道自动降级**：AI 翻译、钉钉翻译、微软翻译、自建 DeepLX、公共 DeepLX、Google 和 MyMemory 按优先级尝试；当前通道失败或熔断时自动切换后续通道。也可在弹窗中固定首选翻译 API。
+- **多通道自动降级**：AI 翻译、Bilibili Index-Translate、钉钉翻译、微软翻译、自建 DeepLX、公共 DeepLX、Google 和 MyMemory 按优先级尝试；当前通道失败或熔断时自动切换后续通道。也可在弹窗中固定首选翻译 API。
+- **Bilibili Index-Translate**：默认内置 Bilibili 开源 Index-Translate 在线模型，无需 API Key；可选择 2B、9B、35B 三档模型，并在设置页检测在线可用性。
 - **翻译缓存与熔断**：相同文本和语言设置会优先读取缓存；失败通道进入冷却期，避免连续请求拖慢后续划词。
 - **剪贴板保护**：取词前保存剪贴板，取词完成后尽量恢复原文本或图片；如果用户在取词期间主动复制，则不覆盖用户的新内容。
 - **手动输入翻译**：可在弹窗中切换到手动模式，粘贴或输入长文本后直接翻译，不依赖选区取词。
-- **截图 OCR 翻译**：通过全局快捷键或托盘菜单框选屏幕区域，对截图执行本地 OCR 后翻译；支持剪贴板图片 OCR 翻译。
-- **截图标注工具**：截图工具栏提供矩形、椭圆、箭头、画笔、文字和马赛克标注，支持颜色、粗细、字号、撤销/重做和清空，并可复制到剪贴板或保存到磁盘。
+- **快捷 OCR 翻译**：按 `Alt+S` 后左键框选，松开鼠标即自动识别并翻译，适合快速读取图片、视频字幕或无法复制的界面文字。
+- **截图 OCR 与编辑**：按 `Alt+O` 打开完整截图工作台，可调整选区、预览 OCR 结果、标注、复制或保存截图，再手动提交翻译；也支持剪贴板图片 OCR 翻译。
+- **实时字幕**：按 `Alt+L`（默认）打开悬浮字幕窗，实时识别系统声音或麦克风语音，以原文/译文/双语模式同步显示；支持 Deepgram、Whisper 兼容服务、通用 WebSocket、阿里云百炼 DashScope 和自定义 OpenAI Realtime 等 ASR 渠道。设置页已预留 Google Gemini Live 配置与安全存储，但当前音频 sidecar 尚未实现其连接，因此该渠道暂不可用。
+- **截图标注工具**：截图工具栏提供矩形、椭圆、箭头、画笔、文字、马赛克、高亮、高斯模糊和聚光灯标注，支持颜色、粗细、字号、模糊强度、撤销/重做和清空，并可复制到剪贴板或保存到磁盘。
 - **本地 OCR 引擎**：优先使用系统 OCR（macOS Vision / Windows OCR），并内置 PaddleOCR ONNX 模型与 Tesseract 兜底；可指定引擎偏好、识别语言、最大重试缩放和是否启用 Tesseract。
 - **网络代理**：支持跟随系统代理、直连、自定义 HTTP/HTTPS/SOCKS4/SOCKS5 代理和绕过规则。
 - **钉钉企业翻译**：可接入企业内部应用，支持 CorpId、ClientId、ClientSecret 配置、在线检测和显式清除凭证。
@@ -92,7 +96,7 @@
 
 ## 界面截图
 
-以下截图展示选区翻译流程、翻译结果弹窗、标签页式设置界面、微软翻译通道设置和菜单栏/托盘控制菜单。
+以下截图展示选区翻译流程、翻译结果弹窗、标签页式设置界面、微软翻译通道设置、菜单栏/托盘控制菜单和实时字幕悬浮窗。
 
 ### 选区翻译
 
@@ -122,6 +126,12 @@
 
 <p align="center">
   <img src="./docs/images/截图5.png" alt="菜单栏和托盘控制菜单" width="360">
+</p>
+
+### 实时字幕
+
+<p align="center">
+  <img src="./docs/images/截图6.png" alt="实时字幕悬浮窗显示中英双语字幕" width="100%">
 </p>
 
 ## 推广视频
@@ -211,36 +221,54 @@ $env:GROKBUILD_VERSION = 'v0.2.0'
 irm https://raw.githubusercontent.com/zhq734/translation/master/scripts/install.ps1 | iex
 ```
 
-Linux 会安装 AppImage 到 `~/.local/bin/selection-translator` 并创建桌面入口；macOS 默认安装到 `~/Applications`；Windows 会静默运行 NSIS 安装程序并创建开始菜单/桌面快捷方式。macOS 首次启动仍需在“系统设置 → 隐私与安全性 → 辅助功能”中授权。
+Linux 会安装 AppImage 到 `~/.local/bin/selection-translator` 并创建桌面入口；macOS 默认安装到 `~/Applications`；Windows 会静默运行 NSIS 安装程序并创建开始菜单/桌面快捷方式。macOS 首次启动仍需在“系统设置 → 隐私与安全性 → 辅助功能”中授权。应用内自动升级仅支持固定路径 `/Applications/划词翻译.app`，通过一键脚本安装到 `~/Applications` 时需要先手动移动到该路径。
 
 ### 方式二：下载 GitHub Release
 
 如果需要手动安装，可在 GitHub 的 [Releases](../../releases) 页面下载对应系统的文件：
 
-- **macOS**：下载 `SelectionTranslator-<版本>-mac-<架构>.zip` 或 `.dmg`，打开后将“划词翻译”拖入 `Applications`；
+- **macOS**：下载 `SelectionTranslator-<版本>-mac-<架构>.zip` 或 `.dmg`，安装到 `/Applications/划词翻译.app`；从 DMG、下载目录或其他位置运行时只能手动升级；
 - **Linux**：x64 下载 `SelectionTranslator-<版本>-x86_64.AppImage`，ARM64 下载 `SelectionTranslator-<版本>-arm64.AppImage`，添加执行权限后运行；
 - **Windows 10/11**：下载 `SelectionTranslator-<版本>-Setup-<架构>.exe`，运行安装向导。
+- **Windows 10/11 便携版（x64/arm64）**：下载 `SelectionTranslator-<版本>-Portable-<架构>.zip`，完整解压到可写目录后运行 `划词翻译.exe`，无需安装；详见下方便携说明。
 - **Windows 7 SP1 x64**：下载专用包 `SelectionTranslator-<版本>-Setup-win7-x64.exe`，运行安装向导。
 
 所有安装包应与同一 Release 中的 `SHA256SUMS` 一起发布。现代 Windows 支持 `x64` 与 `arm64`；Windows 7 仅支持 64 位，不提供 32 位安装包。Win7 包使用 Electron 22 兼容运行时，OCR 固定使用 Tesseract.js WebAssembly 引擎，不包含 PaddleOCR、系统 OCR 或其他 OCR 原生运行时；安装包已内置简体中文、繁体中文和英文语言模型，默认中英繁识别可离线完成，其他语言首次使用才可能需要联网下载模型。设置 `TESSERACT_LANG_PATH` 可覆盖内置模型来源，支持本地绝对目录或 HTTP(S) 镜像。应用内更新通过轻量 GitHub Release API 检查版本，不加载 `electron-updater`，也不会自动下载或安装；发现新版后会打开 Release 页面，由用户手动下载新版 `Setup-win7-x64.exe` 覆盖安装。Electron 22 已停止安全更新，建议仅在无法升级系统时使用。详见[开发、测试与打包](#开发测试与打包)。
 
 > Windows 7 需为 SP1 x64，并安装 SHA-2 代码签名支持更新、Universal C Runtime 与所需 Visual C++ 运行库。由于旧系统与 Electron 22 均已停止维护，Win7 兼容包无法获得现代 Windows 包同等的安全更新保障。
 
+### Windows ZIP 便携版（Windows 10/11）
+
+Intel/AMD 64 位电脑选择 `Portable-x64.zip`，Windows ARM 电脑选择 `Portable-arm64.zip`。先对照同一可信 Release 的 `SHA256SUMS` 校验 ZIP（`Get-FileHash .\SelectionTranslator-<版本>-Portable-x64.zip -Algorithm SHA256`），再完整解压到本地可写目录，运行与 `portable.json` 同级的 `划词翻译.exe`。不要在压缩包内直接运行、只复制 EXE、删除标识或放在 Program Files 等受保护目录。这是文件夹便携包，不是单 EXE；不支持 Windows 7 或 32 位 Windows。一键 PowerShell 安装脚本仍安装 NSIS 版，不会选择便携 ZIP。
+
+- **数据与搬迁**：应用管理的数据位于 EXE 同级的 `data/user-data`、`data/session`、`data/logs`、`data/temp`、`data/crash-dumps`。先彻底退出程序（包括托盘进程），再备份或搬迁整个解压目录；设置、历史随 `data` 保留，不自动导入安装版 AppData。标识损坏或目录不可写时提示错误并退出，不回退 AppData。
+- **跨机器/跨用户密钥**：API Key、Secret 继续由 Electron `safeStorage` 绑定 Windows 用户/机器加密。复制 `data` 不保证另一台电脑或另一 Windows 用户可解密；失败后需重新填写密钥，不提供明文降级。数据备份也应妥善保管。
+- **自启动与共存**：便携模式禁用开机自启动，不创建或删除安装版登录项；两种发行数据隔离，但同时运行仍可能出现全局快捷键冲突。
+- **仅手动升级**：在 **设置 → 关于** 检查到更高版本且存在当前架构 Portable ZIP 后，只打开可信 GitHub Release 页面，不下载或运行 NSIS、不自动覆盖当前目录。退出后先备份完整旧目录，将校验过的新版解压到**新目录**，首次启动前复制旧 `data`。保留**旧程序和升级前的旧 data 副本**用于回退，不承诺新版数据兼容旧程序。便携版当前仅比较递增 SemVer，不提示同版本重新构建。
+- **边界**：外部原始文档、导出文件、用户选择的下载位置及外部自定义模型路径不会自动搬迁；移动后需自行恢复文件或重新选择路径。Windows 最近文件记录、DNS/网络缓存、Defender/SmartScreen、系统崩溃报告等痕迹不由应用控制；便携不等于绝对无痕或安全沙箱。未签名包可能有系统警告，应核验来源，不要全局关闭安全防护。
+
+完整构建、搬迁回退和 Windows x64/arm64 冒烟清单见 [Windows 便携版验收说明](docs/windows-portable.md)。自动化 ZIP 夹具测试不代表已完成 Windows 实机启动验证。
+
 ### 应用内检查与升级
 
+以下下载和安装行为适用于安装发行版；Windows 便携版只按上述流程打开匹配 ZIP 的发布页并手动升级。
+
 - 正式安装包启动约 5 秒后会静默检查 GitHub Release，但不会未经确认自动下载安装；
-- 可在 **设置 → 关于** 查看当前版本、手动检查更新和观察下载进度；支持自动安装的平台可在下载完成后点击“立即重启升级”；
+- 可在 **设置 → 关于** 查看当前版本、手动检查更新和观察下载进度；macOS 固定安装在 `/Applications/划词翻译.app` 时，下载与校验完成后会自动退出、替换并重新启动；
 - Windows NSIS 安装包支持应用内下载与重启安装；Linux 仅在从 AppImage 运行时支持自动替换，其他 Linux 安装方式会打开 GitHub Release；
 - Windows 7 专用包通过 GitHub Release API 检查版本，不加载 `electron-updater`，不会自动下载或安装更新；发现新版后请在 **设置 → 关于** 打开 Release 页面，手动下载新版 `Setup-win7-x64.exe` 覆盖安装；
-- macOS 只有通过代码签名校验的 `.app` 才启用自动安装。手动安装模式下，点击升级会把当前架构的 DMG 下载到系统“下载”文件夹并自动打开；用户将“划词翻译”拖入“应用程序”覆盖旧版本后，再回到设置页点击“解除 macOS 隔离属性”；
+- macOS 自动升级仅适用于固定路径 `/Applications/划词翻译.app`。点击升级后，应用会下载当前架构的 DMG，校验 sha512、DMG 内 Bundle ID、版本和代码签名；全部通过后自动退出、备份旧应用、替换新应用、清除 quarantine 并重新启动，无需打开 DMG 或拖拽；
+- 从 DMG、下载目录或其他路径运行 macOS 应用时，自动覆盖会降级为手动安装，避免替换错误目标；缺少 sha512 或 `SHA256SUMS` 摘要不一致时不会自动覆盖；
 - 更新检查与更新包下载都走应用统一的代理会话，与翻译请求使用同一套代理配置；
 - 更新包下载会先探测下载源是否支持 Range：支持时按最多 4 个分片并发下载，不支持或探测失败则自动回退单连接下载；
 - 下载中断后重试会从已完成字节继续，仅在版本、更新包长度或校验值变化时重新完整下载；
 - 检查更新时还会读取同一 Release 的 `SHA256SUMS`，并与 GitHub Release 资产摘要比较；即使版本号没有变化，只要校验值缺失或不一致，也会提示升级；
-- 手动 macOS 更新在打开 DMG 前会校验 sha512：校验失败会删除文件并提示，更新清单没有对应校验值时会明确说明该安装包未经完整性校验；
+- macOS 自动更新必须同时取得并匹配 sha512；缺少摘要或 `SHA256SUMS` 标记为不一致时，自动覆盖会被拒绝。手动下载模式在打开 DMG 前也会校验可用的 sha512，校验失败会删除文件并提示；
 - 无法从更新清单解析出对应 DMG 时会打开 GitHub Release 作为兜底。源码开发模式不会访问更新服务，检查或下载发生异常时设置页也会保留“打开发布页”入口。
 
 #### 同版本重新构建检测
+
+此安装发行版能力不适用于 Windows 便携版；便携版当前仅检测更高 SemVer 版本。
 
 流水线每次正式打包都会生成 `build-info.json` 构建元数据，字段固定为 `schemaVersion`、`version`、`buildId`、`sourceCommit`、`workflowRunId` 和 `workflowRunAttempt`。`buildId` 由 GitHub Actions 的运行 ID 与运行尝试组成（形如 `github-run-<run_id>-attempt-<attempt>`），因此同一提交被重新运行或重试时也会得到不同的构建标识。同一份元数据会同时写入三平台安装包的资源目录和 GitHub Release 资产。
 
@@ -383,15 +411,22 @@ npm test
 
 ## 截图 OCR 翻译
 
-对于无法复制的文本（图片、PDF 扫描件、视频字幕、游戏界面等），可以先用 OCR 识别，再翻译识别结果。默认截图快捷键为 `Alt+O`，可在 **设置 → OCR → 截图快捷键** 中修改；也可以从菜单栏/托盘的“截图 OCR 翻译…”进入。
+对于无法复制的文本（图片、PDF 扫描件、视频字幕、游戏界面等），可以先用 OCR 识别，再翻译识别结果。应用提供两种截图 OCR 入口：
+
+- **快捷 OCR 翻译（默认 `Alt+S`）**：按快捷键后左键框选，松开鼠标即自动识别并翻译。框选界面只保留截图背景与选区边框，不显示截图工具栏、标注、缩放手柄或 OCR 侧栏。它适合“框完就走”的高频场景，也支持从菜单栏/托盘选择“快捷 OCR 翻译…”触发。
+- **截图 OCR 与编辑（默认 `Alt+O`）**：打开完整截图工作台，松开鼠标不会自动提交。可以先调整选区、查看 OCR 结果、添加标注，再手动点击翻译、复制或保存。也可以从菜单栏/托盘的“截图 OCR 翻译…”进入。
+
+两个快捷键均可在 **设置 → OCR** 中修改或清空。
 
 ### 截图识别流程
 
-1. 按下截图快捷键或点击托盘菜单项，屏幕会进入框选模式；
+1. 按下 `Alt+O` 或点击托盘中的“截图 OCR 翻译…”，屏幕会进入框选模式；
 2. 拖拽绘制选区，可拖动整体或使用八个控制点调整大小；
 3. 点击“识别文字”执行 OCR，识别结果在选区旁的侧栏中展示，可手动调整侧栏尺寸；
 4. 点击“翻译”把识别结果送入当前翻译通道并显示译文；
 5. 按 `Esc` 或点击取消退出框选模式。
+
+快捷 OCR 的流程更短：按下 `Alt+S`，左键拖出有效选区并松开，应用会在屏幕快照就绪后自动完成 OCR 与翻译。快捷模式与完整截图工作台分开，只保留选框，不提供移动、缩放、标注或截图工具栏操作；如果快照尚未就绪，提交会等到快照加载完成后再继续。
 
 ### 剪贴板图片 OCR
 
@@ -408,10 +443,13 @@ npm test
 | 画笔 | 按住拖拽自由绘制线条，可调整粗细 |
 | 文字 | 点击后输入文字，支持字号和加粗，输入后可拖动位置 |
 | 马赛克 | 涂抹遮挡敏感信息，可调整笔刷大小和马赛克强度（低/中/高） |
+| 高亮 | 拖拽覆盖重点区域，使用半透明正片叠底保留底层文字可读性 |
+| 高斯模糊 | 拖拽模糊敏感区域，可调整模糊强度，适合隐藏账号、隐私信息 |
+| 聚光灯 | 拖拽保留重点区域亮度，同时压暗选区其余部分 |
 | 撤销 / 重做 | 逐步回退或恢复标注操作 |
 | 清空标注 | 一次性移除所有标注 |
 
-标注样式支持多套颜色和粗细调整。完成后可点击“复制图片”写入系统剪贴板，或点击“保存到磁盘”导出 PNG。
+标注样式会按当前工具显示对应控件，支持多套颜色、线宽、字号与模糊强度调整。完成后可点击“复制图片”写入系统剪贴板，或点击“保存到磁盘”导出 PNG。
 
 ### OCR 引擎设置
 
@@ -426,6 +464,18 @@ npm test
 | Tesseract | 是否启用 Tesseract 兜底识别 | 开启 |
 
 OCR 引擎按“系统 OCR → PaddleOCR → Tesseract”的顺序在自动模式下回退。系统 OCR 在 macOS 使用 Vision、在 Windows 使用系统 OCR；PaddleOCR 使用随包分发的 PP-OCRv6 ONNX 模型；Tesseract 作为最后的本地兜底。Windows 7 兼容包固定使用 Tesseract.js WebAssembly，并内置简体中文、繁体中文和英文模型；其他语言首次使用可能联网下载。可通过 `TESSERACT_LANG_PATH` 指定本地绝对目录或 HTTP(S) 模型镜像，该设置优先于内置模型。截图和剪贴板图片只在你显式触发时才被识别，本地 OCR 引擎不会上传图片；只有识别出的文字才会按当前通道发送给翻译服务。
+
+## 实时字幕
+
+实时字幕为任意视频或会议提供悬浮双语字幕：应用实时采集系统声音或麦克风音频，先由 ASR 渠道识别为文字，再通过现有文字翻译通道翻译，字幕窗叠加在视频画面上方同步显示。
+
+- **入口与快捷键**：默认按 `Alt+L` 开启/停止实时字幕，也可在 **设置 → 实时字幕** 中点击“开始字幕”；快捷键可在设置中修改或清空。
+- **音频来源**：可选择系统声音、麦克风或两者混合。系统声音需要屏幕录制权限；选择麦克风或混合来源时还需要麦克风权限。
+- **ASR 渠道**：支持 Deepgram、Whisper/OpenAI 兼容转写服务、通用 WebSocket ASR、阿里云百炼 DashScope ASR、自定义 DashScope ASR 和自定义 OpenAI Realtime ASR；API Key 通过系统安全存储加密，渠道能力与约定详见 `docs/realtime-subtitle-providers.md`。设置页中的 Google Gemini Live 配置目前只是预留，音频 sidecar 尚未实现该连接，暂不作为可用渠道。
+- **显示模式**：支持仅原文、仅译文和中英双语三种模式；长句会按停顿、标点和语义自动拆分为多条字幕，译文按原文顺序上屏，翻译失败时保留原文。
+- **窗口行为**：字幕窗可拖动定位，默认开启点击穿透，不遮挡视频操作；字号、文字颜色和“无新字幕自动隐藏”时长均可在设置中调整。
+- **平台要求**：macOS 14.2+（ScreenCaptureKit 音频 Tap）、Windows 10+（WASAPI loopback）、
+  Linux（PulseAudio/PipeWire 默认输出 monitor 采集）。
 
 ## 网页全文翻译
 
@@ -552,9 +602,10 @@ OCR 引擎按“系统 OCR → PaddleOCR → Tesseract”的顺序在自动模�
 | 自建 DeepLX | DeepLX `/translate` 服务地址，留空表示关闭 | 未配置 |
 | AI 翻译 | 本地或云端大模型翻译通道 | 关闭 |
 | 钉钉翻译 | 企业内部应用翻译通道 | 关闭 |
-| 微软翻译 | 免密钥的 Bing 网页翻译通道 | 关闭 |
+| 微软翻译 | 免密钥的 Bing 网页翻译通道 | 开启 |
 | OCR 引擎偏好 | 自动、仅系统 OCR、仅 PaddleOCR、仅 Tesseract | 自动 |
-| 截图快捷键 | 触发截图 OCR 的全局快捷键 | `Alt+O` |
+| 快捷 OCR 翻译快捷键 | 框选松开后自动识别并翻译 | `Alt+S` |
+| 截图快捷键 | 打开可编辑的截图 OCR 工作台 | `Alt+O` |
 | OCR 识别语言 | OCR 识别语言，可选自动 | 自动 |
 | OCR 最大重试缩放 | 低质量回退时允许的最大放大倍数 | 1.0× |
 | 网页全文翻译 | 内置阅读器与全文翻译入口 | 开启 |
@@ -611,12 +662,13 @@ AI 翻译的 API Key 同样单独存放，不会写入公开设置：
 | 优先级 | 通道 | 启用条件 | 说明 |
 | ---: | --- | --- | --- |
 | 1 | AI 翻译 | 已启用、协议/Base URL/模型配置完整，需要时已配置 API Key | 支持 Ollama、OpenAI 兼容、Claude Code（Anthropic）兼容协议；失败后自动降级 |
-| 2 | 钉钉翻译 | 已启用、配置完整、语言对受支持 | 企业内部应用通道；失败后自动降级 |
-| 3 | 微软翻译 | 已启用、语言对受支持 | 从 Bing 翻译页面获取临时参数，无需 Azure 密钥或 Region |
-| 4 | 自建 DeepLX | 设置了服务地址 | 推荐，适合长期个人使用或内网部署 |
-| 5 | 公共 DeepLX | 始终作为默认兜底通道 | 免费公共服务，可能限流或不可用 |
-| 6 | Google | 网络可访问 Google 翻译接口 | 使用非官方接口，部分网络需要代理 |
-| 7 | MyMemory | 前面通道均失败 | 免费兜底，字符额度和质量受服务限制 |
+| 2 | Bilibili Index-Translate | 默认启用 | 使用 `index-mt-9b` 均衡模型，也可切换 2B 或 35B；无需 API Key，请求使用浏览器 User-Agent 且不发送 Origin |
+| 3 | 钉钉翻译 | 已启用、配置完整、语言对受支持 | 企业内部应用通道；失败后自动降级 |
+| 4 | 微软翻译 | 已启用、语言对受支持 | 从 Bing 翻译页面获取临时参数，无需 Azure 密钥或 Region |
+| 5 | 自建 DeepLX | 设置了服务地址 | 推荐，适合长期个人使用或内网部署 |
+| 6 | 公共 DeepLX | 始终作为默认兜底通道 | 免费公共服务，可能限流或不可用 |
+| 7 | Google | 网络可访问 Google 翻译接口 | 使用非官方接口，部分网络需要代理 |
+| 8 | MyMemory | 前面通道均失败 | 免费兜底，字符额度和质量受服务限制 |
 
 运行时还会：
 
@@ -627,7 +679,7 @@ AI 翻译的 API Key 同样单独存放，不会写入公开设置：
 - 单次输入最长处理 5000 个字符；微软通道会拆分为每段最多 1000 个字符，Google 和 MyMemory 通道会按各自限制进一步截断请求；
 - 钉钉未启用、配置不完整、语言对不支持，或微软翻译未启用、语言对不支持时，不会产生对应网络请求。
 
-公共翻译服务的可用性、限流、配额和服务条款可能随时变化。微软通道依赖非官方 Bing 网页接口，接口不可用时会自动降级。若需要更稳定的个人使用体验，建议部署自建 DeepLX。
+Bilibili Index-Translate 接入的是在线体验接口，不提供面向开发者的长期稳定性保证，可能随服务调整而失效。公共翻译服务的可用性、限流、配额和服务条款也可能随时变化。微软通道依赖非官方 Bing 网页接口，接口不可用时会自动降级。若需要更稳定的个人使用体验，建议部署自建 DeepLX。
 
 ## 配置自建 DeepLX
 
@@ -760,6 +812,11 @@ AI 翻译的 API Key 使用 `safeStorage` 加密后写入独立的 `ai-credentia
 - 支持暂停/恢复实时刷新、清空当前视图和导出日志文件；
 - 单条日志最长 2048 字符，超出部分截断；内存中保留最近 2000 条，落盘日志按天滚动为 `main-YYYY-MM-DD.log`。
 
+### 内存诊断
+
+- 应用以 **600 MiB** 为 Electron 进程工作集的软预算。持续超出时会尝试回收空闲截图窗口，仍超出则记录 `[memory]` 和各进程工作集；不会打断正在截图或保存的任务。
+- 排查异常时请记录常驻内存（RSS / 工作集），不要用 `VSZ`（虚拟地址空间）当作实际内存。多个进程的 RSS 相加可能重复计算共享页。`npm run dev` 还会启动 Node/Vite、esbuild 等构建进程，不计入应用的软预算；其中 electron-vite 的 V8 旧生代堆限制为 256 MiB，不等于开发进程树的内存上限。
+
 ### 划词诊断
 
 应用会在本地记录每次取词的诊断元数据，用于排查"偶现取不到词"问题。诊断记录仅包含：时间戳、入口（按钮/快捷键/自动）、平台、命中级别（原生直读/复制轮询/稳定期命中/失败）、失败原因、耗时和前台应用标识。macOS 窗口感知取词还会记录以下脱敏字段：
@@ -772,7 +829,7 @@ AI 翻译的 API Key 使用 `safeStorage` 加密后写入独立的 `ai-credentia
 
 ### 修复 macOS 划词服务
 
-macOS 上如果划词连续超时，通常是系统 `hiservices-xpcservice` 卡住。应用会在检测到连续超时后弹出提示，也可以随时从菜单栏/托盘选择"修复 macOS 划词服务…"手动触发。确认后应用会重启该 XPC 服务并重建划词监听，无需手动重启系统。
+macOS 上如果划词超时，通常是系统 `hiservices-xpcservice` 卡住。应用检测到一次明确的取词超时后会自动重启该 XPC 服务并重建划词监听，无需手动重启系统；也可以随时从菜单栏/托盘选择"修复 macOS 划词服务…"手动触发。
 
 ## 项目结构
 
@@ -856,6 +913,9 @@ npm run dist:linux
 # 构建 Windows x64/arm64 NSIS 安装程序
 npm run dist:win
 
+# 构建 Windows 10/11 x64/arm64 便携 ZIP（需在 Windows 运行）
+npm run dist:win:portable
+
 # 构建 Windows 7 SP1 x64 专用 NSIS 安装程序（Electron 22，Tesseract.js WASM OCR，仅手动更新）
 npm run dist:win:win7
 
@@ -869,11 +929,12 @@ npm run release:checksums
 - `npm run dist:mac`：生成 macOS x64/arm64 的 `dmg` 和 `zip` 产物；
 - `npm run dist:linux`：生成 Linux x64/arm64 的 AppImage，其中 x64 产物文件名使用 `x86_64`；打包前会准备并校验两个架构的 `sharp`/`libvips` OCR 运行时；
 - `npm run dist:win`：生成 Windows x64/arm64 NSIS 安装程序 `SelectionTranslator-<版本>-Setup-<架构>.exe`；打包前会准备并校验两个架构的 `sharp` OCR 运行时；
+- `npm run dist:win:portable`：复用现代 Windows 构建和 OCR/UIA 准备，生成 `dist-portable/SelectionTranslator-<版本>-Portable-x64.zip` 与 `SelectionTranslator-<版本>-Portable-arm64.zip`；构建后读取两份 ZIP，校验 EXE 同级标识及必要原生资源。独立配置禁用发布，不含 NSIS 目标；
 - `npm run dist:win:win7`：生成 Windows 7 SP1 x64 专用包 `dist-win7/SelectionTranslator-<版本>-Setup-win7-x64.exe`，固定 Electron `22.3.27`，保留 Tesseract.js WebAssembly OCR 运行时，排除 PaddleOCR、系统 OCR、Sharp、ONNX 等 OCR 原生依赖，不生成 `app-update.yml`、`latest*.yml` 或 `.blockmap`，并在打包前编译、校验 `windows-uia-reader.exe`；
-- 现代平台打包会生成 `latest*.yml` 更新清单；macOS/现代 Windows 另外生成独立 `.blockmap`，Linux AppImage 将差分块信息嵌入文件本身；Windows 7 兼容包按设计不生成这两类文件；
+- 现代安装发行版会生成 `latest*.yml` 更新清单；macOS/Windows NSIS 另外生成独立 `.blockmap`，Linux AppImage 将差分块信息嵌入文件本身；Windows 便携版和 Windows 7 按设计不生成这两类文件，便携版也禁止包含 `resources/app-update.yml`；
 - Windows 安装向导支持选择安装目录，并创建桌面和开始菜单快捷方式；
 - `npm run release:checksums`：为 `.AppImage`、`.dmg`、`.zip` 和 `.exe` 生成 `SHA256SUMS`；
-- 打包输出目录统一为 `dist/`；
+- 常规包输出到 `dist/`，Windows 便携版输出到 `dist-portable/`，Win7 输出到 `dist-win7/`；本地便携摘要使用 `npm run release:checksums -- --directory dist-portable`；
 - 各平台打包命令显式使用 `--publish never`，只生成本地安装包，避免标签构建时由 electron-builder 隐式发布；
 - 发布时必须把所有安装包与 `SHA256SUMS` 上传到同一个 GitHub Release，一键安装脚本才能完成下载与校验；
 - 建议在各目标平台完成安装验证；跨平台打包时需要联网下载目标平台 Electron、NSIS 或 AppImage 工具链。
@@ -882,11 +943,11 @@ npm run release:checksums
 
 仓库内置 `.github/workflows/package.yml`，可在 GitHub 的 **Actions → 多平台打包 → Run workflow** 中手动执行。手动执行时可以填写版本号，例如 `V1.0.3`；留空则使用 `package.json` 中的版本。
 
-工作流会先运行单元测试和类型检查，然后分别在 macOS、Windows 与 Linux 原生运行器上构建现代 x64/arm64 安装包，并在 Windows 运行器额外构建 Win7 x64 兼容包，最后把各平台产物上传到本次 Actions 运行记录中。macOS 会按架构拆分到 `macos-15-intel`（x64）和 `macos-14`（arm64）运行器，避免 PaddleOCR 依赖的 `sharp` native binding 被交叉打成错误架构。推送以 `v` 或 `V` 开头的版本标签时，还会自动完成以下发布步骤：
+工作流会先运行单元测试和类型检查，然后分别在 macOS、Windows 与 Linux 原生运行器上构建现代 x64/arm64 安装包，并在 Windows 运行器额外构建 Win7 x64 兼容包，最后把各平台产物上传到本次 Actions 运行记录中。macOS 会按架构拆分到 `macos-15-intel`（x64）和 `macos-15`（arm64）运行器，避免 PaddleOCR 依赖的 `sharp` native binding 被交叉打成错误架构。推送以 `v` 或 `V` 开头的版本标签时，还会自动完成以下发布步骤：
 
 1. 使用标签中的版本号同步安装包版本；
-2. 汇总三个平台的安装包；
-3. 生成 `SHA256SUMS`；
+2. 汇总三个平台的安装包及独立 Windows 矩阵任务上传的两份便携 ZIP（`packages-windows-portable`）；该任务只上传 ZIP，不上传安装版更新元数据；
+3. 对汇总后的全部安装包与两份 Windows Portable ZIP 生成 `SHA256SUMS`；
 4. 新 Release 先以草稿状态创建，上传所有安装包、`latest*.yml`、`.blockmap` 与校验和后再正式发布，避免客户端读取到不完整的更新资产。
 
 两个 macOS 架构任务会先分别生成 `latest-mac-x64.yml` 和 `latest-mac-arm64.yml`，发布阶段再合并为 electron-updater 使用的 `latest-mac.yml`。
@@ -914,25 +975,25 @@ macOS 流水线支持签名发布和未签名发布两种模式：
 base64 < DeveloperIDApplication.p12 | tr -d '\n'
 ```
 
-未签名模式会显式关闭证书自动发现与公证，并使用不依赖 Apple 证书的 ad-hoc 签名重新封装应用，避免 Apple Silicon 包残留无效签名。该模式不需要开发者证书或 Apple 账号，产物可以进入 GitHub Release，但可能被 Gatekeeper 阻止，也不能使用应用内自动安装。应用检测到新版本后，用户在设置页点击升级即可把对应架构的 DMG 下载到系统“下载”文件夹并自动打开；只有更新清单无法提供可直接下载的 DMG 时，才会打开 GitHub Release 作为兜底。
+未签名模式会显式关闭证书自动发现与公证，并使用不依赖 Apple 证书的 ad-hoc 签名重新封装应用，避免 Apple Silicon 包残留无效签名。该模式不需要开发者证书或 Apple 账号，产物可以进入 GitHub Release，但可能被 Gatekeeper 阻止。未签名包仍可手动安装；应用内自动替换前必须通过代码签名校验，因此未签名或签名不匹配的更新会降级为手动安装。只有更新清单无法提供可直接下载的 DMG 时，才会打开 GitHub Release 作为兜底。
 
-如果历史版本使用 `Apple Development` 签名、其他签名或未签名，macOS 原生更新器都可能因为签名要求不同而拒绝覆盖。此时无需继续重试应用内安装，直接从 GitHub Release 下载 DMG 并手动覆盖旧版本即可。只有持续使用同一团队的 `Developer ID Application` 签名时，才启用应用内自动安装。
+如果历史版本使用 `Apple Development` 签名、其他签名或未签名，macOS 原生更新器都可能因为签名要求不同而拒绝覆盖。此时直接从 GitHub Release 下载 DMG 并手动覆盖旧版本即可。自动替换要求当前应用与更新包都通过代码签名校验，并且更新包 Bundle ID、版本和目标固定路径均匹配。
 
 #### 安装未签名的 macOS 安装包
 
 仅当安装包来自本仓库可信的 GitHub Actions 或 Release，并且你确认文件来源无误时，才使用下面的处理方式：
 
-1. 在 **设置 → 关于** 点击“下载并打开 DMG”，等待应用把更新包保存到系统“下载”文件夹并打开安装界面；如果自动解析失败，可使用“打开发布页”手动下载；
-2. 把“划词翻译”拖入“应用程序”；已有旧版本时选择覆盖；
-3. 回到设置页，点击“解除 macOS 隔离属性”，在确认框中确认已经完成覆盖安装；
-4. 再启动应用。也可以在终端手动执行下面的固定命令。
+1. 将“划词翻译”手动安装到 `/Applications/划词翻译.app`；如果从 DMG 或其他路径运行，应用会自动降级为手动升级；
+2. 在 **设置 → 关于** 点击“下载并打开 DMG”，等待更新包保存到“下载”文件夹并打开安装界面；如果自动解析失败，可使用“打开发布页”手动下载；
+3. 把“划词翻译”拖入“应用程序”并覆盖旧版本；
+4. 回到设置页，点击“解除 macOS 隔离属性”，确认后再启动应用。也可以在终端手动执行下面的固定命令。
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/划词翻译.app"
 open "/Applications/划词翻译.app"
 ```
 
-该命令必须在下载并覆盖应用后执行，无法在 GitHub Actions 打包阶段预先永久移除隔离属性。新版设置页只有在 DMG 下载成功并打开后才显示“解除 macOS 隔离属性”；用户完成拖拽覆盖并主动点击该按钮后，应用会再次确认，然后只对固定路径 `/Applications/划词翻译.app` 执行该命令。应用不会调用 `sudo`，失败时会显示可手动执行的命令。配置完整 Apple 凭据可免去大多数 Gatekeeper 手动处理并恢复应用内自动安装，但不是生成 Release 安装包的硬性条件。
+该命令必须在下载并覆盖应用后执行，无法在 GitHub Actions 打包阶段预先永久移除隔离属性。设置页只有在 DMG 下载成功并打开后才显示“解除 macOS 隔离属性”；用户完成拖拽覆盖并主动点击该按钮后，应用会再次确认，然后只对固定路径 `/Applications/划词翻译.app` 执行该命令。应用不会调用 `sudo`，失败时会显示可手动执行的命令。固定安装路径、有效 sha512 和代码签名校验都满足时，新版会自动清除 quarantine 并重新启动，无需手动操作。
 
 建议统一使用小写版本标签，例如发布 `v1.0.4`：
 
@@ -1008,7 +1069,7 @@ xattr -dr com.apple.quarantine "/Applications/划词翻译.app"
 open "/Applications/划词翻译.app"
 ```
 
-此前生成的未签名产物不会自动变成已签名包。未签名包仍可发布和手动安装；如果希望减少 Gatekeeper 提示并启用应用内自动安装，再配置全部五个 Secrets 后重新构建。
+此前生成的未签名产物不会自动变成已签名包。未签名包仍可发布和手动安装；自动替换前必须通过代码签名校验，如果希望减少 Gatekeeper 提示并启用自动升级，再配置全部五个 Secrets 后重新构建。
 
 如果需要排查已解压的应用，可运行：
 
@@ -1020,13 +1081,20 @@ spctl --assess --type execute --verbose=4 "/Applications/划词翻译.app"
 
 未配置 Apple 发布凭据时生成的 GitHub Actions 和本地开发包仍可能被 Gatekeeper 阻止，也不属于经过 Apple 验证的发行包；确认来源可信后可以按上面的步骤手动安装。
 
-如果应用内更新提示 `Code signature ... did not pass validation` 或“代码未能满足指定的代码要求”，说明当前应用与更新包的签名要求不一致。请在设置页点击升级，应用会自动把对应架构的 DMG 下载到系统“下载”文件夹并打开；把“划词翻译”拖入“应用程序”并覆盖旧版本后，回到设置页点击“解除 macOS 隔离属性”。该操作只解除 Gatekeeper 下载隔离属性，不会修复代码签名不匹配，因此更新器仍采用手动覆盖安装流程；如果无法解析 DMG，使用“打开发布页”手动下载即可。
+如果应用内更新提示 `Code signature ... did not pass validation` 或“代码未能满足指定的代码要求”，说明当前应用与更新包的签名要求不一致。此时自动替换会被拒绝，请在设置页点击升级，应用会把对应架构的 DMG 下载到“下载”文件夹并打开；把“划词翻译”拖入“应用程序”覆盖旧版本后，回到设置页点击“解除 macOS 隔离属性”。该操作只解除 Gatekeeper 下载隔离属性，不会修复代码签名不匹配；如果无法解析 DMG，使用“打开发布页”手动下载即可。
 
 ### 6. 钉钉 Secret 保存失败
 
 Electron `safeStorage` 不可用时，应用会拒绝写入明文凭证。请确认系统钥匙串/安全存储可用，并重新启动应用后再尝试；不要手动把 Secret 写入 `settings.json`。
 
-### 7. 微软翻译检测失败
+### 7. Bilibili Index-Translate 检测失败
+
+- 此通道无需 API Key；请先确认当前网络和代理能够访问 `index-translate.bilibili.com`；
+- 应用已固定使用浏览器 User-Agent，并明确不发送 `Origin` 和 `Authorization`，以规避 Bilibili WAF 对浏览器扩展来源的拦截；
+- 如果返回 HTTP 412，通常是网络中间层、代理或浏览器扩展重新注入了 `Origin`，请检查这些环节；
+- 该接口属于 Bilibili 在线体验服务，可能限流、调整或停止提供；失败时运行时会自动降级到后续通道。
+
+### 8. 微软翻译检测失败
 
 - 此通道不需要 Azure 订阅密钥或 Region，请不要为它创建或粘贴密钥；
 - 确认当前网络和代理能够访问 `www.bing.com`；
@@ -1040,10 +1108,10 @@ Electron `safeStorage` 不可用时，应用会拒绝写入明文凭证。请确
 - 应用内界面目前支持简体中文与 English；项目文档分别提供英文 `README.md` 与简体中文 `README.zh-CN.md`；
 - 取词依赖系统复制能力，不保证兼容所有自绘文本控件、远程桌面或受限应用；
 - 截图 OCR 需要本机具备可用的 OCR 引擎，系统 OCR 的可用语言取决于操作系统；Windows 7 使用 Tesseract.js WebAssembly，并内置简体中文、繁体中文和英文模型，其他语言首次识别可能联网下载，识别质量受截图分辨率、字体和背景复杂度影响；
-- 翻译请求依赖网络和第三方服务，AI 通道、钉钉、微软翻译、自建/公共 DeepLX、Google 和 MyMemory 均可能受上游变更影响；其中微软通道使用非官方 Bing 网页接口，可能在没有通知的情况下变化或停止工作；
+- 翻译请求依赖网络和第三方服务，AI 通道、Bilibili Index-Translate、钉钉、微软翻译、自建/公共 DeepLX、Google 和 MyMemory 均可能受上游变更影响；其中 Bilibili Index-Translate 使用在线体验接口，微软通道使用非官方 Bing 网页接口，均可能在没有通知的情况下变化或停止工作；
 - 单次输入最长处理 5000 个字符，部分兜底通道有更短的请求限制；
 - GitHub Actions 在缺少全部 Apple 发布凭据时会生成未签名 macOS 测试包；该产物以及尚未签名的 Windows 安装包仍可能显示系统安全警告，正式 macOS 发布仍要求签名和公证；
-- 项目暂未提供账号体系和云端同步；自动更新依赖 GitHub Release 元数据，本地未签名 macOS 构建和非 AppImage Linux 构建会降级为手动安装。
+- 项目暂未提供账号体系和云端同步；自动更新依赖 GitHub Release 元数据，macOS 非固定 `/Applications/划词翻译.app` 安装、未签名或签名不匹配构建，以及非 AppImage Linux 构建会降级为手动安装。
 - Windows 7 兼容包仅支持 SP1 x64，不支持 32 位 Win7；OCR 固定使用 Tesseract.js WebAssembly，并内置简体中文、繁体中文和英文模型，只有其他语言首次识别可能联网下载；应用内检查更新使用轻量 GitHub Release API，不加载 `electron-updater`，只支持手动下载安装包覆盖更新。Electron 22 已停止安全更新，长期使用仍建议升级到 Windows 10/11。
 
 ## 后续方向

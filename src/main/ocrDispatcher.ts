@@ -149,7 +149,7 @@ export class OcrDispatcher {
       // 检查可用性
       let available = false
       try {
-        available = await engine.isAvailable()
+        available = await engine.isAvailable(preference === engineId)
       } catch {
         errors.push(translateMain('ocr.dispatcher.availabilityCheckFailed', { engine: engineId }))
         continue

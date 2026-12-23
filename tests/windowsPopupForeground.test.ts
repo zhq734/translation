@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMainSource } from './helpers/mainSource.ts'
 import {
   POPUP_FOREGROUND_RESTORE_SETTLE_MS,
   shouldRestoreForegroundBeforeCapture
@@ -8,7 +9,7 @@ import {
 import { shouldDismissPopupOnBlur } from '../src/shared/popupBehavior.ts'
 
 const popupSource = readFileSync('src/main/popup.ts', 'utf8')
-const indexSource = readFileSync('src/main/index.ts', 'utf8')
+const indexSource = readMainSource()
 
 /**
  * 截取 index.ts 中 showSelectionReadingPopup 的函数体源码。
@@ -97,6 +98,24 @@ test('弹窗失焦处理应把归还焦点状态传入 shouldDismissPopupOnBlur'
   const src = popupSource.slice(start, end + 2)
   assert.match(src, /shouldDismissPopupOnBlur\(\s*pinned\s*,\s*\w+/u,
     '失焦判定必须携带归还焦点状态')
+})
+
+/**
+ * 校验弹窗真实外部失焦（用户切换到其它应用）时刷新待交还前台窗口记录。
+ *
+ * 钉住弹窗后用户切换到其它应用再关闭弹窗时，交还焦点必须回到用户当前正在
+ * 使用的窗口；若仍恢复划词时记录的旧源应用窗口，界面会被拽回划词页面。
+ * @returns 无返回值。
+ * @author zhenghq
+ */
+test('弹窗真实外部失焦时应刷新待交还前台窗口记录', () => {
+  const start = popupSource.indexOf('function handlePopupBlur')
+  const end = popupSource.indexOf('\n}', start)
+  const src = popupSource.slice(start, end + 2)
+  const rememberIndex = src.indexOf('foregroundTracker.remember()')
+  const dismissIndex = src.indexOf('shouldDismissPopupOnBlur')
+  assert.ok(rememberIndex >= 0, '真实外部失焦必须刷新待交还前台窗口记录')
+  assert.ok(dismissIndex > rememberIndex, '刷新记录必须发生在失焦关闭判定之前')
 })
 
 /**

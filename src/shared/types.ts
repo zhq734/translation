@@ -1,3 +1,6 @@
+import type { ComponentId, ComponentProgress, ComponentStatus } from './optionalComponents'
+import type { PortableRuntimeInfo } from './portable'
+import type { ScreenshotWindowCandidate, ScreenshotWindowPoint } from './screenshotWindowSelection'
 import type {
   ExtractedWebTextUnit,
   WebImageCandidate,
@@ -11,8 +14,21 @@ import type {
 import type { UiLocale } from './i18n/locale'
 import type { DocumentCapabilities, DocumentFormat } from './documentTypes'
 import type { DocumentPlatformCapability } from './documentPlatformCapability'
+import type { DocumentGlossary } from './documentTranslation'
+import type {
+  RealtimeSubtitleAudioSource,
+  RealtimeSubtitleAsrProvider,
+  RealtimeSubtitleDisplayMode,
+  RealtimeSubtitleSessionState,
+  RealtimeSubtitleSnapshot,
+  RealtimeSubtitleViewModel,
+  RealtimeSubtitleWindowAppearance,
+  RealtimeSubtitleMouseInteractionScope,
+  RealtimeSubtitlePointerPoint
+} from './subtitleSession'
 import type {
   DocumentAssetResult,
+  DocumentApprovedExportRequest,
   DocumentApprovedAssetRequest,
   DocumentApprovedSourceRequest,
   DocumentExportProgress,
@@ -21,6 +37,7 @@ import type {
   DocumentHistoryEntry,
   DocumentRunRequest,
   DocumentRunResult,
+  DocumentSwitchModeRequest,
   DocumentSourceResult,
   DocumentWorkspaceSnapshot,
   DocumentWorkspaceTranslationUpdate
@@ -33,7 +50,19 @@ export type {
 } from './documentTypes'
 export type { DocumentPlatformCapability } from './documentPlatformCapability'
 export type {
+  RealtimeSubtitleAudioSource,
+  RealtimeSubtitleAsrProvider,
+  RealtimeSubtitleDisplayMode,
+  RealtimeSubtitleSessionState,
+  RealtimeSubtitleSnapshot,
+  RealtimeSubtitleViewModel,
+  RealtimeSubtitleWindowAppearance,
+  RealtimeSubtitleMouseInteractionScope,
+  RealtimeSubtitlePointerPoint
+} from './subtitleSession'
+export type {
   DocumentAssetResult,
+  DocumentApprovedExportRequest,
   DocumentApprovedAssetRequest,
   DocumentApprovedSourceRequest,
   DocumentExportProgress,
@@ -42,6 +71,7 @@ export type {
   DocumentHistoryEntry,
   DocumentRunRequest,
   DocumentRunResult,
+  DocumentSwitchModeRequest,
   DocumentSourceResult,
   DocumentWorkspaceSnapshot,
   DocumentWorkspaceTranslationUpdate
@@ -131,15 +161,24 @@ export type TranslationProviderId =
   | 'dingtalk'
   | 'microsoft'
   | 'ai'
-  | 'dingtalk'
-  | 'microsoft'
+  | 'bili-index'
   | 'deeplx-self'
   | 'deeplx-public'
   | 'google'
   | 'mymemory'
 
 /** 翻译 API 选择偏好，auto 表示沿用默认降级顺序。 */
-export type TranslationProviderPreference = 'auto' | TranslationProviderId
+export type TranslationProviderPreference = 'auto' | TranslationProviderId | `ai:${string}`
+
+/** 独立的 AI 翻译模型实例。 */
+export interface AiTranslationModel {
+  /** 稳定模型实例标识。 */
+  id: string
+  /** 面向用户展示的模型名称。 */
+  name: string
+  /** 实际请求使用的模型名。 */
+  model: string
+}
 
 /** AI 翻译支持的协议类型。 */
 export type AiProtocol = 'ollama' | 'openai' | 'claude-code'
@@ -202,6 +241,7 @@ export type UpdatePhase =
   | 'not-available'
   | 'downloading'
   | 'downloaded'
+  | 'installing'
   | 'manual-downloaded'
   | 'error'
 
@@ -247,6 +287,8 @@ export interface UpdateStatus {
   manualDownloadPath?: string
   /** 当前更新是否提供可直接下载的 macOS DMG。 */
   manualDownloadAvailable?: boolean
+  /** 当前更新是否可在应用内自动替换固定安装的 macOS 应用并重启。 */
+  automaticMacInstallAvailable?: boolean
   /** 最新安装包在 SHA256SUMS 中的校验状态。 */
   checksumStatus?: 'verified' | 'missing' | 'mismatch' | 'unreachable'
   /** 本次更新可用的原因；没有可用更新时不存在。 */
@@ -277,8 +319,13 @@ export interface PopupAutoSizeRequest {
   height: number
 }
 
+/** 翻译弹窗语言交互保护域；下拉控件与异步重译必须彼此独立。 */
+export type PopupLanguageInteractionScope = 'selector' | 'retranslation'
+
 export interface TranslatePayload {
   ok: boolean
+  /** 本次成功译文精确关联的持久化历史记录 ID；存储失败时省略。 */
+  historyId?: string
   /** 本次结果属于划词还是手动翻译。 */
   origin?: TranslationOrigin
   /** 当前请求序号，用于 Renderer 丢弃过期结果。 */
@@ -297,7 +344,11 @@ export interface TranslatePayload {
   targetPreference?: string
   /** 实际完成本次翻译的 API，用于弹窗展示降级结果。 */
   provider?: TranslationProviderId
+  /** 实际使用的稳定翻译通道标识。 */
+  channelId?: string
   channel?: string
+  /** 是否渐进揭示译文；关闭 AI 流式开关时为 false，弹窗一次性显示完整译文。 */
+  progressive?: boolean
   /** 实际产出 OCR 原文的引擎，仅 OCR 翻译结果携带。 */
   ocrEngine?: OcrEngineId
   /** 清洗后的 OCR 原文，仅 OCR 翻译结果携带。 */
@@ -309,7 +360,21 @@ export interface TranslatePayload {
   error?: string
 }
 
-/** 流式翻译增量事件负载，用于划词与手动翻译的渐进展示。 */
+/** 主进程翻译服务的单次翻译结果契约。 */
+export interface TranslateOutput {
+  /** 翻译后的文本。 */
+  translation: string
+  /** 自动检测到的源语言。 */
+  detectedLang?: string
+  /** 实际完成翻译的服务商。 */
+  provider?: TranslationProviderId
+  /** 展示用通道名称。 */
+  channel?: string
+  /** 实际使用的稳定翻译通道标识。 */
+  channelId?: string
+}
+
+/** 流式翻译增量事件负载，用于划词、手动与 OCR 翻译的渐进展示。 */
 export interface TranslateDeltaPayload {
   /** 本次增量属于划词、手动还是 OCR 翻译。 */
   origin: TranslationOrigin
@@ -346,8 +411,8 @@ export interface PronunciationDefinition {
   partOfSpeech?: string
   /** 释义语言；通用词典为英文，本地雅思词表为中文。 */
   language: 'zh' | 'en'
-  /** 释义来源。 */
-  source: 'dictionaryapi' | 'iscorevoc'
+  /** 释义来源；ai 表示本地词典缺失时由用户已配置的 AI 动态生成。 */
+  source: 'dictionaryapi' | 'iscorevoc' | 'ai'
 }
 
 /** 单个英文单词的音标查询结果。 */
@@ -360,8 +425,8 @@ export interface PronunciationResult {
   language: 'en'
   /** 去重并排序后的音标变体。 */
   variants: PronunciationVariant[]
-  /** 音标与释义数据的合并来源。 */
-  source: 'dictionaryapi' | 'iscorevoc' | 'mixed'
+  /** 音标与释义数据的合并来源；ai 表示全部由 AI 补全。 */
+  source: 'dictionaryapi' | 'iscorevoc' | 'mixed' | 'ai'
   /** 按通用词典优先、雅思词表补充的顺序去重后的释义。 */
   definitions?: PronunciationDefinition[]
   /** 可选的词典许可归属信息。 */
@@ -400,6 +465,30 @@ export type OcrEnginePreference = 'auto' | 'system' | 'paddle' | 'tesseract'
 /** 实际产出 OCR 结果的引擎。 */
 export type OcrEngineId = 'system' | 'paddle' | 'tesseract'
 
+/** 可持久化的统一翻译历史记录，仅包含文本与元数据，不包含截图或图片字节。 */
+export interface TranslationHistoryEntry {
+  /** 稳定记录标识，用于收藏、删除与重新翻译。 */
+  id: string
+  /** 成功翻译时提交的原文。 */
+  sourceText: string
+  /** 成功翻译得到的译文。 */
+  translatedText: string
+  /** 实际或用户选择的源语言。 */
+  sourceLang: string
+  /** 实际或用户选择的目标语言。 */
+  targetLang: string
+  /** 成功完成翻译的 API。 */
+  provider?: TranslationProviderId
+  /** 翻译入口来源。 */
+  origin: TranslationOrigin
+  /** 记录创建或最近一次重复翻译的时间。 */
+  createdAt: number
+  /** 是否由用户收藏。 */
+  favorite: boolean
+  /** OCR 翻译实际使用的识别引擎。 */
+  ocrEngine?: OcrEngineId
+}
+
 /** OCR 请求的细分错误分类，用于弹窗差异化提示。 */
 export type OcrErrorCode =
   | 'permission'
@@ -431,7 +520,16 @@ export interface OcrTextLine {
   confidence?: number
 }
 
-/** OCR 框选截图区域（全局屏幕坐标）。 */
+/** 独立 OCR 结果窗口的数据与全局屏幕位置。@author zhenghq */
+export interface OcrPanelPinRequest {
+  text: string
+  translation: string
+  status: string
+  bounds: { x: number; y: number; width: number; height: number }
+  sessionId?: number
+}
+
+/** OCR 框选截图区域（全局屏幕坐标）。@author zhenghq */
 export interface OcrSelectionBounds {
   /** 左上角 x 坐标。 */
   x: number
@@ -449,6 +547,10 @@ export interface OcrSelectionBeginPayload {
   sessionId: number
   /** 覆盖窗口对应的全局屏幕坐标区域。 */
   bounds: OcrSelectionBounds
+  /** 是否在用户完成首次有效框选并松开鼠标后自动识别并翻译。 */
+  autoTranslate: boolean
+  /** 当前鼠标的本屏局部 DIP 坐标；省略时等待鼠标移动，不影响旧调用。@author zhenghq */
+  cursorPoint?: ScreenshotWindowPoint
 }
 
 /** OCR 框选 Renderer 完成会话重置后的就绪确认负载。 */
@@ -473,10 +575,12 @@ export interface OcrSelectionSnapshotPayload {
   sessionId: number
   /** 快照对应的全局屏幕坐标区域，必须与 begin 一致。 */
   bounds: OcrSelectionBounds
-  /** 编码后的快照 data URL；Windows 原始像素直传路径不携带该字段。 */
-  imageDataUrl?: string
+  /** 无损 PNG 字节；原始像素直传或快捷 OCR 就绪事件不携带该字段。 */
+  png?: Uint8Array
   /** Windows GDI 原始 BGRA 像素；存在时渲染层直接上屏，不做解码与缩放。 */
   pixels?: OcrSelectionSnapshotPixels
+  /** 与本快照同会话的本屏局部 DIP 窗口候选；省略或为空时降级手动框选。@author zhenghq */
+  windowCandidates?: ScreenshotWindowCandidate[]
 }
 
 /** OCR 框选采集失败负载：覆盖窗口需立即退出框选模式。 */
@@ -564,10 +668,19 @@ export interface ScreenshotOcrActionResult {
   error?: string
 }
 
-/** 截图标注工具类型：矩形、椭圆、箭头、画笔、文字与马赛克。
+/** 截图标注工具类型：基础图形、画笔、文字、马赛克、高亮、模糊与聚光灯。
  * @author zhenghq
  */
-export type ScreenshotAnnotationTool = 'rect' | 'ellipse' | 'arrow' | 'brush' | 'text' | 'mosaic'
+export type ScreenshotAnnotationTool =
+  | 'rect'
+  | 'ellipse'
+  | 'arrow'
+  | 'brush'
+  | 'text'
+  | 'mosaic'
+  | 'highlight'
+  | 'blur'
+  | 'spotlight'
 
 /** 标注坐标点，以当前选区左上角为原点的逻辑坐标。
  * @author zhenghq
@@ -605,6 +718,14 @@ export interface ScreenshotAnnotationStyle {
   mosaicBrushSize: number
   /** 马赛克像素块边长（像素）。 */
   mosaicBlockSize: number
+  /** 高斯模糊半径（像素）。 */
+  blurRadius: number
+  /** 矩形是否填充。 */
+  filled: boolean
+  /** 矩形填充透明度，范围 0-1。 */
+  fillOpacity: number
+  /** 矩形圆角半径（像素）。 */
+  cornerRadius: number
 }
 
 /** 矩形或椭圆标注。
@@ -619,6 +740,12 @@ export interface ScreenshotShapeAnnotation {
   color: string
   /** 创建时冻结的线宽。 */
   strokeWidth: number
+  /** 创建时冻结的填充开关。 */
+  filled: boolean
+  /** 创建时冻结的填充透明度。 */
+  fillOpacity: number
+  /** 创建时冻结的圆角半径。 */
+  cornerRadius: number
 }
 
 /** 箭头标注。
@@ -683,6 +810,38 @@ export interface ScreenshotMosaicAnnotation {
   blockSize: number
 }
 
+/** 高亮标注：以半透明正片叠底覆盖指定区域，不遮挡底层文字。 */
+export interface ScreenshotHighlightAnnotation {
+  /** 标注类型。 */
+  type: 'highlight'
+  /** 高亮区域边界。 */
+  bounds: ScreenshotAnnotationRect
+  /** 创建时冻结的高亮颜色。 */
+  color: string
+  /** 创建时冻结的透明度。 */
+  opacity: number
+}
+
+/** 高斯模糊标注：对指定区域重新采样并做模糊处理。 */
+export interface ScreenshotBlurAnnotation {
+  /** 标注类型。 */
+  type: 'blur'
+  /** 模糊区域边界。 */
+  bounds: ScreenshotAnnotationRect
+  /** 创建时冻结的模糊半径。 */
+  radius: number
+}
+
+/** 聚光灯标注：压暗区域外内容，仅保留指定区域原有亮度。 */
+export interface ScreenshotSpotlightAnnotation {
+  /** 标注类型。 */
+  type: 'spotlight'
+  /** 需要保持明亮的区域边界。 */
+  bounds: ScreenshotAnnotationRect
+  /** 区域外遮罩透明度。 */
+  opacity: number
+}
+
 /** 截图标注联合类型。
  * @author zhenghq
  */
@@ -692,6 +851,9 @@ export type ScreenshotAnnotation =
   | ScreenshotBrushAnnotation
   | ScreenshotTextAnnotation
   | ScreenshotMosaicAnnotation
+  | ScreenshotHighlightAnnotation
+  | ScreenshotBlurAnnotation
+  | ScreenshotSpotlightAnnotation
 
 /** 带标注图片导出动作：仅复制图片与保存到本地。
  * @author zhenghq
@@ -726,10 +888,110 @@ export interface ScreenshotExportImageRequest {
   bounds: OcrSelectionBounds
 }
 
-/** 原始分辨率原图导出结果：主进程裁剪并编码后的无损 PNG data URL。 */
+/** 原始分辨率原图导出结果。 */
 export interface ScreenshotExportImageResult {
-  /** 原始分辨率选区 PNG data URL。 */
+  /** 原始分辨率选区 PNG 字节。 */
+  png: Uint8Array
+}
+
+/** 创建贴图请求：接收 Renderer 已合成的带标注 PNG。 */
+export interface ScreenshotPinCreateRequest {
+  /** 所属截图会话序号。 */
+  sessionId: number
+  /** Renderer 生成的请求 ID。 */
+  requestId: string
+  /** 合成图片像素宽度。 */
+  width: number
+  /** 合成图片像素高度。 */
+  height: number
+  /** 截图选区逻辑宽度；用于在 Retina 等高 DPI 屏幕上保持原始显示大小。 */
+  displayWidth: number
+  /** 截图选区逻辑高度；用于在 Retina 等高 DPI 屏幕上保持原始显示大小。 */
+  displayHeight: number
+  /** 合成后的 PNG 字节。 */
+  png: Uint8Array
+}
+
+/** 贴图创建结果：只回传状态与数量，不暴露窗口对象。 */
+export interface ScreenshotPinCreateResult {
+  /** 是否成功创建。 */
+  ok: boolean
+  /** 当前贴图数量。 */
+  count: number
+  /** 失败时的用户可读描述。 */
+  error?: string
+}
+
+/** 贴图窗口初始化负载。 */
+export interface ScreenshotPinInitPayload {
+  /** 贴图实例标识。 */
+  pinId: number
+  /** 图片 data URL。 */
   dataUrl: string
+  /** 初始窗口宽度（逻辑像素）。 */
+  width: number
+  /** 初始窗口高度（逻辑像素）。 */
+  height: number
+  /** 初始缩放倍率。 */
+  scale: number
+  /** 初始透明度。 */
+  opacity: number
+  /** 是否显示边框。 */
+  bordered: boolean
+}
+
+/** 贴图拖动请求：Renderer 使用 screenX/screenY 发送全局屏幕坐标。 */
+export interface ScreenshotPinDragRequest {
+  /** 贴图实例标识。 */
+  pinId: number
+  /** 指针当前全局 x 坐标。 */
+  screenX: number
+  /** 指针当前全局 y 坐标。 */
+  screenY: number
+  /** 指针相对贴图窗口左上角的 x 偏移。 */
+  pointerOffsetX?: number
+  /** 指针相对贴图窗口左上角的 y 偏移。 */
+  pointerOffsetY?: number
+}
+
+/** 实时字幕窗口拖动请求：Renderer 使用全局屏幕坐标驱动窗口移动。 */
+export interface RealtimeSubtitleWindowMoveRequest {
+  /** 指针当前全局 x 坐标。 */
+  screenX: number
+  /** 指针当前全局 y 坐标。 */
+  screenY: number
+  /** 指针相对字幕窗口左上角的 x 偏移。 */
+  pointerOffsetX: number
+  /** 指针相对字幕窗口左上角的 y 偏移。 */
+  pointerOffsetY: number
+}
+
+/** 实时字幕拖拽按钮相对字幕窗口内容区的矩形。 */
+export interface RealtimeSubtitleDragHitArea {
+  /** 相对窗口内容区左侧的 x 坐标。 */
+  x: number
+  /** 相对窗口内容区顶部的 y 坐标。 */
+  y: number
+  /** 可命中区域宽度。 */
+  width: number
+  /** 可命中区域高度。 */
+  height: number
+}
+
+/** 贴图滚轮请求。 */
+export interface ScreenshotPinWheelRequest {
+  /** 贴图实例标识。 */
+  pinId: number
+  /** 垂直滚动量。 */
+  deltaY: number
+  /** 是否按住 Ctrl/Cmd，用于调整透明度。 */
+  modifier: boolean
+}
+
+/** 贴图右键菜单请求。 */
+export interface ScreenshotPinContextMenuRequest {
+  /** 贴图实例标识。 */
+  pinId: number
 }
 
 /** OCR 引擎与模型资产状态，用于设置页展示版本、许可和就绪状态。 */
@@ -797,6 +1059,52 @@ export interface Settings {
   webReaderHotkey: string
   /** 全局文档翻译快捷键，空字符串表示不注册。 */
   documentTranslationHotkey: string
+  /** 实时字幕采集的音频来源。 */
+  realtimeSubtitleAudioSource: RealtimeSubtitleAudioSource
+  /** 实时字幕语音识别语言；auto 表示跟随系统。 */
+  realtimeSubtitleRecognitionLang: string
+  /** 实时字幕 ASR 提供商。 */
+  realtimeSubtitleAsrProvider: RealtimeSubtitleAsrProvider
+  /** 是否已安全保存 Deepgram API Key。 */
+  realtimeSubtitleDeepgramApiKeyConfigured: boolean
+  /** Whisper 兼容 OpenAI 转写接口的 Base URL。 */
+  realtimeSubtitleWhisperBaseUrl: string
+  /** Whisper 转写模型名称。 */
+  realtimeSubtitleWhisperModel: string
+  /** 是否已安全保存 Whisper API Key；本地无鉴权服务可保持未配置。 */
+  realtimeSubtitleWhisperApiKeyConfigured: boolean
+  /** WebSocket ASR 服务地址，用于本机 faster-whisper-stream 等流式服务。 */
+  realtimeSubtitleWebSocketUrl: string
+  /** DashScope 实时语音识别 WebSocket 地址。 */
+  realtimeSubtitleDashScopeUrl: string
+  /** DashScope 实时语音识别模型。 */
+  realtimeSubtitleDashScopeModel: string
+  /** 是否已安全保存 DashScope API Key。 */
+  realtimeSubtitleDashScopeApiKeyConfigured: boolean
+  /** OpenAI Realtime 转写 WebSocket 地址。 */
+  realtimeSubtitleOpenAIRealtimeUrl: string
+  /** OpenAI Realtime 转写模型。 */
+  realtimeSubtitleOpenAIRealtimeModel: string
+  /** 是否已安全保存 OpenAI Realtime API Key。 */
+  realtimeSubtitleOpenAIRealtimeApiKeyConfigured: boolean
+  /** Gemini Live WebSocket 地址；原生翻译渠道使用。 */
+  realtimeSubtitleGeminiUrl: string
+  /** Gemini Live 模型名称；原生翻译渠道使用。 */
+  realtimeSubtitleGeminiModel: string
+  /** 是否已安全保存 Gemini API Key。 */
+  realtimeSubtitleGeminiApiKeyConfigured: boolean
+  /** 实时字幕悬浮窗显示模式。 */
+  realtimeSubtitleDisplayMode: RealtimeSubtitleDisplayMode
+  /** 实时字幕字号（像素）。 */
+  realtimeSubtitleFontSize: number
+  /** 无新识别文本时自动隐藏字幕的时长；0 表示不自动隐藏。 */
+  realtimeSubtitleHideAfterMs: number
+  /** 实时字幕文字颜色。 */
+  realtimeSubtitleTextColor: string
+  /** 实时字幕窗口是否默认点击穿透。 */
+  realtimeSubtitleClickThrough: boolean
+  /** 开始或停止实时字幕的全局快捷键，空字符串表示不注册。 */
+  realtimeSubtitleHotkey: string
   /** 是否启用文档翻译入口与任务执行。 */
   documentTranslationEnabled: boolean
   /** 单个文档允许的最大字节数。 */
@@ -809,6 +1117,8 @@ export interface Settings {
   documentTranslationCacheMaxBytes: number
   /** 文档翻译缓存保留天数。 */
   documentTranslationCacheMaxAgeDays: number
+  /** 用户维护的文档翻译术语表；版本随规范化内容确定性变化。 */
+  documentGlossary: DocumentGlossary
   autoHideMs: number
   /** 自建 DeepLX 端点列表，支持使用中英文逗号分隔。 */
   deepLxUrl: string
@@ -836,6 +1146,10 @@ export interface Settings {
   dingTalkSecretConfigured: boolean
   /** 是否启用免订阅的微软 Bing 在线翻译通道。 */
   microsoftEnabled: boolean
+  /** 是否启用默认内置的 Bilibili Index-Translate 通道。 */
+  biliIndexTranslateEnabled: boolean
+  /** Bilibili Index-Translate 使用的公开模型。 */
+  biliIndexTranslateModel: 'index-mt-2b' | 'index-mt-9b' | 'index-mt-35b'
   /** 是否启用 AI 翻译通道。 */
   aiEnabled: boolean
   /** AI 翻译协议类型。 */
@@ -844,6 +1158,12 @@ export interface Settings {
   aiBaseUrl: string
   /** AI 模型名称，允许手动输入。 */
   aiModel: string
+  /** AI 模型实例列表；空数组表示明确删除全部模型。 */
+  aiTranslationModels: AiTranslationModel[]
+  /** 划词翻译通道的用户排序。 */
+  translationChannelOrder: string[]
+  /** AI 翻译是否使用流式输出；关闭时一次性返回完整译文。 */
+  aiStreamEnabled: boolean
   /** 是否已安全保存 AI API Key。 */
   aiApiKeyConfigured: boolean
   /** 用户在弹窗底部选择的首选翻译 API。 */
@@ -854,6 +1174,10 @@ export interface Settings {
   ocrEnginePreference: OcrEnginePreference
   /** 截图翻译快捷键。 */
   ocrHotkey: string
+  /** 快捷 OCR 翻译快捷键：框选松开后自动识别并翻译。 */
+  ocrQuickHotkey: string
+  /** 是否已查看首次快捷动作引导。 */
+  shortcutGuideSeen: boolean
   /** OCR 语言，auto 表示自动。 */
   ocrLang: string
   /** OCR 前图像放大倍率（1~3）。 */
@@ -883,7 +1207,7 @@ export interface Settings {
 }
 
 /** 可注册的全局快捷键字段标识。 */
-export type GlobalShortcutId = 'hotkey' | 'ocrHotkey' | 'manualTranslationHotkey' | 'webReaderHotkey' | 'documentTranslationHotkey'
+export type GlobalShortcutId = 'hotkey' | 'ocrHotkey' | 'ocrQuickHotkey' | 'manualTranslationHotkey' | 'webReaderHotkey' | 'documentTranslationHotkey' | 'realtimeSubtitleHotkey'
 
 /** 单个全局快捷键的注册状态。 */
 export type GlobalShortcutRegistrationStatus = 'registered' | 'occupied' | 'invalid' | 'skipped' | 'failed'
@@ -1086,6 +1410,16 @@ export interface WebTranslationRunPayload {
   images?: WebImageProgressSummary
 }
 
+/** Edge 语音分段诊断信息，不包含文本或音标。 */
+export interface EdgeSpeechChunkContext {
+  /** 原文、译文或单词。 */
+  target: 'source' | 'translation' | 'word'
+  /** 当前片段序号，从 1 开始。 */
+  chunkIndex: number
+  /** 本次播放的片段总数。 */
+  chunkCount: number
+}
+
 /** Edge 在线语音合成结果。 */
 export interface EdgeSpeechResult {
   /** 是否成功生成音频。 */
@@ -1109,6 +1443,52 @@ export interface DingTalkConfigPatch {
   clientSecret?: string
 }
 
+/** Deepgram ASR 配置补丁，用于通过专用 IPC 保存可选新 API Key。 */
+export interface DeepgramConfigPatch {
+  /** 新 Deepgram API Key；空字符串表示保留旧值。 */
+  apiKey?: string
+}
+
+/** Whisper ASR 配置补丁，用于保存本地或云端 OpenAI 兼容转写服务配置。 */
+export interface WhisperConfigPatch {
+  /** OpenAI 兼容服务 Base URL。 */
+  baseUrl?: string
+  /** 转写模型名称。 */
+  model?: string
+  /** 新 API Key；空字符串表示保留旧值。 */
+  apiKey?: string
+}
+
+/** DashScope 实时 ASR 配置补丁；空 API Key 表示保留旧值。 */
+export interface DashScopeConfigPatch {
+  /** DashScope WebSocket 地址。 */
+  url?: string
+  /** 实时识别模型名称。 */
+  model?: string
+  /** 新 DashScope API Key；空字符串表示保留旧值。 */
+  apiKey?: string
+}
+
+/** OpenAI Realtime 转写配置补丁；空 API Key 表示保留旧值。 */
+export interface OpenAIRealtimeConfigPatch {
+  /** OpenAI Realtime WebSocket 地址。 */
+  url?: string
+  /** 实时转写模型名称。 */
+  model?: string
+  /** 新 OpenAI API Key；空字符串表示保留旧值。 */
+  apiKey?: string
+}
+
+/** Gemini Live 原生翻译配置补丁；空 API Key 表示保留旧值。 */
+export interface GeminiLiveConfigPatch {
+  /** Gemini Live WebSocket 地址。 */
+  url?: string
+  /** Gemini Live 模型名称。 */
+  model?: string
+  /** 新 Gemini API Key；空字符串表示保留旧值。 */
+  apiKey?: string
+}
+
 /** AI 配置补丁，用于通过专用 IPC 保存公共字段及可选新 API Key。 */
 export interface AiConfigPatch {
   /** 是否启用 AI 翻译通道。 */
@@ -1119,6 +1499,10 @@ export interface AiConfigPatch {
   baseUrl?: string
   /** AI 模型名称。 */
   model?: string
+  /** 多模型配置；空数组表示删除全部模型。 */
+  models?: AiTranslationModel[]
+  /** 是否使用流式输出。 */
+  stream?: boolean
   /** 新 API Key；空字符串表示保留旧值。 */
   apiKey?: string
 }
@@ -1153,6 +1537,9 @@ export interface MicrosoftCheckStatus {
   /** 面向用户的提示。 */
   message: string
 }
+
+/** Bilibili Index-Translate 可用性检测状态，复用脱敏分类。 */
+export type BilibiliIndexCheckStatus = DingTalkCheckStatus
 
 export interface DeepLxStatus {
   url: string
@@ -1211,7 +1598,7 @@ export interface Api {
   onWindowMaximizedChanged(cb: (maximized: boolean) => void): () => void
   // 悬浮窗
   onResult(cb: (p: TranslatePayload) => void): () => void
-  /** 订阅流式翻译增量，用于划词与手动翻译的渐进展示。 */
+  /** 订阅流式翻译增量，用于划词、手动与 OCR 翻译的渐进展示。 */
   onTranslateDelta(cb: (p: TranslateDeltaPayload) => void): () => void
   /** 订阅主进程打开手动翻译模式的通知。 */
   onManualTranslateOpen(cb: () => void): () => void
@@ -1219,16 +1606,58 @@ export interface Api {
   onSelectionMode(cb: () => void): () => void
   /** 请求主进程显示并固定手动翻译模式。 */
   openManualTranslate(): void
-  copy(text: string): void
+  /** 复制文本；参数为原文，返回系统写入确认，失败时拒绝。@author zhenghq */
+  copy(text: string): Promise<void>
   /** 读取系统剪贴板中的纯文本，供手动翻译右键快速粘贴。 */
   readClipboardText(): Promise<string>
   hide(): void
+  /** 通知主进程语言选择器进入或退出交互保护期。 */
+  setPopupLanguageInteraction(active: boolean, scope?: PopupLanguageInteractionScope): void
   /** 请求主进程按内容自然尺寸调整弹窗大小。 */
   resizePopup(size: PopupAutoSizeRequest): void
+  /** 用户拖动角标时调整尺寸，之后禁用内容自动缩放。 */
+  resizePopupManually(size: PopupAutoSizeRequest): void
+  /** 订阅人工尺寸锁定通知。 */
+  onPopupSizeLocked(cb: () => void): () => void
   /** 从翻译弹窗打开设置页面。 */
   openSettings(): void
+  /** 通知主进程设置窗口收到了真实指针按下。 */
+  notifySettingsWindowPointerDown(): void
   /** 打开或聚焦独立文档翻译工作台。 */
   openDocumentWorkspace(): void
+  /** 启动实时字幕采集与翻译。 */
+  startRealtimeSubtitle(): Promise<RealtimeSubtitleSnapshot>
+  /** 停止实时字幕采集并释放音频资源。 */
+  stopRealtimeSubtitle(): Promise<RealtimeSubtitleSnapshot>
+  /** 暂停实时字幕识别，保留当前窗口与段落。 */
+  pauseRealtimeSubtitle(): Promise<RealtimeSubtitleSnapshot>
+  /** 恢复已暂停的实时字幕识别。 */
+  resumeRealtimeSubtitle(): Promise<RealtimeSubtitleSnapshot>
+  /** 读取实时字幕当前快照。 */
+  getRealtimeSubtitleStatus(): Promise<RealtimeSubtitleSnapshot>
+  /** 打开 macOS 屏幕录制权限设置页。 */
+  openRealtimeSubtitleScreenRecordingSettings(): Promise<void>
+  /** 订阅实时字幕快照。 */
+  onRealtimeSubtitleUpdate(cb: (snapshot: RealtimeSubtitleSnapshot) => void): () => void
+  /** 订阅字幕窗专用视图模型。 */
+  onRealtimeSubtitleViewModel(cb: (viewModel: RealtimeSubtitleViewModel) => void): () => void
+  /** 订阅字幕窗外观设置。 */
+  onRealtimeSubtitleAppearance(
+    cb: (appearance: RealtimeSubtitleWindowAppearance) => void
+  ): () => void
+  /** 订阅主进程轮询到的全局指针位置。 */
+  onRealtimeSubtitlePointerPoint(cb: (point: RealtimeSubtitlePointerPoint) => void): () => void
+  /** 切换字幕窗局部鼠标交互，用于点击穿透时操作右上角工具栏。 */
+  setRealtimeSubtitleMouseInteraction(
+    active: boolean,
+    scope?: RealtimeSubtitleMouseInteractionScope
+  ): void
+  /** 按屏幕坐标移动字幕窗，供 Renderer 捕获拖拽手柄后拖动窗口。 */
+  moveRealtimeSubtitleWindow(request: RealtimeSubtitleWindowMoveRequest): void
+  /** 同步拖拽按钮的真实窗口内矩形，供点击穿透时判断鼠标命中。 */
+  setRealtimeSubtitleDragHitArea(area: RealtimeSubtitleDragHitArea): void
+  /** 同步字幕卡片的真实窗口内矩形，让透明外围始终放行鼠标。 */
+  setRealtimeSubtitleCardHitArea(area: RealtimeSubtitleDragHitArea): void
   /** 通过主进程文件选择器一次导入并校验多个本地文档。 */
   selectDocumentFiles(): Promise<DocumentFileSelectionResult[]>
   /** 重新校验拖放得到的本地文档路径并登记为当前窗口可运行文件。 */
@@ -1239,10 +1668,18 @@ export interface Api {
   getDocumentPlatformCapability(): Promise<DocumentPlatformCapability>
   /** 启动当前已批准文件的翻译任务。 */
   runDocument(request: DocumentRunRequest): Promise<DocumentRunResult>
+  /** 在不重新解析或 OCR 的前提下切换当前文档的运行模式。 */
+  switchDocumentMode(request: DocumentSwitchModeRequest): Promise<DocumentRunResult>
   /** 使用新代际重新翻译指定文档任务中的失败项。 */
   retryFailedDocument(jobId: string, generation: number): Promise<DocumentRunResult>
   /** 使用新代际仅重试指定文档任务中的一个可重试目标。 */
   retryFailedDocumentTarget(
+    jobId: string,
+    generation: number,
+    targetId: string
+  ): Promise<DocumentRunResult>
+  /** 强制重新翻译指定译文目标，绕过缓存并在失败时保留旧译文。 */
+  retranslateDocumentTarget(
     jobId: string,
     generation: number,
     targetId: string
@@ -1253,10 +1690,14 @@ export interface Api {
   releaseDocumentJob(jobId: string): Promise<boolean>
   /** 校验当前任务并导出完整或已确认的部分 PDF。 */
   exportDocumentPdf(request: DocumentExportRequest): Promise<DocumentExportResult>
+  /** 导出已重新授权历史文档中的已保存译文，不恢复旧任务。 */
+  exportApprovedDocumentPdf(
+    request: DocumentApprovedExportRequest
+  ): Promise<DocumentExportResult>
   /** 取消当前正在执行的 PDF 导出，任务终态保持不变。 */
   cancelDocumentExport(jobId: string, generation: number): Promise<boolean>
-  /** 在系统文件管理器中定位当前任务最近一次成功导出的 PDF。 */
-  openDocumentExportFolder(jobId: string, generation: number): Promise<boolean>
+  /** 在系统文件管理器中定位当前任务或历史任务指定成功导出的 PDF。 */
+  openDocumentExportFolder(jobId: string, generation: number, filePath?: string): Promise<boolean>
   /** 订阅不包含路径或正文的 PDF 导出阶段进度。 */
   onDocumentExportProgress(
     callback: (progress: DocumentExportProgress) => void
@@ -1269,6 +1710,8 @@ export interface Api {
   deleteDocumentHistory(jobId: string): Promise<boolean>
   /** 清空全部文档翻译缓存与任务历史，不修改用户设置。 */
   clearDocumentCache(): Promise<void>
+  /** 仅清空文档翻译缓存，不删除任务历史或修改用户设置。 */
+  clearDocumentTranslationCache(): Promise<void>
   /** 读取指定任务中的受控图片资源。 */
   getDocumentAsset(jobId: string, assetId: string): Promise<DocumentAssetResult>
   /** 读取指定 PDF 任务的原始字节，供 PDF.js 原生预览。 */
@@ -1388,6 +1831,22 @@ export interface Api {
   recognizeOcrSelection(request: ScreenshotOcrActionRequest): void
   /** 请求将当前截图选区送入现有 OCR 翻译流程。 */
   translateOcrSelection(request: ScreenshotOcrActionRequest): void
+  /** 将识别结果转为独立置顶窗口；参数为原文、译文和全局位置，返回创建完成状态。@author zhenghq */
+  pinOcrPanel(payload: OcrPanelPinRequest): Promise<void>
+  /** 获取独立 OCR 窗口初始数据；返回结果或空值。@author zhenghq */
+  getPinnedOcrPanel(): Promise<OcrPanelPinRequest | null>
+  /** 通知独立 OCR 内容首帧已就绪；无参数和返回值。@author zhenghq */
+  notifyPinnedOcrPanelReady(): void
+  /** 翻译独立 OCR 原文；参数为原文和增量回调，返回完整译文。@author zhenghq */
+  translatePinnedOcrText(text: string, onDelta: (delta: string) => void): Promise<string>
+  /** 设置独立 OCR 窗口置顶；参数为置顶状态，无返回值。@author zhenghq */
+  setPinnedOcrPanel(pinned: boolean): void
+  /** 缩放独立 OCR 窗口并保留当前位置；参数为目标逻辑尺寸，无返回值。@author zhenghq */
+  resizePinnedOcrPanel(size: PopupAutoSizeRequest): void
+  /** 关闭当前独立 OCR 窗口；无返回值。@author zhenghq */
+  closePinnedOcrPanel(): void
+  /** 翻译截图 OCR 原文；参数为原文、会话号和增量回调，返回完整译文。@author zhenghq */
+  translateOcrPanelText(text: string, sessionId: number, onDelta: (delta: string) => void): Promise<string>
   /** 请求将当前截图选区图片复制到系统剪贴板。 */
   copyOcrSelectionImage(request: ScreenshotOcrActionRequest): void
   /** 请求将当前截图选区图片保存到本地磁盘。 */
@@ -1396,6 +1855,18 @@ export interface Api {
   copyAnnotatedOcrSelectionImage(request: ScreenshotAnnotatedExportRequest): void
   /** 请求将 Renderer 合成的带标注 PNG 保存到本地磁盘。 */
   saveAnnotatedOcrSelectionImage(request: ScreenshotAnnotatedExportRequest): void
+  /** 将当前带标注截图创建为独立置顶贴图窗口。 */
+  createScreenshotPin(request: ScreenshotPinCreateRequest): Promise<ScreenshotPinCreateResult>
+  /** 拖动指定贴图到新的全局位置。 */
+  dragScreenshotPin(request: ScreenshotPinDragRequest): void
+  /** 调整贴图缩放或透明度。 */
+  wheelScreenshotPin(request: ScreenshotPinWheelRequest): void
+  /** 关闭指定贴图。 */
+  closeScreenshotPin(pinId: number): void
+  /** 打开指定贴图的右键菜单。 */
+  showScreenshotPinContextMenu(request: ScreenshotPinContextMenuRequest): void
+  /** 订阅贴图窗口初始化负载。 */
+  onScreenshotPinInit(cb: (payload: ScreenshotPinInitPayload) => void): () => void
   /** 按当前选区请求原始分辨率原图，供带标注导出合成使用。 */
   requestOcrSelectionExportImage(
     request: ScreenshotExportImageRequest
@@ -1412,8 +1883,24 @@ export interface Api {
   onShowScreenshotToast(cb: (payload: { message: string; kind: ScreenshotToastKind; displayTimeMs: number }) => void): () => void
   /** 使用弹窗中的语言偏好重新翻译当前文本。 */
   retranslate(sourceLang: string, targetLang: string, origin?: TranslationOrigin): Promise<void>
+  /**
+   * 清空当前划词翻译，不隐藏弹窗或删除历史；无参数。
+   * @returns 应忽略的旧划词请求序号屏障。
+   * @author zhenghq
+   */
+  clearSelectionTranslation(): Promise<number>
   /** 提交一条手动翻译请求。 */
   translateManual(request: ManualTranslateRequest): Promise<void>
+  /** 读取统一翻译历史，收藏项优先。 */
+  listTranslationHistory(): Promise<TranslationHistoryEntry[]>
+  /** 设置指定历史记录的收藏状态并返回最新列表。 */
+  setTranslationHistoryFavorite(id: string, favorite: boolean): Promise<TranslationHistoryEntry[]>
+  /** 删除指定历史记录并返回最新列表。 */
+  deleteTranslationHistory(id: string): Promise<TranslationHistoryEntry[]>
+  /** 清空非收藏历史并返回剩余收藏项。 */
+  clearUnfavoritedTranslationHistory(): Promise<TranslationHistoryEntry[]>
+  /** 使用历史记录中的原文与语言重新翻译。 */
+  retranslateHistoryEntry(id: string): Promise<void>
 
   /**
    * 请求主进程使用 Edge 在线服务合成一段临时音频。
@@ -1421,6 +1908,7 @@ export interface Api {
    * @param language 目标语言代码。
    * @param requestId 可选的请求标识，由 Renderer 生成并用于取消。
    * @param ipa 可选的 IPA 音标；提供时由 Edge 按音素精确合成。
+   * @param chunk 可选的播放目标和片段序号，用于诊断。
    * @returns 临时音频或脱敏错误。
    * @author zhenghq
    */
@@ -1428,7 +1916,8 @@ export interface Api {
     text: string,
     language: string,
     requestId?: string,
-    ipa?: string
+    ipa?: string,
+    chunk?: EdgeSpeechChunkContext
   ): Promise<EdgeSpeechResult>
 
   /**
@@ -1440,9 +1929,19 @@ export interface Api {
   cancelEdgeSpeech(requestId: string): void
 
   // 设置
+  /**
+   * 读取本次进程便携状态，无参数。
+   * @returns 便携模式及数据目录，不包含凭证。
+   * @author zhenghq
+   */
+  getPortableInfo(): Promise<PortableRuntimeInfo>
   getSettings(): Promise<Settings>
   setSettings(patch: Partial<Settings>): Promise<Settings>
   onSettingsChanged(cb: (s: Settings) => void): () => void
+  /** 标记快捷动作引导已查看。 */
+  dismissShortcutGuide(): Promise<Settings>
+  /** 订阅从托盘或设置页重新打开快捷动作引导。 */
+  onShortcutGuideOpen(cb: () => void): () => void
   /**
    * 查询各全局快捷键最近一次注册结果。
    * @returns 按固定字段顺序排列的注册状态。
@@ -1468,6 +1967,14 @@ export interface Api {
   exportCaptureDiagnostics(): Promise<string | null>
   /** 获取 OCR 引擎与模型资产状态。 */
   getOcrStatus(): Promise<OcrStatus>
+  /** 获取固定可选组件状态，无参数，返回状态列表。@author zhenghq */
+  getOptionalComponents(): Promise<ComponentStatus[]>
+  /** 安装固定组件，参数为组件 ID，返回是否成功。@author zhenghq */
+  installOptionalComponent(id: ComponentId): Promise<boolean>
+  /** 取消指定组件下载，参数为 ID，无返回值。@author zhenghq */
+  cancelOptionalComponent(id: ComponentId): Promise<void>
+  /** 订阅受控进度，参数为回调，返回解除订阅函数。@author zhenghq */
+  onOptionalComponentProgress(cb: (progress: ComponentProgress) => void): () => void
   /** 保存 DeepLX 多地址。 */
   setDeepLxConfig(patch: DeepLxConfigPatch): Promise<Settings>
   /** 检测当前保存的 DeepLX 服务地址。 */
@@ -1476,8 +1983,34 @@ export interface Api {
   setDingTalkConfig(patch: DingTalkConfigPatch): Promise<Settings>
   /** 显式清除已保存的钉钉 ClientSecret。 */
   clearDingTalkSecret(): Promise<Settings>
+  /** 保存 Deepgram ASR 配置和可选新 API Key。 */
+  setDeepgramConfig(patch: DeepgramConfigPatch): Promise<Settings>
+  /** 显式清除已保存的 Deepgram API Key。 */
+  clearDeepgramApiKey(): Promise<Settings>
+  /** 保存 Whisper ASR 配置和可选新 API Key。 */
+  setWhisperConfig(patch: WhisperConfigPatch): Promise<Settings>
+  /** 显式清除已保存的 Whisper API Key。 */
+  clearWhisperApiKey(): Promise<Settings>
+  /** 保存 DashScope 实时 ASR 配置和可选新 API Key。 */
+  setDashScopeConfig(patch: DashScopeConfigPatch): Promise<Settings>
+  /** 显式清除已保存的 DashScope API Key。 */
+  clearDashScopeApiKey(): Promise<Settings>
+  /** 保存 OpenAI Realtime 转写配置和可选新 API Key。 */
+  setOpenAIRealtimeConfig(patch: OpenAIRealtimeConfigPatch): Promise<Settings>
+  /** 显式清除已保存的 OpenAI Realtime API Key。 */
+  clearOpenAIRealtimeApiKey(): Promise<Settings>
+  /** 保存 Gemini Live 原生翻译配置和可选新 API Key。 */
+  setGeminiLiveConfig(patch: GeminiLiveConfigPatch): Promise<Settings>
+  /** 显式清除已保存的 Gemini API Key。 */
+  clearGeminiLiveApiKey(): Promise<Settings>
   /** 检测钉钉 Token 和文本翻译链路。 */
   checkDingTalk(): Promise<DingTalkCheckStatus>
+  /**
+   * 检测 Bilibili Index-Translate 在线翻译链路。
+   * @returns 结构化脱敏检测状态。
+   * @author zhenghq
+   */
+  checkBiliIndexTranslate(): Promise<BilibiliIndexCheckStatus>
   /**
    * 检测免订阅微软 Bing 在线翻译链路。
    * @returns 结构化脱敏检测状态。
