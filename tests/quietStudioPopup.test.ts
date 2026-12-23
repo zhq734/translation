@@ -47,7 +47,7 @@ test('静阅导航：图标入口常驻，次级菜单初始隐藏且沿用既�
     'open-web-reader', 'open-document-translation', 'open-settings', 'close',
     'selection-view', 'source-section-head', 'read-original', 'original',
     'pronunciation-card', 'pronunciation-word', 'pronunciation-close', 'pronunciation-variants',
-    'ocr-source', 'ocr-source-label', 'ocr-engine-badge', 'ocr-copy', 'ocr-source-text',
+    'ocr-source', 'ocr-source-label', 'ocr-engine-badge', 'ocr-source-text',
     'result', 'manual-view', 'manual-clear', 'manual-source',
     'manual-hint', 'manual-count', 'manual-submit', 'manual-stale', 'manual-result',
     'manual-source-actions', 'manual-source-end', 'manual-provider-slot', 'manual-result-actions',
@@ -79,7 +79,7 @@ test('静阅导航：图标入口常驻，次级菜单初始隐藏且沿用既�
 })
 
 /** 验证语言选择、划词译文操作与底栏状态分区；无参数、无返回值。@author zhenghq */
-test('静阅信息分布：顶部选择语言，划词和手动在译文栏切换 API，OCR 保留底栏操作', () => {
+test('静阅信息分布：顶部选择语言，划词和手动在译文栏切换 API，OCR 共用译文工具栏', () => {
   const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
   const footer = html.slice(html.indexOf('class="footer '), html.indexOf('id="popup-resize-handle"'))
   const resultHead = html.slice(html.indexOf('id="selection-result-head"'), html.indexOf('id="result"'))
@@ -304,7 +304,7 @@ test('静阅历史浏览器：520×320、360×320 可阅读和操作，普通窗
  * 设置 QUIET_STUDIO_BROWSER=1 启用；无参数、无返回值。
  * @author zhenghq
  */
-test('静阅弹窗浏览器：手动六组尺寸上下布局，划词工具栏与 OCR 底栏在中英文和明暗主题均可达', {
+test('静阅弹窗浏览器：手动六组尺寸上下布局，划词与 OCR 共用工具栏在中英文和明暗主题均可达', {
   skip: process.env.QUIET_STUDIO_BROWSER !== '1'
 }, async () => {
   const run = promisify(execFile)
@@ -363,11 +363,11 @@ test('静阅弹窗浏览器：手动六组尺寸上下布局，划词工具栏�
       byId('original').textContent = sourceText;
       byId('result').textContent = targetText;
       byId('ocr-source-text').textContent = 'Recognized text';
-      for (const id of ['read-original', 'copy-original', 'clear-selection', 'favorite-selection', 'copy', 'retranslate-selection', 'toggle-translation', 'ocr-copy']) byId(id).disabled = false;
+      for (const id of ['read-original', 'copy-original', 'clear-selection', 'favorite-selection', 'copy', 'retranslate-selection', 'toggle-translation']) byId(id).disabled = false;
       const tooltips = (${bindPopupTooltips.toString()})(popup, byId('popup-tooltip'));
       /** 应用与渲染器一致的显示状态，不重建页面；参数为模式，无返回值。@author zhenghq */
       function mode(name) {
-        const selection = name === 'selection', ocr = name === 'ocr';
+        const selection = name === 'selection' || name === 'ocr', ocr = name === 'ocr';
         const manual = name === 'manual', history = name === 'history';
         for (const item of ['manual', 'selection', 'history']) byId(item + '-view').hidden = item !== (ocr ? 'selection' : name);
         popup.classList.toggle('history-open', history);
@@ -382,9 +382,8 @@ test('静阅弹窗浏览器：手动六组尺寸上下布局，划词工具栏�
         byId('selection-result-actions').hidden = !selection;
         byId('source-section-head').hidden = ocr;
         byId('original').hidden = ocr;
-        byId('result-section-label').hidden = !ocr;
+        byId('result-section-label').hidden = true;
         byId('ocr-source').hidden = !ocr;
-        byId('ocr-copy').hidden = !ocr;
         byId('manual-mode').setAttribute('aria-pressed', String(name === 'manual'));
         byId('open-history').setAttribute('aria-pressed', String(name === 'history'));
         for (const id of ['speak', 'copy', 'favorite-selection']) byId(id).disabled = false;
@@ -569,9 +568,9 @@ test('静阅弹窗浏览器：手动六组尺寸上下布局，划词工具栏�
             reachable(byId('toggle-translation')) && result.parentElement.clientHeight - resultHead.clientHeight < 16;
           result.hidden = false;
           mode('ocr');
-          const ocr = ['translation-provider', 'speak', 'copy', 'ocr-copy', 'result-section-label'].every(id => reachable(byId(id))) &&
-            ['selection-source-actions', 'selection-result-actions'].every(id => win.getComputedStyle(byId(id)).display === 'none') &&
-            ['translation-provider', 'speak', 'copy'].every(id => inside(byId(id), doc.querySelector('.footer')));
+          const ocr = ['translation-provider', 'speak', 'copy', 'copy-original', 'retranslate-selection', 'toggle-translation'].every(id => reachable(byId(id))) &&
+            ['selection-source-actions', 'selection-result-actions'].every(id => win.getComputedStyle(byId(id)).display !== 'none') &&
+            ['translation-provider', 'speak', 'copy'].every(id => inside(byId(id), resultHead));
           toolbars.push({width, locale, theme, iconOnly, actionSize, positioned, hasTooltip, tooltipDismissed, statusFillsFooter, hasFullStatusTip, statusTipDetails, statusTipUpdates, statusTipClears, noShortStatusTip, stopVisible, collapsed, ocr});
         }
         mode('manual'); byId('manual-stale').hidden = true;

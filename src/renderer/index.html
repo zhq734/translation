@@ -91,6 +91,13 @@
           <div id="source-section-head" class="section-head">
             <span class="section-label" data-i18n="popup.translateOriginal">Source text</span>
           </div>
+          <div id="ocr-source" class="ocr-source" hidden>
+            <div class="ocr-source-header">
+              <span class="ocr-source-label" id="ocr-source-label" data-i18n="popup.ocrContent">OCR content</span>
+              <span class="ocr-engine-badge" id="ocr-engine-badge" data-i18n-attr="aria-label:popup.ocrEngine" aria-label="OCR engine" hidden></span>
+            </div>
+            <div id="ocr-source-text" class="original ocr-source-text" aria-live="polite"></div>
+          </div>
           <div id="original" class="original"></div>
           <div id="selection-source-actions" class="source-toolbar">
             <div id="selection-source-group" class="selection-action-group">
@@ -119,14 +126,7 @@
               </svg>
             </button>
           </div>
-          <div id="ocr-source" class="ocr-source" hidden>
-            <div class="ocr-source-header">
-              <span class="ocr-source-label" id="ocr-source-label" data-i18n="popup.ocrContent">OCR content</span>
-              <span class="ocr-engine-badge" id="ocr-engine-badge" data-i18n-attr="aria-label:popup.ocrEngine" aria-label="OCR engine" hidden></span>
-              <button id="ocr-copy" class="text-action" type="button" data-i18n="popup.copyOcrContent" data-i18n-attr="aria-label:popup.copyOcrContent" aria-label="Copy OCR content" hidden>Copy OCR content</button>
-            </div>
-            <div id="ocr-source-text" class="ocr-source-text" aria-live="polite"></div>
-          </div>
+
         </div>
         <div class="translation-section translation-section-target">
           <div id="selection-result-head" class="section-head">

@@ -181,7 +181,6 @@ const ocrSourceEl = document.getElementById('ocr-source') as HTMLElement
 const ocrSourceLabelEl = document.getElementById('ocr-source-label') as HTMLElement
 const ocrSourceTextEl = document.getElementById('ocr-source-text') as HTMLElement
 const ocrEngineBadgeEl = document.getElementById('ocr-engine-badge') as HTMLElement
-const ocrCopyBtn = document.getElementById('ocr-copy') as HTMLButtonElement
 const pinBtn = document.getElementById('pin') as HTMLButtonElement
 const webReaderBtn = document.getElementById('open-web-reader') as HTMLButtonElement
 const documentTranslationBtn = document.getElementById('open-document-translation') as HTMLButtonElement
@@ -616,10 +615,10 @@ function getCurrentTranslation(): string {
   return lastTranslation
 }
 
-/** 返回当前视图的完整可操作原文；无参数，历史和 OCR 视图返回空字符串。@author zhenghq */
+/** 返回当前视图的完整可操作原文，OCR 保留原始识别内容；无参数，历史视图返回空字符串。@author zhenghq */
 function getCurrentOriginal(): string {
   if (historyOpen) return ''
-  return mode === 'manual' ? manualState.draft : canUseSourcePronunciation() ? lastOriginal : ''
+  return mode === 'manual' ? manualState.draft : currentSelectionOrigin === 'ocr' ? lastOcrText : lastOriginal
 }
 
 /**
@@ -646,7 +645,7 @@ function syncSpeechButton(): void {
   const disabled = !translation && !speaking
   speakBtn.disabled = disabled
   speakBtn.setAttribute('aria-pressed', String(pronunciationPlayback.activeTarget() === 'translation'))
-  // OCR 底栏保留文字；图标工具栏的提示从 aria-label 读取。
+  // 图标工具栏的提示从 aria-label 读取。@author zhenghq
   speakLabelEl.textContent = speaking ? t('popup.speechStop') : t('popup.speechRead')
   const label = speaking
     ? t('popup.speechStop')
@@ -679,9 +678,9 @@ function syncSourceSpeechButton(): void {
   sourceStopIcon.toggleAttribute('hidden', !active)
 }
 
-/** 判断是否正在展示普通划词工具栏；无参数，返回可见状态。@author zhenghq */
+/** 判断是否展示划词与截图共用的翻译工具栏；无参数，返回可见状态。@author zhenghq */
 function isSelectionToolbarVisible(): boolean {
-  return canUseSourcePronunciation()
+  return mode === 'selection' && !historyOpen
 }
 
 /** 将既有控件移动到当前模式的约定插槽，并刷新折叠布局；无参数、无返回值。@author zhenghq */
@@ -709,7 +708,7 @@ function placeTranslationToolbars(): void {
   selectionSourceActionsEl.hidden = !selection
   selectionProviderSlotEl.hidden = !selection
   selectionResultActionsEl.hidden = !selection
-  resultSectionLabelEl.hidden = currentSelectionOrigin !== 'ocr'
+  resultSectionLabelEl.hidden = true
   resultEl.hidden = selection && translationCollapsed
 }
 
@@ -718,7 +717,7 @@ function syncSelectionToolbar(): void {
   const selection = isSelectionToolbarVisible()
   const manual = mode === 'manual' && !historyOpen
   const visible = mode === 'selection' && !historyOpen
-  const hasOriginal = Boolean(lastOriginal.trim())
+  const hasOriginal = Boolean(getCurrentOriginal().trim())
   const link = manual ? manualHistoryLink : selectionHistoryLink
   const canFavorite = (selection || (manual && Boolean(getCurrentTranslation()))) && Boolean(link?.entry)
   const starred = canFavorite && Boolean(link?.entry?.favorite)
@@ -735,7 +734,7 @@ function syncSelectionToolbar(): void {
   toggleTranslationBtn.disabled = !selection || !resultEl.textContent
   toggleTranslationBtn.setAttribute('aria-expanded', String(!translationCollapsed))
   toggleTranslationBtn.setAttribute('aria-label', t(translationCollapsed ? 'popup.expandTranslation' : 'popup.collapseTranslation'))
-  // 划词和手动在空态保留操作位置，OCR 延续原来的底栏显隐。
+  // 各翻译来源在空态也保留相同的操作位置。@author zhenghq
   if (manual || selection) copyBtn.hidden = false
   else copyBtn.hidden = !visible || !lastTranslation
   copyBtn.disabled = !getCurrentTranslation()
@@ -803,7 +802,7 @@ function setPronunciationInteraction(active: boolean): void {
 }
 
 /**
- * 判断当前模式是否支持划词正文的音标交互和专用工具栏；无参数。
+ * 判断当前模式是否支持划词正文的音标交互；无参数。
  * @returns 划词模式且不是 OCR 原文时返回 true。
  * @author zhenghq
  */
@@ -1623,39 +1622,31 @@ function renderOcrSource(payload: TranslatePayload): void {
     ocrSourceTextEl.textContent = ''
     ocrEngineBadgeEl.hidden = true
     ocrEngineBadgeEl.textContent = ''
-    ocrCopyBtn.hidden = true
     return
   }
   ocrSourceEl.hidden = false
   if (payload.ocrCode === 'empty') {
     ocrSourceTextEl.textContent = t('popup.ocrEmpty')
-    ocrSourceTextEl.className = 'ocr-source-text ocr-empty'
-    ocrCopyBtn.hidden = true
+    ocrSourceTextEl.className = 'original ocr-source-text ocr-empty'
   } else if (payload.ocrCode === 'noise') {
     ocrSourceTextEl.textContent = t('popup.ocrNoise')
-    ocrSourceTextEl.className = 'ocr-source-text ocr-noise'
-    ocrCopyBtn.hidden = true
+    ocrSourceTextEl.className = 'original ocr-source-text ocr-noise'
   } else if (payload.ocrCode === 'permission') {
     ocrSourceTextEl.textContent = t('popup.ocrPermission')
-    ocrSourceTextEl.className = 'ocr-source-text ocr-error'
-    ocrCopyBtn.hidden = true
+    ocrSourceTextEl.className = 'original ocr-source-text ocr-error'
   } else if (payload.ocrCode === 'no-clipboard-image') {
     ocrSourceTextEl.textContent = t('popup.ocrNoClipboardImage')
-    ocrSourceTextEl.className = 'ocr-source-text ocr-error'
-    ocrCopyBtn.hidden = true
+    ocrSourceTextEl.className = 'original ocr-source-text ocr-error'
   } else if (payload.ocrCode === 'timeout') {
     ocrSourceTextEl.textContent = t('popup.ocrTimeout')
-    ocrSourceTextEl.className = 'ocr-source-text ocr-error'
-    ocrCopyBtn.hidden = true
+    ocrSourceTextEl.className = 'original ocr-source-text ocr-error'
   } else if (payload.ocrCode === 'engine-unavailable') {
     ocrSourceTextEl.textContent = t('popup.ocrEngineUnavailable')
-    ocrSourceTextEl.className = 'ocr-source-text ocr-error'
-    ocrCopyBtn.hidden = true
+    ocrSourceTextEl.className = 'original ocr-source-text ocr-error'
   } else if (payload.ocrText || payload.ocrRawText) {
     const ocrText = getOcrRawText(payload)
     ocrSourceTextEl.textContent = ocrText
-    ocrSourceTextEl.className = 'ocr-source-text'
-    ocrCopyBtn.hidden = !ocrText
+    ocrSourceTextEl.className = 'original ocr-source-text'
   } else {
     ocrSourceEl.hidden = true
     return
@@ -1683,10 +1674,9 @@ function renderOcrLoading(payload: TranslatePayload): void {
   resetOcrSourceState()
   ocrSourceEl.hidden = false
   ocrSourceTextEl.textContent = payload.original ?? t('popup.ocrRecognizing')
-  ocrSourceTextEl.className = 'ocr-source-text ocr-loading'
+  ocrSourceTextEl.className = 'original ocr-source-text ocr-loading'
   ocrEngineBadgeEl.textContent = 'OCR'
   ocrEngineBadgeEl.hidden = false
-  ocrCopyBtn.hidden = true
 }
 
 /**
@@ -1716,8 +1706,7 @@ function renderSelection(payload: TranslatePayload): void {
   }
   placeTranslationToolbars()
   if (payload.origin === 'ocr') {
-    const ocrText = payload.ocrText ?? payload.ocrRawText
-    if (ocrText) lastOcrText = ocrText
+    lastOcrText = payload.ocrCode ? '' : getOcrRawText(payload)
   }
   if (payload.loading) {
     closePronunciation()
@@ -1821,7 +1810,7 @@ function renderSelection(payload: TranslatePayload): void {
   if (visible) renderTranslationProviderResult(selectionProvider, selectionChannelId)
   const finalTranslation = payload.translation ?? ''
   lastTranslation = finalTranslation
-  if (payload.origin !== 'ocr' && finalTranslation && payload.historyId) {
+  if (finalTranslation && payload.historyId) {
     selectionHistoryLink = { id: payload.historyId, entry: null, busy: 'loading' }
     void loadTranslationHistory()
   }
@@ -2664,9 +2653,7 @@ function acceptSelectionEvent(event: SelectionEvent): boolean {
 function handleSelectionResult(payload: TranslatePayload): void {
   if (selectionResultsInvalidated) return
   if (payload.requestId !== undefined && payload.requestId < latestSelectionRequestId) return
-  if (payload.origin === 'ocr') {
-    if (payload.requestId !== undefined && payload.requestId <= ignoredSelectionRequestThrough) return
-  } else if (!acceptSelectionEvent({ type: 'result', payload })) return
+  if (!acceptSelectionEvent({ type: 'result', payload })) return
   renderSelection(payload)
 }
 
@@ -2679,7 +2666,7 @@ async function clearSelectionTranslation(): Promise<void> {
   selectionAwaitingLoading = true
   clearedSelectionRequestThrough = Math.max(clearedSelectionRequestThrough, latestSelectionRequestId)
   selectionResultsInvalidated = false
-  if (pendingPopupRetranslation?.origin === 'selection') pendingPopupRetranslation = null
+  if (pendingPopupRetranslation?.origin !== 'manual') pendingPopupRetranslation = null
   selectionHistoryLink = null
   selectionToolbarRetranslation = null
   stopPronunciationPlayback()
@@ -2689,6 +2676,8 @@ async function clearSelectionTranslation(): Promise<void> {
   selectionReveal = createProgressiveRevealState()
   selectionRevealRequestId = 0
   lastOriginal = ''
+  lastOcrText = ''
+  renderOcrSource({} as TranslatePayload)
   lastTranslation = ''
   selectionLoading = false
   translationCollapsed = false
@@ -2861,7 +2850,7 @@ async function drainPopupRetranslations(): Promise<void> {
         sourceLang,
         targetLang
       })
-      if (intent.origin === 'selection' && intent.selectionGeneration !== selectionClearGeneration) continue
+      if (intent.origin !== 'manual' && intent.selectionGeneration !== selectionClearGeneration) continue
       currentSettings = settings
       if (intent.origin === 'manual' && activeManualSubmission) await activeManualSubmission.catch(() => {})
       if (pendingPopupRetranslation) continue
@@ -2881,7 +2870,7 @@ async function drainPopupRetranslations(): Promise<void> {
       }
     } catch {
       popupSettingsEchoes.delete(key)
-      if (intent.origin !== 'selection' || intent.selectionGeneration === selectionClearGeneration) {
+      if (intent.origin === 'manual' || intent.selectionGeneration === selectionClearGeneration) {
         flashStatus(t('popup.retranslationFailed'))
       }
     }
@@ -3474,9 +3463,7 @@ function handleTranslateDelta(payload: TranslateDeltaPayload): void {
     return
   }
   if (selectionResultsInvalidated) return
-  if (payload.origin === 'ocr') {
-    if (payload.requestId <= ignoredSelectionRequestThrough) return
-  } else if (!acceptSelectionEvent({ type: 'delta', payload })) return
+  if (!acceptSelectionEvent({ type: 'delta', payload })) return
   if (payload.requestId !== latestSelectionRequestId) return
   // 最终译文到达后渐进计时器仍可能运行，但不再接收同一请求的增量。
   if (!selectionLoading) return
@@ -3592,16 +3579,6 @@ manualSubmitBtn.addEventListener('click', () => void submitManualTranslation())
 manualSourceEl.addEventListener('keydown', handleManualSourceKeydown)
 manualSourceEl.addEventListener('contextmenu', handleManualSourceContextMenu)
 copyBtn.addEventListener('click', copyTranslation)
-ocrCopyBtn.addEventListener('click', async () => {
-  const text = ocrSourceTextEl.textContent ?? ''
-  if (!text) return
-  try {
-    await window.api.copy(text)
-    flashStatus(t('popup.ocrCopied'))
-  } catch {
-    flashStatus(t('popup.copyFailed'))
-  }
-})
 pinBtn.addEventListener('click', togglePinned)
 webReaderBtn.addEventListener('click', openWebReader)
 documentTranslationBtn.addEventListener('click', openDocumentTranslation)

@@ -3710,18 +3710,22 @@ function handleSelectionCaptureResult(
   }
   void translateText(result.text, result.anchor, undefined, 'selection', interactionToken, undefined, usageOrigin)
 }
-/** 使取词交互及缓存失效，隐藏旧取词按钮并清空原文和锚点，不关翻译窗或删历史；无参数，返回旧请求序号屏障。 @author zhenghq */
+/** 清空当前划词或截图翻译及在途请求，不关翻译窗或删历史；无参数，返回旧请求序号屏障。@author zhenghq */
 function clearSelectionTranslation(): number {
   latestSelectionGesture += 1
   invalidateSelectionFlowWithFocusCleanup()
   hideSelectionButton()
   selectionCapture.invalidate()
-  if (latestTranslationOrigin === 'selection') {
+  if (latestTranslationOrigin === 'selection' || latestTranslationOrigin === 'ocr') {
     ++latestTranslationRequest
     translationRequestLifecycle.cancel()
   }
   lastSelectedText = ''
   lastSelectionAnchor = undefined
+  if (latestTranslationOrigin === 'ocr') {
+    lastOcrText = ''
+    lastOcrAnchor = undefined
+  }
   return latestTranslationRequest
 }
 /**

@@ -220,15 +220,19 @@ test('主进程清空使划词请求失效、清原文和锚点，不隐藏窗�
     let latestSelectionGesture = 0;
     let latestTranslationRequest = 9;
     let latestTranslationOrigin = 'ocr';
+    let lastOcrText = '截图原文';
+    let lastOcrAnchor = { x: 3, y: 4 };
     let lastSelectedText = '旧选区';
     let lastSelectionAnchor = { x: 1, y: 2 };
     ${code}
     const barrier = clearSelectionTranslation();
-    ({ barrier, latestTranslationRequest, lastSelectedText, lastSelectionAnchor });
+    ({ barrier, latestTranslationRequest, lastSelectedText, lastSelectionAnchor, lastOcrText, lastOcrAnchor });
   `, { ...clearDependencies })
-  assert.equal(cancellations, 1, 'OCR 不应被选区清空取消')
-  assert.equal(ocr.latestTranslationRequest, 9, '清选区不能取消正在进行的 OCR')
-  assert.equal(ocr.barrier, 9)
+  assert.equal(cancellations, 2, '共用清空必须取消正在进行的 OCR 翻译')
+  assert.equal(ocr.latestTranslationRequest, 10)
+  assert.equal(ocr.barrier, 10)
+  assert.equal(ocr.lastOcrText, '')
+  assert.equal(ocr.lastOcrAnchor, undefined)
   assert.equal(ocr.lastSelectedText, '')
   assert.equal(ocr.lastSelectionAnchor, undefined)
 })

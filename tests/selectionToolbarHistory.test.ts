@@ -103,6 +103,8 @@ function createHarness(record: (...args: any[]) => Promise<unknown>, translation
     let closeVersion = 0;
     let lastSelectedText = '';
     let lastSelectionAnchor;
+    let lastOcrText = '';
+    let lastOcrAnchor;
     ${code}
     ({ translateText, invalidate: clearSelectionTranslation, close: () => { ++closeVersion; translationRequestLifecycle.cancel() },
        currentCloseVersion: () => closeVersion });
@@ -242,16 +244,22 @@ test('真实翻译入口在新请求和关闭弹窗时 abort 在途运行时请�
 })
 
 for (const origin of ['ocr', 'manual'] as const) {
-  test(`清空划词不取消正在等待历史的 ${origin} 请求`, async () => {
+  test(`共用清空${origin === 'ocr' ? '取消' : '不取消'}正在等待历史的 ${origin} 请求`, async () => {
     let finish!: (value: unknown) => void
     const harness = createHarness(() => new Promise((resolve) => { finish = resolve }))
     const pending = harness.translateText('Hello', undefined, undefined, origin)
     await new Promise<void>((resolve) => setImmediate(resolve))
     const barrier = harness.invalidate()
-    assert.equal(barrier, harness.shown[0].requestId)
+    assert.equal(barrier, harness.shown[0].requestId! + (origin === 'ocr' ? 1 : 0))
+    harness.emitDelta()
     finish({ id: `${origin}-id` })
     await pending
-    assert.equal(harness.shown.at(-1)?.historyId, `${origin}-id`)
+    if (origin === 'ocr') {
+      assert.equal(harness.shown.length, 1, '清空截图后不得回填旧结果')
+      assert.equal(harness.deltas.length, 0, '清空截图后不得回填旧增量')
+    } else {
+      assert.equal(harness.shown.at(-1)?.historyId, `${origin}-id`)
+    }
     assert.equal(harness.shown.at(-1)?.origin, origin)
     assert.equal(harness.errors.length, 0)
   })

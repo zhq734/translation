@@ -1611,36 +1611,9 @@ body {
   flex-shrink: 0;
 }
 
-.ocr-source-text {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-  word-break: break-word;
-  white-space: pre-wrap;
-  min-height: 18px;
-  max-height: min(140px, 32vh);
-  overflow-y: auto;
-}
-
 .ocr-source-text.ocr-error {
   color: var(--status-error);
   font-style: italic;
-}
-
-#ocr-copy {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--text-muted);
-  background: none;
-  border: none;
-  min-height: 24px;
-  padding: 2px 6px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-#ocr-copy:hover {
-  color: var(--text-primary);
 }
 
 @media (max-width: 520px) {
