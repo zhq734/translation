@@ -393,3 +393,17 @@ test('文档 OCR 配置应向识别器提供原始扫描页尺寸', async () => 
   assert.equal(baselineWidth, width)
   assert.equal(baselineHeight, height)
 })
+
+/** 引擎或依赖不可用时换图无效，不能在同次操作再次触发下载确认；无参数、无返回值。@author zhenghq */
+test('自适应 OCR 在引擎不可用时立即失败，不生成备用图片或再次请求下载', async () => {
+  const error = new OcrEngineError('engine-unavailable', 'Paddle runtime has not been published')
+  let attempts = 0
+  let fallbacks = 0
+  await assert.rejects(recognizeAdaptiveOcr({ imageBytes: Buffer.from('image'), maxScale: 2 }, {
+    createBaseline: bytes => Buffer.from(bytes),
+    createFallback: () => { fallbacks++; throw new Error('不应生成备用图片') },
+    recognize: async () => { attempts++; throw error }
+  }), actual => actual === error)
+  assert.equal(attempts, 1)
+  assert.equal(fallbacks, 0)
+})

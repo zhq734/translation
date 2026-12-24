@@ -137,9 +137,6 @@ export type ThemePreset = 'sakura' | 'emerald' | 'sky' | 'navy' | 'platinum-blac
 /** 应用主题的明暗模式。 */
 export type ThemeMode = 'system' | 'light' | 'dark'
 
-/** 手动翻译允许提交的最大字符数。 */
-export const MANUAL_TRANSLATION_MAX_CHARS = 5000
-
 /** 手动翻译请求负载。 */
 export interface ManualTranslateRequest {
   /** 待翻译的原文。 */

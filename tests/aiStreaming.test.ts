@@ -671,3 +671,28 @@ test('AI 流式卡住超时且已有可见片段时应自动降级到后续通�
   assert.deepEqual(deltas, ['半'])
   assert.ok(calls.some((url) => url.includes('api.deeplx.org')))
 })
+
+/** 验证长文本仅合并各段最终结果，避免已输出的 AI 草稿污染降级译文；无参数、无返回值。@author zhenghq */
+test('长文本分段应保留 AI 最终校正与降级结果，不混入流式草稿', async () => {
+  const source = `${'a'.repeat(4999)}。tail`
+  const aiInputs: string[] = []
+  const runtime = new TranslationRuntime({ fetch: async (url, init) => {
+    if (String(url).includes('chat/completions')) {
+      const body = JSON.parse(String(init?.body))
+      aiInputs.push(body.messages.at(-1).content)
+      if (aiInputs.length === 1) {
+        return streamingResponse([openAiDelta('第一段译文'), 'data: [DONE]\n\n'])
+      }
+      throw new Error('模拟第二段 AI 请求失败')
+    }
+    return Response.json({ code: 200, data: '第二段降级译文' })
+  } })
+  const deltas: string[] = []
+  const result = await runtime.translateStream(source, aiSettings(), null, 'sk-ai', {
+    onDelta: (delta) => deltas.push(delta)
+  })
+  assert.equal(aiInputs[0], source.slice(0, 5000))
+  assert.ok(aiInputs.slice(1).every((input) => input === 'tail'), '允许客户端重试，但请求只能包含当前分段')
+  assert.deepEqual(deltas, ['第一段译文', '\n第二段降级译文'])
+  assert.equal(result.translation, deltas.join(''))
+})

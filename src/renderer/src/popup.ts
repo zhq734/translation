@@ -26,7 +26,6 @@ import type {
   TranslatePayload,
   TranslationHistoryEntry
 } from '../../shared/types'
-import { MANUAL_TRANSLATION_MAX_CHARS } from '../../shared/types'
 import {
   POPUP_AUTO_SIZE_LIMITS,
   isCompactPopupHeight,
@@ -1934,7 +1933,7 @@ function renderRevealText(target: 'selection' | 'manual'): void {
  */
 function renderManualState(): void {
   if (manualSourceEl.value !== manualState.draft) manualSourceEl.value = manualState.draft
-  manualCountEl.textContent = `${manualState.draft.length} / ${MANUAL_TRANSLATION_MAX_CHARS}`
+  manualCountEl.textContent = t('popup.manualCharacterCount', { count: manualState.draft.length })
   manualClearBtn.disabled = !manualState.draft && !manualState.translation && !manualState.error
   manualSubmitBtn.disabled = Boolean(activeManualSubmission)
     || !canSubmitManualTranslation(manualState, localeRuntime.translator)

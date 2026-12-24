@@ -215,6 +215,10 @@ kbd { display: inline-flex; align-items: center; min-height: 25px; padding: 0 7p
 .platform-meta { color: var(--ink-soft) !important; font-weight: 600; }
 .platform-card p { color: var(--text-reading); font-size: 14px; }
 .platform-card .button { margin-top: auto; }
+.component-files { display: grid; gap: 8px; padding-left: 20px; font-size: 14px; overflow-wrap: anywhere; }
+#components .platform-card { min-width: 0; }
+#components details { margin-top: auto; }
+#components summary { cursor: pointer; color: var(--ink-soft); font-size: 14px; }
 .install-command { margin-top: 20px; padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-elev); }
 .install-command h3 { margin-top: 8px; font-size: 22px; font-weight: 600; }
 .command-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-top: 18px; padding: 4px; border-radius: var(--radius-sm); background: var(--surface-subtle); }

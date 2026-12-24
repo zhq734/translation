@@ -812,3 +812,13 @@ test('OcrDispatcher auto 粘滞末位引擎失败时应回环降级', async () =
   assert.equal(system.getRecognizeCount(), 1)
   assert.equal(paddle.getRecognizeCount(), 0)
 })
+
+/** 保留组件准备失败的具体原因，而不是笼统显示引擎检查失败；无参数、无返回值。@author zhenghq */
+test('OcrDispatcher 应保留未发布或下载失败的具体错误', async () => {
+  const dispatcher = new OcrDispatcher({ platform: 'darwin', engines: { paddle: {
+    id: 'paddle',
+    isAvailable: async () => { throw new Error('Paddle runtime has not been published') },
+    recognize: async () => { throw new Error('不应执行识别') }
+  } } })
+  await assert.rejects(dispatcher.recognize({ imageBytes: Buffer.from('image') }, 'paddle'), /Paddle runtime has not been published/u)
+})

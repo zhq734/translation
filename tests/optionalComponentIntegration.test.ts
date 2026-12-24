@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { recognizeAdaptiveOcr } from '../src/main/adaptiveOcr.ts'
+import { OcrDispatcher } from '../src/main/ocrDispatcher.ts'
 import { createLazyPaddleEngine } from '../src/main/optionalPaddleOcr.ts'
 import { adaptComponentWorkerPort, createComponentRpcClient, registerComponentRpcHost } from '../src/main/optionalComponentRpc.ts'
+import { OcrEngineError } from '../src/shared/ocrEngine.ts'
 
 /** 未批准代码必须如实展示不可用，不能诱导用户点击下载；无参数、无返回值。@author zhenghq */
 test('未发布 Paddle 候选在设置列表显示不可用且禁用安装', () => {
@@ -25,6 +28,33 @@ test('Paddle 按功能延迟准备，不因构造或系统 OCR 自动下载', as
   assert.equal(await engine.isAvailable(), true)
   assert.equal(prepares, 2)
 })
+
+for (const failure of ['cancel', 'download-error'] as const) {
+  /** 验证取消或下载失败不被换图重试，但下次主动识别仍可准备组件；无参数、无返回值。@author zhenghq */
+  test(`Paddle ${failure} 同次识别只准备一次，下次操作可重试`, async () => {
+    let prepares = 0
+    const paddle = createLazyPaddleEngine(async allowDownload => {
+      assert.equal(allowDownload, true)
+      prepares++
+      if (failure === 'download-error') throw new Error('download failed: HTTP 404')
+      return null
+    })
+    const dispatcher = new OcrDispatcher({ platform: 'darwin', engines: { paddle } })
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await assert.rejects(recognizeAdaptiveOcr({ imageBytes: Buffer.from('image'), maxScale: 2 }, {
+        createBaseline: bytes => Buffer.from(bytes),
+        createFallback: () => { throw new Error('不应生成备用图片') },
+        recognize: imageBytes => dispatcher.recognize({ imageBytes }, 'paddle')
+      }), error => {
+        assert.ok(error instanceof OcrEngineError)
+        assert.equal(error.code, 'engine-unavailable')
+        if (failure === 'download-error') assert.match(error.message, /download failed: HTTP 404/u)
+        return true
+      })
+      assert.equal(prepares, attempt)
+    }
+  })
+}
 
 /** Worker 只能请求固定组件，拒绝未知 ID，释放后不接受请求；无参数、无返回值。@author zhenghq */
 test('文档组件 RPC 只允许固定 ID 并返回受控结果', async () => {

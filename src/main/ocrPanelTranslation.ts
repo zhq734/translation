@@ -26,7 +26,7 @@ export async function translateOcrPanelText(
   onDelta: (delta: string) => void
 ): Promise<string> {
   const source = text.trim()
-  if (!source || source.length > 5000) throw new Error(translateMain('error.noTranslatableText'))
+  if (!source) throw new Error(translateMain('error.noTranslatableText'))
   return whenReady(async () => {
     const settings = getSettings()
     const pair = resolveLanguagePair(source, settings.sourceLang, settings.targetLang)

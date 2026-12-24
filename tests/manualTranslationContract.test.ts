@@ -20,7 +20,7 @@ const types = readFileSync('src/shared/types.ts', 'utf8')
 /** 验证手动翻译保留输入相关控件，并共享唯一的译文复制控件；无参数、无返回值。@author zhenghq */
 test('悬浮窗应包含手动翻译入口、输入区、计数、提交和共享复制控件', () => {
   assert.match(html, /id="manual-mode"[^>]*aria-pressed=/u)
-  assert.match(html, /textarea[^>]*id="manual-source"[^>]*maxlength="5000"/u)
+  assert.doesNotMatch(html, /textarea[^>]*id="manual-source"[^>]*maxlength=/u)
   assert.match(html, /id="manual-clear"[^>]*data-tooltip[^>]*aria-label:popup\.clearManualSource/u)
   assert.match(html, /id="manual-count"[^>]*aria-live=/u)
   assert.match(html, /id="manual-submit"/u)

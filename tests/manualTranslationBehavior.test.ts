@@ -24,9 +24,9 @@ test('手动翻译状态应支持输入、成功结果和过期标记', () => {
   assert.equal(state.stale, true)
 })
 
-test('手动翻译应拒绝空白和超过 5000 字符的原文，并保留换行', () => {
+test('手动翻译应拒绝空白、接受自动分段的长原文并保留换行', () => {
   assert.equal(validateManualTranslationText(' \n\t'), '请输入要翻译的原文')
-  assert.match(validateManualTranslationText('a'.repeat(5001)) ?? '', /5000/u)
+  assert.equal(validateManualTranslationText('a'.repeat(5001)), null)
   assert.equal(validateManualTranslationText('第一行\n第二行'), null)
 })
 
@@ -67,15 +67,15 @@ test('右键粘贴文本应替换当前选区并把光标放到插入内容之�
   })
 })
 
-test('右键粘贴应忽略空剪贴板并把总长度截断到 5000 字符', () => {
+test('右键粘贴应忽略空剪贴板并完整保留超过 5000 字符的文本', () => {
   assert.deepEqual(insertManualClipboardText('原文', '  ', 1, 1), {
     value: '原文',
     cursor: 1,
     changed: false
   })
   const result = insertManualClipboardText('a'.repeat(4998), 'bcdef', 4998, 4998)
-  assert.equal(result.value.length, 5000)
-  assert.equal(result.value, `${'a'.repeat(4998)}bc`)
-  assert.equal(result.cursor, 5000)
+  assert.equal(result.value.length, 5003)
+  assert.equal(result.value, `${'a'.repeat(4998)}bcdef`)
+  assert.equal(result.cursor, 5003)
   assert.equal(result.changed, true)
 })
