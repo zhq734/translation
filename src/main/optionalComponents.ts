@@ -15,7 +15,6 @@ interface Dependencies {
   runtimeCatalog?: unknown
   platform?: string
   arch?: string
-  requireReleaseReady?: boolean
   fetch: (url: string, init?: RequestInit) => Promise<Response>
   freeBytes?: (path: string) => Promise<number>
   onProgress?: (progress: ComponentProgress) => void
@@ -173,15 +172,15 @@ export class OptionalComponents {
     if (id === 'paddle-runtime' && !this.runtime) return translateMain('components.runtimePlatformMissing')
     this.definition(id)
     if (id !== 'paddle-runtime') return undefined
-    if (!this.runtimeAllowed()) return translateMain('components.runtimeNotApproved')
     if (!this.runtime?.releaseReady && !this.runtime?.published) return translateMain('components.runtimeUnpublished')
+    if (!this.runtimeAllowed()) return translateMain('components.runtimeNotApproved')
     return undefined
   }
 
-  /** 生产原生代码必须通过发布验收，开发可验证候选包；无参数，返回兼容性。@author zhenghq */
+  /** 已公开资源可进入安装流程，实际加载时仍由 macOS 签名策略验证；无参数，返回兼容性。@author zhenghq */
   private runtimeAllowed(): boolean {
     return Boolean(this.runtime && Number(process.versions.napi ?? 0) >= this.runtime.minNapi &&
-      (!this.dependencies.requireReleaseReady || this.runtime.releaseReady))
+      (this.runtime.releaseReady || this.runtime.published))
   }
 
   /** 拒绝下载未发布代码，其余资源下载到隔离目录后校验并原子提交；参数为 ID 与确认回调，返回可用目录或 null。@author zhenghq */

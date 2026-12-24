@@ -16,7 +16,7 @@ const progress = new Map<ComponentId, ComponentProgress>()
 /** 获取 userData 下的版本化组件管理器，不在启动时下载；无参数，返回管理器。@author zhenghq */
 export function getOptionalComponents(): OptionalComponents {
   return components ??= new OptionalComponents({
-    userDataPath: app.getPath('userData'), catalog, runtimeCatalog, requireReleaseReady: app.isPackaged, fetch: updateDownloadFetch,
+    userDataPath: app.getPath('userData'), catalog, runtimeCatalog, fetch: updateDownloadFetch,
     /** 广播受控组件进度，不包含本地路径；参数为状态，无返回值。@author zhenghq */
     onProgress(value) {
       progress.set(value.id, value)

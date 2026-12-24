@@ -11,20 +11,21 @@ import { createLazyPaddleEngine } from './optionalPaddleOcr'
 
 const execute = promisify(execFile)
 
-/** macOS 下载原生库必须与宿主同 Team 签名，不关闭 library validation；参数为目录，无返回值。@author zhenghq */
-async function verifyMacSignatures(directory: string): Promise<void> {
+/** 正式签名宿主要求扩展同 Team；ad-hoc 宿主仅接受通过 codesign 完整性校验的扩展。@author zhenghq */
+export async function verifyMacSignatures(directory: string): Promise<void> {
   const host = await execute('/usr/bin/codesign', ['-dv', '--verbose=4', process.execPath], { timeout: 10_000 })
   const team = /^TeamIdentifier=([A-Z0-9]{10})$/mu.exec(host.stderr)?.[1]
-  if (!team) throw new Error(translateMain('components.runtimeTeamMissing'))
-  /** 逐个校验原生模块及动态库，拒绝其它团队签名；参数为目录，无返回值。@author zhenghq */
+  const adHocHost = !team && /^Signature=adhoc$/mu.test(host.stderr)
+  if (!team && !adHocHost) throw new Error(translateMain('components.runtimeTeamMissing'))
+  /** 逐个校验原生模块及动态库；正式签名拒绝异团队，ad-hoc 仅验证签名完整性。@author zhenghq */
   async function walk(path: string): Promise<void> {
     for (const entry of await readdir(path, { withFileTypes: true })) {
       const file = join(path, entry.name)
       if (entry.isSymbolicLink()) throw new Error(translateMain('components.runtimeSymlink'))
       if (entry.isDirectory()) await walk(file)
-      else if (/\.(?:node|dylib)$/u.test(file)) await execute('/usr/bin/codesign', [
+      else if (/\.(?:node|dylib)$/u.test(file)) await execute('/usr/bin/codesign', team ? [
         '--verify', '--strict', '-R', `anchor apple generic and certificate leaf[subject.OU] = "${team}"`, file
-      ], { timeout: 10_000 })
+      ] : ['--verify', '--strict', file], { timeout: 10_000 })
     }
   }
   await walk(directory)

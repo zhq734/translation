@@ -28,14 +28,14 @@
 - `scripts/prepare-paddle-runtime.mjs <空目录>` 从已安装构建输入准备对应 OS/架构候选，不在用户设备执行 npm install。
 - `src/shared/paddle-runtimes.json` 是随应用审核的清单；不接受 Pages 下发可执行代码定义。逐文件精确大小/SHA-256、固定依赖根、平台/架构与最低 N-API 校验，staging 原子安装。
 - 缓存路径含版本和 OS/架构；拒绝符号链接、注入文件、额外目录及损坏文件。不开启任意插件，不执行安装脚本。重试目前整套重下，无断点续传。
-- macOS 正式包加载前要求原生文件与宿主相同 Developer ID Team，保持 library validation；不通过添加关闭校验的 entitlement 绕过系统保护。
-- 生成器永远输出 `releaseReady=false`。当前仅有 macOS ARM64 候选，198 文件、66,578,426 字节（63.49 MiB），模型另 14.87 MiB；它尚未发布，**正式包不可安装这个候选**，设置页显示未发布并禁用安装，而不是承诺可下载。
+- macOS Developer ID 宿主要求原生文件与宿主相同 Team，保持 library validation；GitHub Actions 当前可生成的 ad-hoc 宿主则要求每个原生文件通过 `codesign --verify --strict` 完整性校验，不通过关闭校验绕过保护。
+- 当前仅公开 macOS ARM64 运行时，198 文件、66,578,426 字节（63.49 MiB），模型另 14.87 MiB；正式安装包可按需下载。清单仍保留 `releaseReady=false` 以表示许可/发布审查未结案，`published=true` 表示可验证下载，不代表许可清关。
 
 ### 正式启用前的阻塞条件
 
 1. 补齐 js-clipper、ONNX、libvips 及第三方完整许可/源代码对应与适用的 LGPL 义务。候选 `NOTICES.txt` 会列 `RELEASE BLOCKED`；保留 libvips README 的第三方归属表不等于已解决全部许可问题。
 2. 在每个目标 OS/CPU 上独立构建、验证依赖闭包和真实 OCR；不得拿一套 ARM64 清单冒充其它平台。Windows DLL 依赖、Linux glibc 基线分别验收。
-3. macOS 必须在最终签名完成后生成摘要/版本，验证同 Team 加载、hardened runtime 及公证交付；当前开发候选不能直接改布尔值发布。
+3. Developer ID 发布仍须在最终签名后生成摘要/版本，并验证同 Team 加载、hardened runtime 及公证交付；ad-hoc 渠道不提供这些签名保证。
 4. 审核后更新内置固定清单、发布不可变 Release 资产，并让 `components:verify-published` 回验全部已批准运行时；再发布应用。
 5. 验收首次确认/取消/重试、冷启动离线、重启复用、GUI 进度与便携路径。未通过前，保留系统 OCR；已依赖 Paddle 的用户不应升级到此开发包。
 

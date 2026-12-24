@@ -301,7 +301,7 @@
           <div class="platform-top"><span class="feature-label">OCR MODELS</span><span class="platform-badge">资源已发布</span></div>
           <h3>PaddleOCR 模型</h3>
           <p class="platform-meta">14.87 MiB · MIT · 跨平台模型数据</p>
-          <p>包含 PP-OCRv4 检测模型、识别模型及字典。仅模型不能独立运行，仍需兼容的 PaddleOCR 运行时；目前完整运行时仅提供 macOS ARM64 开发候选。</p>
+          <p>包含 PP-OCRv4 检测模型、识别模型及字典。仅模型不能独立运行，仍需兼容的 PaddleOCR 运行时；完整运行时目前支持 macOS ARM64。</p>
           <details>
             <summary>查看资源文件（含许可）</summary>
             <ul class="component-files">
@@ -326,12 +326,12 @@
           </details>
         </article>
         <article class="platform-card" data-component="paddle-runtime">
-          <div class="platform-top"><span class="feature-label">OCR RUNTIME</span><span class="platform-badge badge-muted">开发候选</span></div>
+          <div class="platform-top"><span class="feature-label">OCR RUNTIME</span><span class="platform-badge">macOS ARM64 可下载</span></div>
           <h3>PaddleOCR 完整运行时</h3>
-          <p class="platform-meta">候选约 63.49 MiB · SEE-NOTICES</p>
-          <p>包含 PaddleOCR 引擎、ONNX 推理及图像处理依赖，需要配合模型包使用。目前仅有 macOS ARM64 开发候选，体积以正式发布为准。</p>
-          <p>macOS ARM64 开发版（npm run dev）可在「设置 → OCR → 可选组件」下载安装验证。正式版仍不可用，其他平台未发布；第三方许可材料核验与正式发布验收尚未完成。</p>
-          <a class="btn" href="https://github.com/zhq734/translation/releases/tag/components-paddle-v1" target="_blank" rel="noopener noreferrer">查看候选下载与校验材料</a>
+          <p class="platform-meta">63.49 MiB · SEE-NOTICES</p>
+          <p>包含 PaddleOCR 引擎、ONNX 推理及图像处理依赖，需要配合模型包使用。目前公开 macOS ARM64 候选，其它平台尚未发布。</p>
+          <p>可在正式安装包「设置 → OCR → 可选组件」中按需下载安装，安装后可离线使用。ad-hoc macOS 安装包会校验运行时原生文件签名完整性；Developer ID 签名包仍校验同团队签名。第三方许可材料尚待完整核验。</p>
+          <a class="btn" href="https://github.com/zhq734/translation/releases/tag/components-paddle-v1" target="_blank" rel="noopener noreferrer">查看下载与许可材料</a>
         </article>
       </div>
       <p class="install-note">推荐在应用内安装，由应用自动下载、校验并缓存。上方链接是原始资源文件，不是可双击安装的功能包；目前不支持从官网文件手动导入安装。<a href="./components/catalog-v1.json">查看版本、文件大小与 SHA-256 清单</a>。</p>
