@@ -41,8 +41,9 @@ function bundledDirectory(id: ComponentId): string | null {
 /** 功能首次使用时征询确认，未发布运行时不弹窗且不联网；参数为固定组件 ID 与下载授权，返回完整目录或 null。@author zhenghq */
 export async function prepareOptionalComponent(id: ComponentId, allowDownload = true): Promise<string | null> {
   const manager = getOptionalComponents()
-  if (id === 'paddle-runtime' && !runtimeCatalog.runtimes.some(entry => entry.platform === process.platform && entry.arch === process.arch && entry.releaseReady)) {
-    if (allowDownload) throw new Error(translateMain('components.runtimeUnpublished'))
+  const unavailable = manager.unavailableReason(id)
+  if (unavailable) {
+    if (allowDownload) throw new Error(unavailable)
     return null
   }
   const installed = await manager.installed(id)
@@ -55,7 +56,9 @@ export async function prepareOptionalComponent(id: ComponentId, allowDownload = 
     const result = await dialog.showMessageBox({
       type: 'question', title: translateMain('components.text15'),
       message: id === 'paddle-runtime' ? translateMain('components.runtimeDownload') : id === 'paddle-models' ? translateMain('components.text16') : translateMain('components.text17'),
-      detail: translateMain('components.detail', { mib: (bytes / 1024 / 1024).toFixed(2), bytes: bytes.toLocaleString(), license: component.license }),
+      detail: translateMain('components.detail', { mib: (bytes / 1024 / 1024).toFixed(2), bytes: bytes.toLocaleString(), license: component.license }) +
+        (id === 'paddle-runtime' && !runtimeCatalog.runtimes.find(entry => entry.platform === process.platform && entry.arch === process.arch)?.releaseReady
+          ? `\n\n${translateMain('components.runtimeCandidate')}` : ''),
       buttons: [translateMain('components.text18'), translateMain('components.text19')], defaultId: 0, cancelId: 1, noLink: true
     })
     return result.response === 0
@@ -71,13 +74,14 @@ export function registerOptionalComponentIpc(isSettingsSender: (sender: Electron
       const entry = manager.definition(definition.id as ComponentId)
       const id = entry.id as ComponentId
       const active = progress.get(id)
-      const unavailable = definition.id === 'paddle-runtime' && 'releaseReady' in definition && !definition.releaseReady
+      const unavailable = manager.unavailableReason(id)
+      const candidate = definition.id === 'paddle-runtime' && 'releaseReady' in definition && !definition.releaseReady
       const ready = active?.state !== 'downloading' && (await manager.installed(id) || bundledDirectory(id))
       const total = entry.files.reduce((sum, file) => sum + file.size, 0)
       return { id, version: entry.version, license: entry.license, total,
         transferred: ready ? total : active?.transferred ?? 0,
         state: unavailable ? 'unavailable' : ready ? 'ready' : active?.state === 'ready' ? 'missing' : active?.state ?? 'missing',
-        message: unavailable ? translateMain('components.runtimeUnpublished') : ready ? undefined : active?.message } satisfies ComponentStatus
+        message: unavailable ?? (ready ? undefined : active?.message) ?? (candidate ? translateMain('components.runtimeCandidate') : undefined) } satisfies ComponentStatus
     }))
   })
   ipcMain.handle('components:install', async (event, id: unknown) => {

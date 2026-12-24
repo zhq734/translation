@@ -12,8 +12,8 @@ const docsCss = readFileSync('site/docs/docs.css', 'utf8')
 const unix = 'curl -fsSL https://raw.githubusercontent.com/zhq734/translation/master/scripts/install.sh | sh'
 const windows = 'irm https://raw.githubusercontent.com/zhq734/translation/master/scripts/install.ps1 | iex'
 
-/** 验证组件入口、资源链接与未发布状态；无参数、无返回值。@author zhenghq */
-test('官网展示可选组件入口、真实资源及未发布运行时，不误导为可手动安装的整包', () => {
+/** 验证组件入口、资源链接与开发候选状态；无参数、无返回值。@author zhenghq */
+test('官网展示可选组件入口、真实资源及开发候选，不误导为正式版可用', () => {
   const section = home.match(/<section\b[^>]*id="components"[^>]*>[\s\S]*?<\/section>/u)?.[0]
   assert.ok(section, '缺少可选组件展示区')
   assert.match(home, /<nav class="site-nav"[\s\S]*?href="#components">可选组件<\/a>/u)
@@ -31,9 +31,11 @@ test('官网展示可选组件入口、真实资源及未发布运行时，不�
   }
   const runtime = section.match(/<article[^>]*data-component="paddle-runtime"[^>]*>[\s\S]*?<\/article>/u)?.[0]
   assert.ok(runtime)
-  assert.match(runtime, /尚未发布/u)
+  assert.match(runtime, /开发候选/u)
   assert.match(runtime, /macOS.*ARM64/u)
-  assert.doesNotMatch(runtime, /<a\b|<button\b/u)
+  assert.match(runtime, /href="https:\/\/github\.com\/zhq734\/translation\/releases\/tag\/components-paddle-v1"/u)
+  assert.match(runtime, /正式版.*不可用/u)
+  assert.match(runtime, /npm run dev/u)
 })
 
 /** 提取并排序属性契约；参数为源码与正则，返回包含重复项的摘要。@author zhenghq */

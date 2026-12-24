@@ -24,5 +24,7 @@ export interface PaddleRuntimeCatalog {
     arch: string
     minNapi: number
     releaseReady: boolean
+    /** 仅表示候选已公开可下载，不授予正式版加载权限。@author zhenghq */
+    published?: boolean
   }>
 }

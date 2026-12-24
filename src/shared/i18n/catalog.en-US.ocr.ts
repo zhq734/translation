@@ -99,6 +99,7 @@ export const ocrEnUS = defineCatalog({
   "components.runtimePlatformMissing": "No Paddle runtime is available for this platform",
   "components.runtimeNotApproved": "Paddle runtime has not passed release validation or N-API is incompatible",
   "components.runtimeUnpublished": "PaddleOCR runtime for this platform has not been published",
+  "components.runtimeCandidate": "macOS ARM64 development candidate: download and test OCR in development only. Release acceptance and third-party license review are incomplete; this is not a production release.",
   "components.runtimeTeamMissing": "Host has no Developer ID Team; downloaded Paddle native code cannot be loaded",
   "components.runtimeSymlink": "Paddle runtime must not contain symbolic links",
   "components.tesseractOfflineMissing": "Automatic mode does not download Tesseract language data. Select Tesseract in settings to continue.",

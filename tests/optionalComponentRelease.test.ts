@@ -46,12 +46,13 @@ test('远端发布门禁校验每一个资源，而不是只检查 HTTP 状态',
       ? `assets/ocr/${file.path}` : `node_modules/@gutenye/ocr-models/assets/${file.path}`
     resources.set(file.url, readFileSync(source))
   }
+  const noRuntimes = { schemaVersion: 1, runtimes: [] }
   let requests = 0
-  await verifyPublishedComponents(async (url: string) => { requests++; return new Response(resources.get(url)) })
+  await verifyPublishedComponents(async (url: string) => { requests++; return new Response(resources.get(url)) }, noRuntimes)
   assert.equal(requests, 6)
-  await assert.rejects(verifyPublishedComponents(async () => new Response('', { status: 404 })), /尚未发布/u)
-  await assert.rejects(verifyPublishedComponents(async (url: string) => new Response(Buffer.alloc(resources.get(url)!.length + 1))), /超过/u)
-  await assert.rejects(verifyPublishedComponents(async (url: string) => new Response(Buffer.alloc(resources.get(url)!.length))), /不匹配/u)
+  await assert.rejects(verifyPublishedComponents(async () => new Response('', { status: 404 }), noRuntimes), /尚未发布/u)
+  await assert.rejects(verifyPublishedComponents(async (url: string) => new Response(Buffer.alloc(resources.get(url)!.length + 1)), noRuntimes), /超过/u)
+  await assert.rejects(verifyPublishedComponents(async (url: string) => new Response(Buffer.alloc(resources.get(url)!.length)), noRuntimes), /不匹配/u)
 
   const runtimeUrl = 'https://github.com/zhq734/translation/releases/download/components-paddle-v1/test.bin'
   const runtime = { schemaVersion: 1, runtimes: [{ id: 'paddle-runtime', releaseReady: true, files: [{
@@ -63,6 +64,14 @@ test('远端发布门禁校验每一个资源，而不是只检查 HTTP 状态',
     return new Response(resources.get(url))
   }, runtime)
   assert.equal(checkedRuntime, true)
+  const candidate = structuredClone(runtime)
+  Object.assign(candidate.runtimes[0], { releaseReady: false, published: true })
+  checkedRuntime = false
+  await verifyPublishedComponents(async (url: string) => {
+    if (url === runtimeUrl) { checkedRuntime = true; return new Response('ok') }
+    return new Response(resources.get(url))
+  }, candidate)
+  assert.equal(checkedRuntime, true, '已公开候选也必须核验实际下载')
   await assert.rejects(verifyPublishedComponents(async (url: string) => url === runtimeUrl
     ? new Response('', { status: 404 }) : new Response(resources.get(url)), runtime), /尚未发布/u)
 })

@@ -62,6 +62,7 @@ export function parsePaddleRuntimeCatalog(raw: unknown): PaddleRuntimeCatalog {
     if (!['darwin', 'win32', 'linux'].includes(entry.platform) || !['x64', 'arm64'].includes(entry.arch) || targets.has(target) ||
       entry.id !== 'paddle-runtime' || !/^v1-[a-f0-9]{16}$/u.test(entry.version) ||
       entry.minNapi !== runtimePolicy.minNapi || typeof entry.releaseReady !== 'boolean' || entry.license !== 'SEE-NOTICES' ||
+      (entry.published !== undefined && typeof entry.published !== 'boolean') ||
       !Array.isArray(entry.files) || entry.files.length < 2 || entry.files.length > 4096) throw new Error(translateMain('components.runtimeDefinitionInvalid'))
     targets.add(target)
     const paths = new Set<string>()
@@ -167,7 +168,17 @@ export class OptionalComponents {
     this.controllers.get(id)?.abort()
   }
 
-  /** 生产原生代码必须通过发布验收，开发可验证未发布包；无参数，返回兼容性。@author zhenghq */
+  /** 共用状态展示与安装门禁；参数为组件 ID，返回不可用原因或 undefined。@author zhenghq */
+  unavailableReason(id: ComponentId): string | undefined {
+    if (id === 'paddle-runtime' && !this.runtime) return translateMain('components.runtimePlatformMissing')
+    this.definition(id)
+    if (id !== 'paddle-runtime') return undefined
+    if (!this.runtimeAllowed()) return translateMain('components.runtimeNotApproved')
+    if (!this.runtime?.releaseReady && !this.runtime?.published) return translateMain('components.runtimeUnpublished')
+    return undefined
+  }
+
+  /** 生产原生代码必须通过发布验收，开发可验证候选包；无参数，返回兼容性。@author zhenghq */
   private runtimeAllowed(): boolean {
     return Boolean(this.runtime && Number(process.versions.napi ?? 0) >= this.runtime.minNapi &&
       (!this.dependencies.requireReleaseReady || this.runtime.releaseReady))
@@ -178,8 +189,8 @@ export class OptionalComponents {
     const installed = await this.installed(id)
     if (installed) return installed
     const component = this.definition(id)
-    if (id === 'paddle-runtime' && !this.runtimeAllowed()) throw new Error(translateMain('components.runtimeNotApproved'))
-    if (id === 'paddle-runtime' && !this.runtime?.releaseReady) throw new Error(translateMain('components.runtimeUnpublished'))
+    const unavailable = this.unavailableReason(id)
+    if (unavailable) throw new Error(unavailable)
     if (!await confirm(component)) return null
     const controller = new AbortController()
     this.controllers.set(id, controller)

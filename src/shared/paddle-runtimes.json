@@ -8,6 +8,7 @@
       "arch": "arm64",
       "minNapi": 9,
       "releaseReady": false,
+      "published": true,
       "license": "SEE-NOTICES",
       "files": [
         {

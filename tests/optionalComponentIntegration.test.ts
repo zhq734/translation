@@ -7,11 +7,12 @@ import { createLazyPaddleEngine } from '../src/main/optionalPaddleOcr.ts'
 import { adaptComponentWorkerPort, createComponentRpcClient, registerComponentRpcHost } from '../src/main/optionalComponentRpc.ts'
 import { OcrEngineError } from '../src/shared/ocrEngine.ts'
 
-/** 未批准代码必须如实展示不可用，不能诱导用户点击下载；无参数、无返回值。@author zhenghq */
-test('未发布 Paddle 候选在设置列表显示不可用且禁用安装', () => {
+/** 状态和安装共用发布策略，候选必须标明开发用途；无参数、无返回值。@author zhenghq */
+test('Paddle 设置列表复用下载门禁并展示候选提示', () => {
   const service = readFileSync('src/main/optionalComponentService.ts', 'utf8')
   const settings = readFileSync('src/renderer/src/settings.ts', 'utf8')
-  assert.match(service, /!definition\.releaseReady/u)
+  assert.match(service, /manager\.unavailableReason\(id\)/u)
+  assert.match(service, /components\.runtimeCandidate/u)
   assert.match(service, /state: unavailable \? 'unavailable'/u)
   assert.match(settings, /button\.disabled = status\.state === 'unavailable'/u)
 })

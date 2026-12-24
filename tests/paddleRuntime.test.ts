@@ -58,6 +58,7 @@ test('Paddle 完整运行时复用原子下载，损坏与未审核发布不能�
     await assert.rejects(packaged.ensure('paddle-runtime', async () => true), /发布验证|release validation/u)
     assert.equal(await packaged.installed('paddle-runtime'), null)
     const other = new OptionalComponents({ ...dependencies, arch: process.arch === 'arm64' ? 'x64' : 'arm64' })
+    assert.match(other.unavailableReason('paddle-runtime')!, /平台|platform/u)
     assert.throws(() => other.ensure('paddle-runtime', async () => true), /平台|platform/u)
   } finally { await rm(root, { recursive: true, force: true }) }
 })
@@ -78,5 +79,33 @@ test('开发模式不得确认或下载未发布 Paddle 运行时', async () => 
     }
     assert.equal(confirmations, 0)
     assert.equal(requests, 0)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+/** 已公开候选允许开发验证下载和离线复用，生产环境仍保留发布门禁；无参数、无返回值。@author zhenghq */
+test('已公开 Paddle 候选可在开发版安装，正式版仍拒绝下载和加载', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'paddle-candidate-test-'))
+  let requests = 0
+  let confirmations = 0
+  try {
+    const raw = { schemaVersion: 1, runtimes: [{ ...fixture().runtimes[0], published: true }] }
+    const dependencies = { userDataPath: root, catalog: { schemaVersion: 1, components: [] }, runtimeCatalog: raw,
+      fetch: async () => { requests++; return new Response('ok') }, freeBytes: async () => 1e9 }
+    const dev = new OptionalComponents({ ...dependencies, requireReleaseReady: false })
+    assert.equal(dev.unavailableReason('paddle-runtime'), undefined)
+    const directory = await dev.ensure('paddle-runtime', async () => { confirmations++; return true })
+    assert.ok(directory)
+    assert.equal(await dev.installed('paddle-runtime'), directory)
+    assert.equal(await dev.ensure('paddle-runtime', async () => { throw new Error('缓存不应再次确认') }), directory)
+    assert.equal(requests, 2)
+    assert.equal(confirmations, 1)
+    const packaged = new OptionalComponents({ ...dependencies, requireReleaseReady: true })
+    assert.match(packaged.unavailableReason('paddle-runtime')!, /发布验证|release validation/u)
+    assert.equal(await packaged.installed('paddle-runtime'), null)
+    await assert.rejects(packaged.ensure('paddle-runtime', async () => { throw new Error('正式版不应确认') }), /发布验证|release validation/u)
+    assert.equal(requests, 2)
+    const invalid = structuredClone(raw)
+    Object.assign(invalid.runtimes[0], { published: 'true' })
+    assert.throws(() => parsePaddleRuntimeCatalog(invalid))
   } finally { await rm(root, { recursive: true, force: true }) }
 })
