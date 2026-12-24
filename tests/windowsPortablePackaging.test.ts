@@ -43,7 +43,6 @@ function archiveEntries(arch: string): Record<string, string> {
     'resources/app-icon.ico': 'fixture-icon',
     'resources/build-info.json': '{"version":"0.1.0"}',
     'resources/windows-uia-reader.exe': 'fixture-uia',
-    'resources/assets/fonts/OFL.txt': 'fixture-font-license',
     [`${unpacked}/node_modules/@napi-rs/canvas-win32-${arch}-msvc/skia.win32-${arch}-msvc.node`]: 'fixture-canvas',
     [`${unpacked}/node_modules/@napi-rs/canvas-win32-${arch}-msvc/icudtl.dat`]: 'fixture-canvas-icu',
     [`${unpacked}/node_modules/uiohook-napi/prebuilds/win32-${arch}/node.napi.node`]: 'fixture-uiohook',

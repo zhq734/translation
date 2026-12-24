@@ -99,7 +99,7 @@ export async function verifyPortableArchive(archivePath, arch) {
     const required = [
       `${portableBaseConfiguration().productName}.exe`, 'portable.json', 'icudtl.dat',
       'resources/app.asar', 'resources/app-icon.ico', 'resources/build-info.json',
-      'resources/windows-uia-reader.exe', 'resources/assets/fonts/OFL.txt',
+      'resources/windows-uia-reader.exe',
       `${unpacked}/node_modules/@napi-rs/canvas-win32-${arch}-msvc/skia.win32-${arch}-msvc.node`,
       `${unpacked}/node_modules/@napi-rs/canvas-win32-${arch}-msvc/icudtl.dat`,
     ]

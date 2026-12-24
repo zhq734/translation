@@ -12,6 +12,30 @@ const docsCss = readFileSync('site/docs/docs.css', 'utf8')
 const unix = 'curl -fsSL https://raw.githubusercontent.com/zhq734/translation/master/scripts/install.sh | sh'
 const windows = 'irm https://raw.githubusercontent.com/zhq734/translation/master/scripts/install.ps1 | iex'
 
+/** 验证组件入口、资源链接与未发布状态；无参数、无返回值。@author zhenghq */
+test('官网展示可选组件入口、真实资源及未发布运行时，不误导为可手动安装的整包', () => {
+  const section = home.match(/<section\b[^>]*id="components"[^>]*>[\s\S]*?<\/section>/u)?.[0]
+  assert.ok(section, '缺少可选组件展示区')
+  assert.match(home, /<nav class="site-nav"[\s\S]*?href="#components">可选组件<\/a>/u)
+  assert.match(section, /设置 → OCR → 可选组件/u)
+  assert.match(section, /不支持.*手动导入/u)
+  assert.match(section, /href="\.\/components\/catalog-v1.json"/u)
+  const catalog = JSON.parse(readFileSync('site/components/catalog-v1.json', 'utf8'))
+  for (const component of catalog.components) {
+    const card = section.match(new RegExp(`<article[^>]*data-component="${component.id}"[^>]*>[\\s\\S]*?<\\/article>`, 'u'))?.[0]
+    assert.ok(card, `缺少组件：${component.id}`)
+    const bytes = component.files.reduce((total: number, file: { size: number }) => total + file.size, 0)
+    assert.ok(card.includes(`${(bytes / 1024 / 1024).toFixed(2)} MiB`))
+    assert.ok(card.includes(component.license))
+    for (const file of component.files) assert.ok(card.includes(`href="${file.url}"`), file.path)
+  }
+  const runtime = section.match(/<article[^>]*data-component="paddle-runtime"[^>]*>[\s\S]*?<\/article>/u)?.[0]
+  assert.ok(runtime)
+  assert.match(runtime, /尚未发布/u)
+  assert.match(runtime, /macOS.*ARM64/u)
+  assert.doesNotMatch(runtime, /<a\b|<button\b/u)
+})
+
 /** 提取并排序属性契约；参数为源码与正则，返回包含重复项的摘要。@author zhenghq */
 function digest(source: string, pattern: RegExp): string {
   return createHash('sha256').update([...source.matchAll(pattern)].map(match => match[1]).sort().join('\n')).digest('hex')
@@ -26,8 +50,11 @@ function rule(source: string, selector: string): string {
 }
 
 test('三页保留全部既有导航、下载链接、DOM ID 与媒体资源', () => {
+  // 排除本次新增组件区和入口，继续用原摘要保护所有既有页面契约。
+  const originalHome = home.replace(/<section\b[^>]*id="components"[^>]*>[\s\S]*?<\/section>/u, '')
+    .replace(/<a href="#components">可选组件<\/a>/gu, '')
   const contracts = [
-    [home, '95da659779d011282921b11b9d6f568ff82c40bcf9c02fc637620ab85bb27547', 'dfc4c5591ee046c41d0380fcf3cbd1ec30262a7cddd0e9f0e4e01d5aff357729', '3c1c73db5fe417279a3caf8c01972dde5b3d67c4d9a2c09edbbc67d5b55a7ed9'],
+    [originalHome, '95da659779d011282921b11b9d6f568ff82c40bcf9c02fc637620ab85bb27547', 'dfc4c5591ee046c41d0380fcf3cbd1ec30262a7cddd0e9f0e4e01d5aff357729', '3c1c73db5fe417279a3caf8c01972dde5b3d67c4d9a2c09edbbc67d5b55a7ed9'],
     [docs, '325da797671f94c33923fc9a31eb4d2067cfc6115015c852f19ba783c425ec01', '46a3952f6d5e927853c8d6660e12c5125b726d83916b3ad6ce08112d9b312abe', '56d7ccbffe4790bb3b3518ef2d8925e1be645c69dfacfe2fece1714b2754e477'],
     [missing, '7d9d1ea32499a58af3055ff0732c2c68626fc5dc853f70b1195dd1de55b7021f', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855']
   ]
