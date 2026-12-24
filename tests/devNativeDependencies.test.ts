@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import test from 'node:test'
-import { prepareDevNativeDependencies } from '../scripts/prepare-dev-native-dependencies.mjs'
+import { pathToFileURL } from 'node:url'
+
+// 保留脚本原始 URL，避免测试打包后 import.meta.url 变成测试入口而误执行 CLI。
+const { prepareDevNativeDependencies } = await import(pathToFileURL(resolve('scripts/prepare-dev-native-dependencies.mjs')).href)
 
 /**
  * 按顺序模拟原生依赖检查与修复子进程，不加载或启动全局钩子。
@@ -37,6 +41,24 @@ function probe(arch: string, error?: string) {
 test('开发启动必须先检查原生依赖，再准备 Electron 元数据', () => {
   const { scripts } = JSON.parse(readFileSync('package.json', 'utf8'))
   assert.match(scripts.dev, /^node scripts\/prepare-dev-native-dependencies\.mjs && node scripts\/prepare-dev-electron-plist\.mjs/u)
+})
+
+test('导入原生依赖脚本不得误执行命令行入口或设置失败退出码', () => {
+  assert.equal(process.exitCode, undefined)
+})
+
+test('临时项目未安装 Electron 时应只使用注入的解析器', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'dev-native-fixture-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const { calls, run } = createRunner([probe('arm64')])
+  const electron = join(root, 'mock-electron')
+  prepareDevNativeDependencies(root, run, (projectRoot: string) => {
+    assert.equal(projectRoot, root)
+    return electron
+  })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].command, electron)
+  assert.equal(calls[0].options.cwd, root)
 })
 
 test('当前 Electron 可加载 uiohook 时不重复重建', () => {
