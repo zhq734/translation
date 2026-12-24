@@ -41,8 +41,9 @@ test('开发启动必须先检查原生依赖，再准备 Electron 元数据', (
 
 test('当前 Electron 可加载 uiohook 时不重复重建', () => {
   const { calls, run } = createRunner([probe('arm64')])
-  prepareDevNativeDependencies(process.cwd(), run)
+  prepareDevNativeDependencies(process.cwd(), run, () => '/fixture/electron')
   assert.equal(calls.length, 1)
+  assert.equal(calls[0].command, '/fixture/electron')
   assert.equal(calls[0].options.env.ELECTRON_RUN_AS_NODE, '1')
   assert.match(calls[0].args[1], /require\('uiohook-napi'\)/u)
   assert.doesNotMatch(calls[0].args[1], /\.start\(/u)
@@ -55,7 +56,7 @@ for (const arch of ['arm64', 'x64']) {
       { status: 0 },
       probe(arch)
     ])
-    prepareDevNativeDependencies(process.cwd(), run)
+    prepareDevNativeDependencies(process.cwd(), run, () => '/fixture/electron')
     assert.equal(calls.length, 3)
     assert.equal(calls[1].command, process.execPath)
     assert.deepEqual(calls[1].args, [
@@ -73,7 +74,7 @@ test('重建失败必须阻止继续启动', () => {
     probe('arm64', 'incompatible architecture'),
     { status: 1 }
   ])
-  assert.throws(() => prepareDevNativeDependencies(process.cwd(), run), /原生依赖修复失败/u)
+  assert.throws(() => prepareDevNativeDependencies(process.cwd(), run, () => '/fixture/electron'), /原生依赖修复失败/u)
   assert.equal(calls.length, 2)
 })
 
@@ -83,11 +84,11 @@ test('重建后依然无法加载时必须报告原始原因并阻止启动', ()
     { status: 0 },
     probe('arm64', 'still incompatible')
   ])
-  assert.throws(() => prepareDevNativeDependencies(process.cwd(), run), /still incompatible/u)
+  assert.throws(() => prepareDevNativeDependencies(process.cwd(), run, () => '/fixture/electron'), /still incompatible/u)
 })
 
 test('Electron 本身无法执行时不能误判为原生模块错配', () => {
   const { calls, run } = createRunner([{ status: null, error: new Error('spawn failed') }])
-  assert.throws(() => prepareDevNativeDependencies(process.cwd(), run), /spawn failed/u)
+  assert.throws(() => prepareDevNativeDependencies(process.cwd(), run, () => '/fixture/electron'), /spawn failed/u)
   assert.equal(calls.length, 1)
 })

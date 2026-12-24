@@ -15,12 +15,16 @@ console.log(JSON.stringify(result))
  * 检查开发态 Electron 的原生依赖，跨架构打包造成错配时按实际运行架构恢复。
  * @param root 项目根目录。
  * @param run 子进程执行函数，测试时可注入模拟实现。
+ * @param resolveElectron Electron 可执行文件解析函数，测试时可注入夹具路径。
  * @returns 无返回值；检查或修复失败时抛出异常，阻止带故障启动。
  * @author zhenghq
  */
-export function prepareDevNativeDependencies(root, run = spawnSync) {
-  const require = createRequire(join(root, 'package.json'))
-  const electron = require('electron')
+export function prepareDevNativeDependencies(
+  root,
+  run = spawnSync,
+  resolveElectron = (projectRoot) => createRequire(join(projectRoot, 'package.json'))('electron')
+) {
+  const electron = resolveElectron(root)
 
   /**
    * 在 Electron 的 Node 模式下检查模块，避免宿主 Node 与 Electron 架构不同导致误判。
