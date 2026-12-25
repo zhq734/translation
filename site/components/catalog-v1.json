@@ -50,6 +50,326 @@
           "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-font-v1-dbc181b92b970773-OFL.txt"
         }
       ]
+    },
+    {
+      "id": "pdf-runtime",
+      "license": "SEE-NOTICES",
+      "version": "v1-3e4c675947e6f6e6",
+      "files": [
+        {
+          "path": "node_modules/@napi-rs/canvas/package.json",
+          "size": 4784,
+          "sha256": "d73dc3efb77c1d3895654af96ba8b57269489cb86926d9094089f672dc9ca4a9",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-0.bin"
+        },
+        {
+          "path": "node_modules/@napi-rs/canvas/index.js",
+          "size": 29245,
+          "sha256": "e5eb3b4212c48956f7e5657497753bd9de8100b1b5dd085a201fb09aac6c5e89",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-1.bin"
+        },
+        {
+          "path": "node_modules/@napi-rs/canvas/js-binding.js",
+          "size": 12925,
+          "sha256": "f4cbf254a53245d251aed3f773b80a6c9b8a2efeb898f99a141e078748a2b50b",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-2.bin"
+        },
+        {
+          "path": "node_modules/@napi-rs/canvas/geometry.js",
+          "size": 25102,
+          "sha256": "03bbea0d0b5647032169e72c7d17d18a805ecc087f2eb4094252dcc81ead89f8",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-3.bin"
+        },
+        {
+          "path": "node_modules/@napi-rs/canvas/load-image.js",
+          "size": 6180,
+          "sha256": "3c60508c387c93504cd5bee7b6cd09e7b76c5f20e75d1e1dd7cac18abacab28e",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-4.bin"
+        },
+        {
+          "path": "node_modules/@napi-rs/canvas/LICENSE",
+          "size": 2705,
+          "sha256": "0b8e3b4f0042f33677406344854c1dcce3a2878eb3a3f6baee58c6f5752655ce",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-5.bin"
+        },
+        {
+          "path": "node_modules/@napi-rs/canvas-darwin-arm64/package.json",
+          "size": 810,
+          "sha256": "c7b27865869af66ece50988a9d8a053a872feda2ef818a66a3fb51bff5d67785",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-6.bin"
+        },
+        {
+          "path": "node_modules/@napi-rs/canvas-darwin-arm64/skia.darwin-arm64.node",
+          "size": 29691584,
+          "sha256": "cbb47482c01dcc92cf2488ae8a8b0e26c61e49e21060ed78976b929080757ec9",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-7.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/package.json",
+          "size": 738,
+          "sha256": "824d52a1908fa5dcece5a0495146c5b2f19f64cd881f2728901fb5c62606b9ab",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-8.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/LICENSE",
+          "size": 10174,
+          "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-9.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/legacy/build/pdf.js",
+          "size": 711553,
+          "sha256": "8c6a4a46bd1d58c32417f3bbd526ed1a221283214018cdef60ad483c35cceb00",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-10.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/legacy/build/pdf.worker.js",
+          "size": 2103752,
+          "sha256": "343e858b9e2e5353e0476ece39272e9c1e79f44f34bf845ca104f4189e7dc24c",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-11.bin"
+        },
+        {
+          "path": "node_modules/pdf-lib/dist/pdf-lib.min.js",
+          "size": 525099,
+          "sha256": "0f9a5cad07941f0826586c94e089d89b918c46e5c17cf2d5a3c6f666e3bc694f",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-12.bin"
+        },
+        {
+          "path": "node_modules/pdf-lib/LICENSE.md",
+          "size": 1070,
+          "sha256": "f2c9fc00fdb66eb99ac156ba52d734af66d8d309f65753ae809ad34ee2883bcb",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-13.bin"
+        },
+        {
+          "path": "node_modules/@pdf-lib/fontkit/dist/fontkit.umd.min.js",
+          "size": 758440,
+          "sha256": "d8df561b9fba98e24f2e5130e40948809281bbbc55a20c412359f1a0a5eb35a6",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-14.bin"
+        },
+        {
+          "path": "node_modules/@pdf-lib/fontkit/README.md",
+          "size": 16875,
+          "sha256": "7315fcc54511f5ffc906969c39333f93cd47f5217ab014fe45acff14bd5ec4c0",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-15.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/standard_fonts/FoxitDingbats.pfb",
+          "size": 29513,
+          "sha256": "845c752392b6c914fb989c75a08b7792b88f542d2499042ef2889f8c814a16ed",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-16.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/standard_fonts/FoxitFixed.pfb",
+          "size": 17597,
+          "sha256": "b6c8fe53f134b8b6d4578cd2d544df4cee9624c4efa8d51a560fb40ea296101b",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-17.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/standard_fonts/FoxitFixedBold.pfb",
+          "size": 18055,
+          "sha256": "f1b7159702973f54fc86254ea38bcf3712b2a736eb3a0995751e9f4bb45ad603",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-18.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/standard_fonts/FoxitFixedBoldItalic.pfb",
+          "size": 19151,
+          "sha256": "8a000945843bd31add06aee63bf9fd41b7578b4f3242a4b7cd46349ad9d24d4d",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-19.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/standard_fonts/FoxitFixedItalic.pfb",
+          "size": 18746,
+          "sha256": "5007faf8320fa1fcc08b8894b356ad976f60b992ba29ee5272578bbdebaf3876",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-20.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/standard_fonts/FoxitSerif.pfb",
+          "size": 19469,
+          "sha256": "4f57d2b9d884af8f907bf22df6019b52d86cbf6214fdbd02b1ae05472a543f35",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-21.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/standard_fonts/FoxitSerifBold.pfb",
+          "size": 19395,
+          "sha256": "0bdf4b04e964139818d51eda03d566ba999fc3ba2421b1c6c51f9dc969022e80",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-22.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/standard_fonts/FoxitSerifBoldItalic.pfb",
+          "size": 20733,
+          "sha256": "a406cac82583bf98175cb62c87ed5e95c45fbb34eece63a10b0a13e793cb2e10",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-23.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/standard_fonts/FoxitSerifItalic.pfb",
+          "size": 21227,
+          "sha256": "610ae0687198045c4db5d1a6650fd5e92536631706382eb8b72e38df578d0ae9",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-24.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/standard_fonts/FoxitSymbol.pfb",
+          "size": 16729,
+          "sha256": "47967d055530e7357088a08403115425643ec2cdfd6201ba8af0fbd7116c1539",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-25.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/standard_fonts/LiberationSans-Bold.ttf",
+          "size": 137052,
+          "sha256": "361c61b82d575c5c35fd9157fda8b0194bcfcd0d88ea8521a4fb5dd53d33dddc",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-26.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/standard_fonts/LiberationSans-BoldItalic.ttf",
+          "size": 135124,
+          "sha256": "a224075ac17495ad0a3af3bc0a419ac0704a8b3fd1095456201fb9b095fc281d",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-27.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/standard_fonts/LiberationSans-Italic.ttf",
+          "size": 162036,
+          "sha256": "832b4406dbef23628800d3aaad21048534ac84d7e3ad955be83b8172ed8ef512",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-28.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf",
+          "size": 139512,
+          "sha256": "f8ace1f892b2bd9dc1792ba7f097fa7588f84fed48321480e04de5390828221f",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-29.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/standard_fonts/LICENSE_FOXIT",
+          "size": 1553,
+          "sha256": "b578cdd2345840ada550bd12519533812320d5f1d21cf4c1c7e1b1b0a31c98b7",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-30.bin"
+        },
+        {
+          "path": "node_modules/pdfjs-dist/standard_fonts/LICENSE_LIBERATION",
+          "size": 4414,
+          "sha256": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-31.bin"
+        },
+        {
+          "path": "node_modules/canvas/index.js",
+          "size": 44,
+          "sha256": "42fb1ee9c31ae3b0fc073475a6111cf12594199e406fe6980518fd3257ece819",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-32.bin"
+        },
+        {
+          "path": "node_modules/pdf-lib/NOTICES.txt",
+          "size": 7221,
+          "sha256": "3e70d2b4981528de4eb47d8571302868863ed73163eb7f1145ad302182bec81c",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/pdf-runtime-v1-3e4c675947e6f6e6-33.bin"
+        }
+      ]
+    },
+    {
+      "id": "tesseract-runtime",
+      "license": "SEE-NOTICES",
+      "version": "v1-daffc7cef1111fdc",
+      "files": [
+        {
+          "path": "node_modules/tesseract.js/LICENSE.md",
+          "size": 11357,
+          "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-0.bin"
+        },
+        {
+          "path": "node_modules/tesseract.js-core/LICENSE",
+          "size": 11358,
+          "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-1.bin"
+        },
+        {
+          "path": "node_modules/tesseract.js-core/tesseract-core.js",
+          "size": 88967,
+          "sha256": "a824c1b99a19e122d87e4467fe16aabb56c495d6cc9a08bc58cb8a7342636b43",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-2.bin"
+        },
+        {
+          "path": "node_modules/tesseract.js-core/tesseract-core.wasm",
+          "size": 3449168,
+          "sha256": "c7f5ace62ac0ad065e71e9c6725f1d7cdf82e7eda8fba532cbb9563964da7098",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-3.bin"
+        },
+        {
+          "path": "node_modules/tesseract.js-core/tesseract-core-lstm.js",
+          "size": 89261,
+          "sha256": "6510efc4e8b45c5465df30679b9911ffe0071cd2ee982fa064e6f5136ef2de85",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-4.bin"
+        },
+        {
+          "path": "node_modules/tesseract.js-core/tesseract-core-lstm.wasm",
+          "size": 2855361,
+          "sha256": "66b17df6e20c5329a17ffa9c202a47eaa3e32500b253d4c7f38e7f2bc01457c3",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-5.bin"
+        },
+        {
+          "path": "node_modules/tesseract.js-core/tesseract-core-simd.js",
+          "size": 88977,
+          "sha256": "da428fd7989ba749855ea16718a83b23e7ce04016fe31866ad2735813efc7133",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-6.bin"
+        },
+        {
+          "path": "node_modules/tesseract.js-core/tesseract-core-simd.wasm",
+          "size": 3451410,
+          "sha256": "7d237a13edfeb0fa2f104744fccde0a00e0c076c3e23b7a8fc7af75ec9af2c3e",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-7.bin"
+        },
+        {
+          "path": "node_modules/tesseract.js-core/tesseract-core-simd-lstm.js",
+          "size": 89271,
+          "sha256": "e48e2f02ddae3716c8dd24bf41cd290d4efa96892d689cdc4013c2545d63f469",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-8.bin"
+        },
+        {
+          "path": "node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm",
+          "size": 2857601,
+          "sha256": "34e8d50cac216427d86bf397d610fdd9f49492539bbcdfbfccc4eda20c810bea",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-9.bin"
+        },
+        {
+          "path": "node_modules/tesseract.js-core/tesseract-core-relaxedsimd.js",
+          "size": 89066,
+          "sha256": "716be037611f21b568347421f582f1e1a6456b6d5c3a7c2406c8a2a6c0136427",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-10.bin"
+        },
+        {
+          "path": "node_modules/tesseract.js-core/tesseract-core-relaxedsimd.wasm",
+          "size": 3456075,
+          "sha256": "45f8c9b516df326b6ae6b493ed3a6289df5cbd10490e7b6ff8bf5b12ea42d1da",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-11.bin"
+        },
+        {
+          "path": "node_modules/tesseract.js-core/tesseract-core-relaxedsimd-lstm.js",
+          "size": 89360,
+          "sha256": "a37ac78b707e8d5d3d2e532cc3c4e69b04d127ea44a608f1e7de17640402aa5c",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-12.bin"
+        },
+        {
+          "path": "node_modules/tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm",
+          "size": 2862266,
+          "sha256": "7985c92d4c64e7267d24cadffe1b2a1da6bf8aa55fdcaf953fe94fe122a24545",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-13.bin"
+        },
+        {
+          "path": "node_modules/tesseract.js/src/index.js",
+          "size": 39850,
+          "sha256": "6fd071a1de863defacf2ee7629e1292a6da47cb17c0e590233a4dac1d9a3fe46",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-14.bin"
+        },
+        {
+          "path": "node_modules/tesseract.js/src/worker-script/node/index.js",
+          "size": 68278,
+          "sha256": "6a4806688423ffcefdb80af81cda81d6559c3b8e70699be11417f2aef5d8032d",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-15.bin"
+        },
+        {
+          "path": "node_modules/tesseract.js/NOTICES.txt",
+          "size": 39310,
+          "sha256": "37b8fe75ee7d1af020ac1b0482bdd5fb59b21abe3fc5a81e3968150d0d70cc24",
+          "url": "https://github.com/zhq734/translation/releases/download/components-v1/tesseract-runtime-v1-daffc7cef1111fdc-16.bin"
+        }
+      ]
     }
   ]
 }

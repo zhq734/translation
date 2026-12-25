@@ -3896,7 +3896,7 @@ function renderOptionalComponents(): void {
     const row = document.createElement('div')
     row.className = 'field'
     const label = document.createElement('p')
-    const name = status.id === 'paddle-runtime' ? t('components.runtimeName') : status.id === 'paddle-models' ? t('components.text23') : t('components.text24')
+    const name = status.id === 'pdf-runtime' ? t('components.pdfRuntimeName') : status.id === 'tesseract-runtime' ? t('components.tesseractRuntimeName') : status.id === 'paddle-runtime' ? t('components.runtimeName') : status.id === 'paddle-models' ? t('components.text23') : t('components.text24')
     const state = status.state === 'unavailable' ? status.message ?? t('components.runtimeUnpublished') : status.state === 'ready' ? t('components.text25') : status.state === 'downloading'
       ? t('components.downloading', { percent: Math.floor(status.transferred / status.total * 100) }) : status.state === 'failed' ? t('components.text26') : t('components.text27')
     label.textContent = t('components.row', { name, mib: (status.total / 1024 / 1024).toFixed(2), bytes: status.total.toLocaleString(), license: status.license, state })

@@ -2,17 +2,22 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import * as pdfjsModule from 'pdfjs-dist/legacy/build/pdf.js'
-import * as pdfjsWorkerModule from 'pdfjs-dist/legacy/build/pdf.worker.js'
-import { PDFDocument, rgb } from 'pdf-lib'
+import type * as PdfJsTypes from 'pdfjs-dist/legacy/build/pdf.js'
+import { configureCapabilityRuntime, loadCapabilityModule } from '../src/main/optionalCapabilityRuntime'
+import { createWorkerPdfAssetParseRunner } from '../src/main/documentApprovedAssetParseWorkerRunner'
+import { Worker } from 'node:worker_threads'
+import { join } from 'node:path'
 import { parsePdfDocument } from '../src/main/documentPdfParser.ts'
 import { createProductionPdfRasterizer } from '../src/main/documentPdfRuntime.ts'
 import { exportDocumentToPdf } from '../src/main/documentPdfExport.ts'
 import type { DocumentImageBlock, DocumentTextBlock } from '../src/shared/documentTypes.ts'
 
-const require = createRequire(import.meta.url)
-const pdfjs = ('default' in pdfjsModule ? pdfjsModule.default : pdfjsModule) as typeof pdfjsModule
-const pdfjsWorker = ('default' in pdfjsWorkerModule ? pdfjsWorkerModule.default : pdfjsWorkerModule) as unknown
+const externalDirectory = process.env['PDF_CAPABILITY_DIRECTORY']
+configureCapabilityRuntime(async () => externalDirectory ?? null, Boolean(externalDirectory))
+const require = createRequire(externalDirectory ? join(externalDirectory, 'component.cjs') : import.meta.url)
+const pdfjs = await loadCapabilityModule('pdfjs-dist/legacy/build/pdf.js') as typeof PdfJsTypes
+const pdfjsWorker = await loadCapabilityModule('pdfjs-dist/legacy/build/pdf.worker.js')
+const { PDFDocument, rgb } = await loadCapabilityModule('pdf-lib') as typeof import('pdf-lib')
 ;(globalThis as typeof globalThis & { pdfjsWorker?: unknown }).pdfjsWorker = pdfjsWorker
 
 /**
@@ -109,6 +114,15 @@ async function runSmoke(): Promise<void> {
   })
 
   assert.equal(source.pages.length, 2, '样本 PDF 应解析为 2 页')
+  const workerPath = process.env['PDF_CAPABILITY_WORKER']
+  if (workerPath) {
+    const parseInWorker = createWorkerPdfAssetParseRunner({
+      createWorker: () => new Worker(workerPath),
+      inProcessParse: async () => { throw new Error('外置能力验证禁止进程内回退') }
+    })
+    const workerResult = await parseInWorker({ path: 'sample.pdf', fileName: 'sample.pdf', format: 'pdf', sha256: sourceSha256, bytes: sourceBytes })
+    assert.equal(workerResult.model.pages.length, 2)
+  }
   const nativeTextBlocks = source.pages[0]!.blocks.filter(
     (block): block is DocumentTextBlock => block.kind === 'text'
   )
@@ -181,6 +195,8 @@ async function runSmoke(): Promise<void> {
   const pdfjsPackage = require('pdfjs-dist/package.json') as { version: string }
   process.stdout.write(JSON.stringify({
     ok: true,
+    external: Boolean(externalDirectory),
+    workerVerified: Boolean(workerPath),
     runtime: {
       electron: process.versions.electron,
       node: process.versions.node,

@@ -103,4 +103,9 @@ export const ocrEnUS = defineCatalog({
   "components.runtimeTeamMissing": "Host has no Developer ID Team; downloaded Paddle native code cannot be loaded",
   "components.runtimeSymlink": "Paddle runtime must not contain symbolic links",
   "components.tesseractOfflineMissing": "Automatic mode does not download Tesseract language data. Select Tesseract in settings to continue.",
+  "components.pdfRuntimeName": "PDF runtime (Canvas / PDF.js)",
+  "components.tesseractRuntimeName": "Tesseract runtime",
+  "components.pdfRuntimeDownload": "PDF parsing, rendering and export require the PDF runtime and its licenses.",
+  "components.tesseractRuntimeDownload": "Tesseract requires its worker, WASM and licenses; language models are prepared separately.",
+  "components.pdfRuntimePlatformMissing": "The external PDF runtime currently supports macOS ARM64 only",
 })

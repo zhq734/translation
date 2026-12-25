@@ -1,3 +1,4 @@
+import { loadCapabilityModule } from './optionalCapabilityRuntime'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -382,7 +383,7 @@ async function defaultCreateWorker(
     ...(onProgress ? { onProgress } : {})
   })
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const mod = await import('tesseract.js' as string) as any
+  const mod = await loadCapabilityModule('tesseract.js', allowDownload) as any
   const createWorker = mod.createWorker ?? mod.default?.createWorker
   const worker = await createWorker(lang, 1, workerOptions)
   await worker.setParameters({
@@ -444,7 +445,7 @@ export class TesseractOcrEngine implements OcrEngine {
     this.allowDownload = allowDownload
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await import('tesseract.js' as string) as any
+      await loadCapabilityModule('tesseract.js', allowDownload) as any
       return true
     } catch {
       return false

@@ -21,30 +21,41 @@ interface Dependencies {
 }
 const allowedFiles: Record<Exclude<ComponentId, 'paddle-runtime'>, Set<string>> = {
   'paddle-models': new Set(['ch_PP-OCRv4_det_infer.onnx', 'ch_PP-OCRv4_rec_infer.onnx', 'ppocr_keys_v1.txt', 'GUTEN-OCR-LICENSE.txt']),
-  'pdf-font': new Set(['NotoSansSC-Regular.ttf', 'OFL.txt'])
+  'pdf-font': new Set(['NotoSansSC-Regular.ttf', 'OFL.txt']),
+  'pdf-runtime': new Set(),
+  'tesseract-runtime': new Set()
 }
 
 /** 校验固定 ID、不可变官方地址、普通数据文件和体积上限；参数为未知清单，返回可信清单。@author zhenghq */
 export function parseComponentCatalog(raw: unknown): ComponentCatalog {
   const catalog = raw as ComponentCatalog
-  if (!catalog || catalog.schemaVersion !== 1 || !Array.isArray(catalog.components) || catalog.components.length > 2) {
+  if (!catalog || catalog.schemaVersion !== 1 || !Array.isArray(catalog.components) || catalog.components.length > 4) {
     throw new Error(translateMain('components.text1'))
   }
   const ids = new Set<string>()
   for (const component of catalog.components) {
     if (!component || !Object.hasOwn(allowedFiles, component.id) || ids.has(component.id) ||
       !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/u.test(component.version) ||
-      component.license !== (component.id === 'paddle-models' ? 'MIT' : 'OFL-1.1') ||
-      !Array.isArray(component.files) || component.files.length !== allowedFiles[component.id as keyof typeof allowedFiles].size) throw new Error(translateMain('components.text2'))
+      component.license !== (component.id === 'paddle-models' ? 'MIT' : component.id === 'pdf-font' ? 'OFL-1.1' : 'SEE-NOTICES') ||
+      !Array.isArray(component.files) || component.files.length < 1 || component.files.length > 4096 ||
+      (component.id !== 'pdf-runtime' && component.id !== 'tesseract-runtime' && component.files.length !== allowedFiles[component.id as keyof typeof allowedFiles].size)) throw new Error(translateMain('components.text2'))
     ids.add(component.id)
     const paths = new Set<string>()
+    let total = 0
     for (const file of component.files) {
-      if (!file || typeof file.path !== 'string' || !allowedFiles[component.id as keyof typeof allowedFiles].has(file.path) || paths.has(file.path) ||
+      if (!file || typeof file.path !== 'string') throw new Error(translateMain('components.text3'))
+      const path = file.path
+      const runtimePath = (component.id === 'pdf-runtime' && /^node_modules\/(?:@napi-rs\/canvas(?:-darwin-arm64)?|canvas|pdfjs-dist|pdf-lib|@pdf-lib\/fontkit|path2d-polyfill)\/[a-zA-Z0-9@_.+-]+(?:\/[a-zA-Z0-9@_.+-]+)*$/u.test(path)) ||
+        (component.id === 'tesseract-runtime' && /^node_modules\/(?:tesseract\.js|tesseract\.js-core|wasm-feature-detect)\/[a-zA-Z0-9@_.+-]+(?:\/[a-zA-Z0-9@_.+-]+)*$/u.test(path))
+      if ((!runtimePath && !allowedFiles[component.id as keyof typeof allowedFiles].has(file.path)) || paths.has(file.path.toLowerCase()) ||
+        path.split('/').some(part => !part || part === '.' || part === '..' || /[. ]$/u.test(part) || /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/iu.test(part)) ||
         !Number.isSafeInteger(file.size) || file.size < 1 || file.size > 64 * 1024 * 1024 ||
         typeof file.sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(file.sha256) ||
         typeof file.url !== 'string' || !/^https:\/\/github\.com\/zhq734\/translation\/releases\/download\/components-[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/u.test(file.url)) throw new Error(translateMain('components.text3'))
-      paths.add(file.path)
+      paths.add(file.path.toLowerCase())
+      total += file.size
     }
+    if (total > 512 * 1024 * 1024) throw new Error(translateMain('components.text3'))
   }
   return structuredClone(catalog)
 }
@@ -133,7 +144,7 @@ export class OptionalComponents {
         const stats = await lstat(path)
         if (!stats.isFile() || stats.size !== file.size || await digest(path) !== file.sha256) return null
       }
-      if (id === 'paddle-runtime') {
+      if (id === 'paddle-runtime' || id === 'pdf-runtime' || id === 'tesseract-runtime') {
         const expected = new Set(component.files.map(file => file.path))
         /** 原生代码只能来自固定文件全集，额外文件可能改变模块解析；参数为相对目录，返回是否完全匹配。@author zhenghq */
         const matches = async (relative = ''): Promise<boolean> => {
@@ -171,6 +182,7 @@ export class OptionalComponents {
   unavailableReason(id: ComponentId): string | undefined {
     if (id === 'paddle-runtime' && !this.runtime) return translateMain('components.runtimePlatformMissing')
     this.definition(id)
+    if (id === 'pdf-runtime' && ((this.dependencies.platform ?? process.platform) !== 'darwin' || (this.dependencies.arch ?? process.arch) !== 'arm64')) return translateMain('components.pdfRuntimePlatformMissing')
     if (id !== 'paddle-runtime') return undefined
     if (!this.runtime?.releaseReady && !this.runtime?.published) return translateMain('components.runtimeUnpublished')
     if (!this.runtimeAllowed()) return translateMain('components.runtimeNotApproved')

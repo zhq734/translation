@@ -1,4 +1,4 @@
-export type ComponentId = 'paddle-models' | 'pdf-font' | 'paddle-runtime'
+export type ComponentId = 'paddle-models' | 'pdf-font' | 'pdf-runtime' | 'tesseract-runtime' | 'paddle-runtime'
 export interface ComponentFile { path: string; size: number; sha256: string; url: string }
 export interface OptionalComponent { id: ComponentId; version: string; license: string; files: ComponentFile[] }
 export interface ComponentCatalog { schemaVersion: 1; components: OptionalComponent[] }

@@ -1,3 +1,4 @@
+import { configureCapabilityRuntime } from './optionalCapabilityRuntime'
 import { translateMain } from './messages'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { existsSync } from 'node:fs'
@@ -29,7 +30,7 @@ export function getOptionalComponents(): OptionalComponents {
 
 /** 兼容旧包和开发环境的现有资源，不触发网络；参数为固定 ID，返回目录或 null。@author zhenghq */
 function bundledDirectory(id: ComponentId): string | null {
-  if (id === 'paddle-runtime') return null
+  if (id === 'paddle-runtime' || id === 'pdf-runtime' || id === 'tesseract-runtime') return null
   if (id === 'paddle-models') {
     const assets = resolveBundledOcrModelAssets(app.getAppPath())
     return assets.ready ? assets.modelDir : null
@@ -55,7 +56,7 @@ export async function prepareOptionalComponent(id: ComponentId, allowDownload = 
     const bytes = component.files.reduce((sum, file) => sum + file.size, 0)
     const result = await dialog.showMessageBox({
       type: 'question', title: translateMain('components.text15'),
-      message: id === 'paddle-runtime' ? translateMain('components.runtimeDownload') : id === 'paddle-models' ? translateMain('components.text16') : translateMain('components.text17'),
+      message: id === 'pdf-runtime' ? translateMain('components.pdfRuntimeDownload') : id === 'tesseract-runtime' ? translateMain('components.tesseractRuntimeDownload') : id === 'paddle-runtime' ? translateMain('components.runtimeDownload') : id === 'paddle-models' ? translateMain('components.text16') : translateMain('components.text17'),
       detail: translateMain('components.detail', { mib: (bytes / 1024 / 1024).toFixed(2), bytes: bytes.toLocaleString(), license: component.license }) +
         (id === 'paddle-runtime' && !runtimeCatalog.runtimes.find(entry => entry.platform === process.platform && entry.arch === process.arch)?.releaseReady
           ? `\n\n${translateMain('components.runtimeCandidate')}` : ''),
@@ -93,3 +94,6 @@ export function registerOptionalComponentIpc(isSettingsSender: (sender: Electron
     getOptionalComponents().cancel(id)
   })
 }
+
+// 先仅迁移已验证的 macOS arm64，其他平台保留随包运行时。
+configureCapabilityRuntime(prepareOptionalComponent, app.isPackaged && process.platform === 'darwin' && process.arch === 'arm64')

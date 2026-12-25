@@ -7,15 +7,19 @@ import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { parseComponentCatalog } from '../src/main/optionalComponents.ts'
 
+assert.equal(spawnSync(process.execPath, ['scripts/prepare-optional-components.mjs', '--check']).status, 0)
+
+/** 定位固定资源或预构建入口；参数为组件 ID、相对路径，返回来源路径。@author zhenghq */
+const componentFileSource = (id: string, path: string) => id === 'pdf-font' ? `assets/fonts/${path}` : id === 'paddle-models' ? path.endsWith('LICENSE.txt') ? `assets/ocr/${path}` : `node_modules/@gutenye/ocr-models/assets/${path}` : ['node_modules/canvas/index.js', 'node_modules/pdf-lib/NOTICES.txt', 'node_modules/tesseract.js/src/index.js', 'node_modules/tesseract.js/src/worker-script/node/index.js', 'node_modules/tesseract.js/NOTICES.txt'].includes(path) ? `.tmp-component-runtime/${path}` : path
+
 /** 固定清单与官网一致且所有纯资源有许可、大小和摘要；无参数、无返回值。@author zhenghq */
 test('发布清单与实际文件和官网副本保持一致', () => {
   const text = readFileSync('src/shared/optional-components.json', 'utf8')
   assert.equal(text, readFileSync('site/components/catalog-v1.json', 'utf8'))
   const catalog = parseComponentCatalog(JSON.parse(text))
-  assert.equal(catalog.components.length, 2)
+  assert.equal(catalog.components.length, 4)
   for (const component of catalog.components) for (const file of component.files) {
-    const source = component.id === 'pdf-font' ? `assets/fonts/${file.path}` : file.path.endsWith('LICENSE.txt')
-      ? `assets/ocr/${file.path}` : `node_modules/@gutenye/ocr-models/assets/${file.path}`
+    const source = componentFileSource(component.id, file.path)
     const bytes = readFileSync(source)
     assert.equal(bytes.length, file.size)
     assert.equal(createHash('sha256').update(bytes).digest('hex'), file.sha256)
@@ -42,14 +46,13 @@ test('远端发布门禁校验每一个资源，而不是只检查 HTTP 状态',
   const catalog = JSON.parse(readFileSync('src/shared/optional-components.json', 'utf8'))
   const resources = new Map<string, Buffer>()
   for (const component of catalog.components) for (const file of component.files) {
-    const source = component.id === 'pdf-font' ? `assets/fonts/${file.path}` : file.path.endsWith('LICENSE.txt')
-      ? `assets/ocr/${file.path}` : `node_modules/@gutenye/ocr-models/assets/${file.path}`
+    const source = componentFileSource(component.id, file.path)
     resources.set(file.url, readFileSync(source))
   }
   const noRuntimes = { schemaVersion: 1, runtimes: [] }
   let requests = 0
   await verifyPublishedComponents(async (url: string) => { requests++; return new Response(resources.get(url)) }, noRuntimes)
-  assert.equal(requests, 6)
+  assert.equal(requests, catalog.components.reduce((total: number, component: { files: unknown[] }) => total + component.files.length, 0))
   await assert.rejects(verifyPublishedComponents(async () => new Response('', { status: 404 }), noRuntimes), /尚未发布/u)
   await assert.rejects(verifyPublishedComponents(async (url: string) => new Response(Buffer.alloc(resources.get(url)!.length + 1)), noRuntimes), /超过/u)
   await assert.rejects(verifyPublishedComponents(async (url: string) => new Response(Buffer.alloc(resources.get(url)!.length)), noRuntimes), /不匹配/u)

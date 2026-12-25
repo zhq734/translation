@@ -1,3 +1,4 @@
+import { setPdfCapabilityDirectory } from './optionalCapabilityRuntime'
 import { parentPort } from 'node:worker_threads'
 import type { DocumentFormat } from '../shared/documentTypes.ts'
 import type { DocumentParseInput } from './documentParserShared.ts'
@@ -9,6 +10,7 @@ import { createProductionPdfRasterizer } from './documentPdfRuntime.ts'
 interface ApprovedPdfAssetParseWorkerRequest {
   /** 请求标识。 */
   requestId?: unknown
+  runtimeDirectory?: unknown
   /** 已校验的解析输入。 */
   input?: unknown
 }
@@ -22,6 +24,7 @@ interface ApprovedPdfAssetParseWorkerRequest {
 function parseWorkerRequest(payload: unknown): {
   requestId: string
   input: DocumentParseInput
+  runtimeDirectory?: string
 } | null {
   if (!payload || typeof payload !== 'object') return null
   const message = payload as ApprovedPdfAssetParseWorkerRequest
@@ -33,7 +36,7 @@ function parseWorkerRequest(payload: unknown): {
     input.bytes.byteLength < 1) {
     return null
   }
-  return { requestId: message.requestId, input }
+  return { requestId: message.requestId, input, ...(typeof message.runtimeDirectory === 'string' ? { runtimeDirectory: message.runtimeDirectory } : {}) }
 }
 
 /**
@@ -46,6 +49,7 @@ function startApprovedAssetParseWorker(): void {
   port.on('message', (payload: unknown) => {
     const request = parseWorkerRequest(payload)
     if (!request) return
+    if (request.runtimeDirectory) setPdfCapabilityDirectory(request.runtimeDirectory)
     parseApprovedPdfAssetContext(request.input, {
       parsePdfDocument,
       createProductionPdfRasterizer

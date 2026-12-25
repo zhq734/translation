@@ -27,6 +27,10 @@ test('官网展示可选组件入口、真实资源及开发候选，不误导�
     const bytes = component.files.reduce((total: number, file: { size: number }) => total + file.size, 0)
     assert.ok(card.includes(`${(bytes / 1024 / 1024).toFixed(2)} MiB`))
     assert.ok(card.includes(component.license))
+    if (component.id.endsWith('-runtime')) {
+      assert.ok(card.includes('href="./components/catalog-v1.json"'))
+      continue
+    }
     for (const file of component.files) assert.ok(card.includes(`href="${file.url}"`), file.path)
   }
   const runtime = section.match(/<article[^>]*data-component="paddle-runtime"[^>]*>[\s\S]*?<\/article>/u)?.[0]

@@ -1,5 +1,4 @@
-import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { loadCapabilityModule } from './optionalCapabilityRuntime'
 import type {
   DocumentAsset,
   DocumentBlock,
@@ -186,18 +185,8 @@ let pdfCanvasModulePromise: Promise<PdfCanvasModule | null> | null = null
 async function loadPdfCanvasModule(): Promise<PdfCanvasModule | null> {
   if (loadedPdfCanvasModule) return loadedPdfCanvasModule
   pdfCanvasModulePromise ??= (async (): Promise<PdfCanvasModule | null> => {
-    try {
-      return await import('@napi-rs/canvas') as unknown as PdfCanvasModule
-    } catch {
-      try {
-        // 测试源码会打包到系统临时目录，此时动态导入无法从项目根目录解析外部依赖。
-        const requireFromProject = createRequire(join(process.cwd(), 'package.json'))
-        return requireFromProject('@napi-rs/canvas') as PdfCanvasModule
-      } catch {
-        return null
-      }
-    }
-  })()
+    return await loadCapabilityModule('@napi-rs/canvas') as PdfCanvasModule
+  })().catch(error => { pdfCanvasModulePromise = null; throw error })
   loadedPdfCanvasModule = await pdfCanvasModulePromise
   return loadedPdfCanvasModule
 }
@@ -526,8 +515,8 @@ async function loadPdfJs(): Promise<PdfJsRuntime> {
     globalThis.Path2D = canvasModule.Path2D
   }
   const [module, workerModule] = await Promise.all([
-    import('pdfjs-dist/legacy/build/pdf.js'),
-    import('pdfjs-dist/legacy/build/pdf.worker.js')
+    loadCapabilityModule('pdfjs-dist/legacy/build/pdf.js'),
+    loadCapabilityModule('pdfjs-dist/legacy/build/pdf.worker.js')
   ])
   const runtime = (module.default ?? module) as unknown as PdfJsRuntime
   if (!runtime.getDocument || !runtime.OPS) throw new Error('PDF runtime is unavailable')

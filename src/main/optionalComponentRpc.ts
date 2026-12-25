@@ -9,7 +9,7 @@ interface Port {
 
 /** 仅接受随应用定义的固定组件 ID；参数为未知值，返回是否可信。@author zhenghq */
 export function isComponentId(value: unknown): value is ComponentId {
-  return value === 'paddle-models' || value === 'pdf-font' || value === 'paddle-runtime'
+  return value === 'paddle-models' || value === 'pdf-font' || value === 'pdf-runtime' || value === 'tesseract-runtime' || value === 'paddle-runtime'
 }
 
 /** 为专属 worker 端口注册受控资源准备；参数为端口及主进程准备函数，返回清理函数。@author zhenghq */

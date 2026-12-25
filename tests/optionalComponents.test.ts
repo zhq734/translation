@@ -46,6 +46,20 @@ test('组件清单拒绝未知 ID、路径穿越、可执行资源、非官方�
   assert.throws(() => parseComponentCatalog({ ...fixture, components: [{ ...fixture.components[0], version: '../2' }] }))
 })
 
+/** 允许固定 PDF 与 Tesseract 包进入现有下载器，但拒绝其它可执行包；无参数、无返回值。@author zhenghq */
+test('组件清单仅接受 PDF 与 Tesseract 的固定模块路径', () => {
+  for (const id of ['pdf-runtime', 'tesseract-runtime']) {
+    const path = id === 'pdf-runtime' ? 'node_modules/pdf-lib/package.json' : 'node_modules/tesseract.js/package.json'
+    const archive = Buffer.from(id)
+    const component = { id, version: 'v1-test', license: 'SEE-NOTICES', files: [{
+      path, size: archive.length, sha256: createHash('sha256').update(archive).digest('hex'),
+      url: `https://github.com/zhq734/translation/releases/download/components-v1/${id}-package.json`
+    }] }
+    assert.doesNotThrow(() => parseComponentCatalog({ schemaVersion: 1, components: [component] }))
+    assert.throws(() => parseComponentCatalog({ schemaVersion: 1, components: [{ ...component, id: 'arbitrary-code' }] }))
+  }
+})
+
 /** 启动只读取本地资源，下载必须经过确认，并合并并发请求；无参数、无返回值。@author zhenghq */
 test('离线启动零网络请求；确认后下载、原子安装并复用缓存', async () => {
   const env = await setup()
@@ -131,4 +145,38 @@ test('便携 userData 隔离、旧版本保留和符号链接校验', async () =
     await env.service.ensure('paddle-models', async () => true)
     assert.equal(await readFile(join(old, 'keep.txt'), 'utf8'), 'old-version')
   } finally { await env.clean(); await other.clean() }
+})
+
+/** 运行时代码路径必须跨平台安全且唯一；无参数、无返回值。@author zhenghq */
+test('能力包拒绝穿越、大小写冲突、Windows 特殊路径和总体积溢出', () => {
+  for (const id of ['pdf-runtime', 'tesseract-runtime']) {
+    const prefix = id === 'pdf-runtime' ? 'node_modules/pdfjs-dist/' : 'node_modules/tesseract.js/'
+    const file = { ...fixture.components[0].files[0], path: `${prefix}index.js` }
+    const component = { id, version: '1', license: 'SEE-NOTICES', files: [file] }
+    for (const path of ['../evil.js', './index.js', 'CON.js', 'file.', 'a/../../evil.js']) {
+      assert.throws(() => parseComponentCatalog({ schemaVersion: 1, components: [{ ...component, files: [{ ...file, path: prefix + path }] }] }), path)
+    }
+    assert.throws(() => parseComponentCatalog({ schemaVersion: 1, components: [{ ...component, files: [file, { ...file, path: `${prefix}INDEX.js` }] }] }))
+    assert.throws(() => parseComponentCatalog({ schemaVersion: 1, components: [{ ...component, files: Array.from({ length: 9 }, (_, index) => ({ ...file, path: `${prefix}${index}.js`, size: 64 * 1024 * 1024 })) }] }))
+  }
+})
+
+/** 代码缓存只允许固定清单中的普通文件；无参数、无返回值。@author zhenghq */
+test('能力包缓存拒绝额外文件，损坏后可重试，离线复用不联网', async () => {
+  for (const id of ['pdf-runtime', 'tesseract-runtime'] as const) {
+    const path = `node_modules/${id === 'pdf-runtime' ? 'pdfjs-dist' : 'tesseract.js'}/index.js`
+    const catalog = { schemaVersion: 1, components: [{ id, version: '1', license: 'SEE-NOTICES', files: [{ ...fixture.components[0].files[0], path }] }] }
+    const env = await setup({ catalog, platform: 'darwin', arch: 'arm64' })
+    try {
+      const installed = await env.service.ensure(id, async () => true)
+      assert.ok(installed)
+      assert.equal(await env.service.installed(id), installed)
+      assert.equal(env.requests(), 1)
+      await writeFile(join(installed, 'node_modules', 'untrusted.js'), 'bad')
+      assert.equal(await env.service.installed(id), null)
+      await env.service.ensure(id, async () => true)
+      assert.equal(env.requests(), 2)
+      assert.equal(await env.service.ensure(id, async () => false), installed)
+    } finally { await env.clean() }
+  }
 })

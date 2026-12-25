@@ -5009,7 +5009,7 @@ async function getOcrStatus(): Promise<OcrStatus> {
   const [systemAvailable, paddleAvailable, tesseractAvailable] = await Promise.all([
     Promise.resolve(systemEngine?.isAvailable() ?? false).catch(() => false),
     Promise.resolve(Boolean(runtimeReady && paddleModelAssets.ready)),
-    Promise.resolve(tesseractEngine.isAvailable()).catch(() => false)
+    Promise.resolve(tesseractEngine.isAvailable(false)).catch(() => false)
   ])
   return {
     systemAvailable,

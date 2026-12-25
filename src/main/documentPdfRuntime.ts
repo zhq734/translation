@@ -1,3 +1,4 @@
+import { loadCapabilityModule } from './optionalCapabilityRuntime'
 import {
   createDocumentPdfRasterizerBundle,
   type DocumentPdfRasterizerDependencies,
@@ -196,16 +197,11 @@ export function createPdfEmbeddedImageExporter(
  * @author zhenghq
  */
 async function loadPdfRuntime(): Promise<PdfRuntimeCapabilities> {
-  const canvasModule = await import('@napi-rs/canvas') as unknown as NativeCanvasModule
+  const canvasModule = await loadCapabilityModule('@napi-rs/canvas') as unknown as NativeCanvasModule
   if (typeof canvasModule.createCanvas !== 'function') {
     throw new Error('PDF canvas runtime is unavailable')
   }
-  try {
-    const polyfillModule = await import('path2d-polyfill') as unknown as Path2dPolyfillModule
-    polyfillModule.polyfillPath2D(globalThis)
-  } catch {
-    // Path2D 只影响包含矢量路径的页面；缺失时仍允许基础文本与图片页面渲染。
-  }
+
   return { createCanvas: (width, height) => canvasModule.createCanvas(width, height) }
 }
 
@@ -215,7 +211,7 @@ async function loadPdfRuntime(): Promise<PdfRuntimeCapabilities> {
  * @author zhenghq
  */
 function getPdfRuntime(): Promise<PdfRuntimeCapabilities> {
-  runtimePromise ??= loadPdfRuntime()
+  runtimePromise ??= loadPdfRuntime().catch(error => { runtimePromise = null; throw error })
   return runtimePromise
 }
 

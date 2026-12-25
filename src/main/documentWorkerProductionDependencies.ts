@@ -1,3 +1,4 @@
+import { configureCapabilityRuntime } from './optionalCapabilityRuntime'
 import { createOptionalPaddleEngine } from './paddleRuntime'
 import type { ComponentId } from '../shared/optionalComponents'
 import { createHash, randomUUID } from 'node:crypto'
@@ -205,6 +206,7 @@ function createProductionOcrEngines(options: {
 export function createDocumentWorkerProductionDependencies(
   options: DocumentWorkerProductionDependencyOptions
 ): DocumentWorkerProductionDependencies {
+  configureCapabilityRuntime(options.prepareComponent, options.isPackaged && (options.platform ?? process.platform) === 'darwin' && process.arch === 'arm64')
   const platform = options.platform ?? process.platform
   const isWindows7Runtime = options.isWindows7Runtime?.() ?? isWindows7CompatibilityRuntime()
   const engines = (options.createOcrEngines ?? createProductionOcrEngines)({

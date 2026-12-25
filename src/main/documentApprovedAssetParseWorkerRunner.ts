@@ -1,3 +1,4 @@
+import { preparePdfCapability } from './optionalCapabilityRuntime'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
@@ -36,6 +37,7 @@ export interface WorkerPdfAssetParseRunnerOptions {
 interface ApprovedPdfAssetParseRequest {
   /** 请求标识，用于匹配响应。 */
   requestId: string
+  runtimeDirectory?: string
   /** 已校验的解析输入；字节单独复制后转移。 */
   input: DocumentParseInput
 }
@@ -81,7 +83,8 @@ export function createWorkerPdfAssetParseRunner(
     parsePdfDocument,
     createProductionPdfRasterizer
   }))
-  return (input) => {
+  return async (input) => {
+    const runtimeDirectory = await preparePdfCapability()
     let worker: WorkerLike
     try {
       worker = options.createWorker
@@ -130,6 +133,7 @@ export function createWorkerPdfAssetParseRunner(
       })
       const request: ApprovedPdfAssetParseRequest = {
         requestId,
+        ...(runtimeDirectory ? { runtimeDirectory } : {}),
         input: {
           path: input.path,
           fileName: input.fileName,

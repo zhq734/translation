@@ -1,12 +1,10 @@
-import fontkit from '@pdf-lib/fontkit'
-import {
-  PDFDocument,
-  StandardFonts,
-  rgb,
-  type PDFFont,
-  type PDFImage,
-  type PDFPage
-} from 'pdf-lib'
+import { loadCapabilityModule } from './optionalCapabilityRuntime'
+import type { PDFDocument as PdfDocumentType, PDFFont, PDFImage, PDFPage } from 'pdf-lib'
+let PDFDocument: typeof import('pdf-lib').PDFDocument
+let StandardFonts: typeof import('pdf-lib').StandardFonts
+let rgb: typeof import('pdf-lib').rgb
+let fontkit: typeof import('@pdf-lib/fontkit')
+
 import type {
   DocumentBlock,
   DocumentBoundingBox,
@@ -332,7 +330,7 @@ function documentNeedsCjkFont(model: DocumentModel): boolean {
  * @author zhenghq
  */
 async function resolveFonts(
-  document: PDFDocument,
+  document: PdfDocumentType,
   model: DocumentModel,
   dependencies: DocumentPdfExportDependencies
 ): Promise<ResolvedFonts> {
@@ -498,7 +496,7 @@ function pageContentInsets(height: number): { top: number; bottom: number } {
  * @returns 新建的 PDF 页面。
  * @author zhenghq
  */
-function createComposedPage(document: PDFDocument, pageModel: DocumentPage): PDFPage {
+function createComposedPage(document: PdfDocumentType, pageModel: DocumentPage): PDFPage {
   const width = Math.max(72, pageModel.width)
   const height = Math.max(72, pageModel.height)
   const page = document.addPage([width, height])
@@ -517,7 +515,7 @@ function createComposedPage(document: PDFDocument, pageModel: DocumentPage): PDF
  * @author zhenghq
  */
 function createPageComposer(
-  document: PDFDocument,
+  document: PdfDocumentType,
   context: DrawContext,
   pageModel: DocumentPage
 ): PageComposer {
@@ -559,7 +557,7 @@ function createPageComposer(
  */
 function ensurePageSpace(
   composer: PageComposer,
-  document: PDFDocument,
+  document: PdfDocumentType,
   context: DrawContext,
   requiredHeight: number
 ): boolean {
@@ -849,7 +847,7 @@ function resolvePdfContinuationTop(
  */
 function ensureGeometryBlockSpace(
   composer: PageComposer,
-  document: PDFDocument,
+  document: PdfDocumentType,
   context: DrawContext,
   blockTop: number,
   blockHeight: number,
@@ -1182,7 +1180,7 @@ function collectOcrImageBlocks(
  * @author zhenghq
  */
 function appendSourcePdfOcrTextLayers(
-  document: PDFDocument,
+  document: PdfDocumentType,
   pageModel: DocumentPage,
   context: DrawContext
 ): number {
@@ -1237,7 +1235,7 @@ function drawOcrRegion(
   regionTop: number,
   regions: readonly DocumentOcrRegion[],
   composer?: PageComposer,
-  document?: PDFDocument
+  document?: PdfDocumentType
 ): number {
   const translated = region.translatedText?.trim()
   if (!translated || (region.status !== 'recognized' && region.status !== 'skipped')) return regionTop
@@ -1302,7 +1300,7 @@ function drawOcrRegions(
   block: DocumentImageBlock,
   page: DocumentPage,
   composer?: PageComposer,
-  document?: PDFDocument
+  document?: PdfDocumentType
 ): number {
   const imageBox = block.bbox ?? { x: 24, y: 24, width: page.width - 48, height: 240 }
   const regions = orderedOcrRegions(block.ocrRegions ?? [])
@@ -1444,7 +1442,7 @@ function drawTextRun(
   fallbackStyle: DocumentTextStyle | undefined,
   textAlign?: DocumentTextAlign,
   composer?: PageComposer,
-  document?: PDFDocument,
+  document?: PdfDocumentType,
   yOffset?: number
 ): number {
   const style = { ...fallbackStyle, ...run.style }
@@ -1518,7 +1516,7 @@ function drawTextRunsInLine(
   top: number,
   width: number,
   composer?: PageComposer,
-  document?: PDFDocument
+  document?: PdfDocumentType
 ): number {
   const runs = block.runs.map((run) => {
     const style = resolvedRunStyle(block, run)
@@ -1757,7 +1755,7 @@ function drawFlowTextLines(
   top: number,
   width: number,
   composer?: PageComposer,
-  document?: PDFDocument
+  document?: PdfDocumentType
 ): number {
   let lineTop = top
   let drawnHeight = 0
@@ -1863,7 +1861,7 @@ function drawTableOfContentsBlock(
   top: number,
   width: number,
   composer?: PageComposer,
-  document?: PDFDocument
+  document?: PdfDocumentType
 ): number {
   const titleRun = block.runs.find((run) => run.protected !== true)
   const style = resolvedRunStyle(block, titleRun ?? { runId: `${block.blockId}-toc-title`, text: '' })
@@ -2558,7 +2556,7 @@ async function drawImageBlock(
   page: DocumentPage,
   dependencies: DocumentPdfExportDependencies,
   composer?: PageComposer,
-  document?: PDFDocument,
+  document?: PdfDocumentType,
   includeOcrTextLayer = false,
   drawOcrTranslations = true
 ): Promise<number> {
@@ -2622,7 +2620,7 @@ function drawTextBlock(
   page: DocumentPage,
   cursor: number,
   composer?: PageComposer,
-  document?: PDFDocument
+  document?: PdfDocumentType
 ): number {
   const hasGeometry = block.bbox !== undefined
   const bbox = block.bbox ?? {
@@ -2758,7 +2756,7 @@ async function drawFlowGroup(
   page: DocumentPage,
   dependencies: DocumentPdfExportDependencies,
   composer: PageComposer,
-  document: PDFDocument,
+  document: PdfDocumentType,
   includeOcrTextLayer = false
 ): Promise<number> {
   const geometryTops = blocks
@@ -2881,7 +2879,7 @@ async function drawImageStack(
   page: DocumentPage,
   dependencies: DocumentPdfExportDependencies,
   composer: PageComposer,
-  document: PDFDocument,
+  document: PdfDocumentType,
   includeOcrTextLayer = false
 ): Promise<number> {
   const bounds = blocks
@@ -2998,7 +2996,7 @@ async function drawImageOverlayGroup(
   page: DocumentPage,
   dependencies: DocumentPdfExportDependencies,
   composer: PageComposer,
-  document: PDFDocument,
+  document: PdfDocumentType,
   includeOcrTextLayer = false,
   alignedImageRow?: DocumentTranslationImageFlowRow
 ): Promise<number> {
@@ -3092,7 +3090,7 @@ async function drawTableBlock(
   cursor: number,
   dependencies: DocumentPdfExportDependencies,
   composer?: PageComposer,
-  document?: PDFDocument,
+  document?: PdfDocumentType,
   includeOcrTextLayer = false
 ): Promise<number> {
   const hasGeometry = block.bbox !== undefined
@@ -3339,7 +3337,7 @@ function drawFormulaBlock(
   page: DocumentPage,
   cursor: number,
   composer?: PageComposer,
-  document?: PDFDocument
+  document?: PdfDocumentType
 ): number {
   const text = block.sourceText ?? block.latex ?? block.mathml ?? '[formula]'
   const hasGeometry = block.bbox !== undefined
@@ -3387,7 +3385,7 @@ async function drawPageBlocks(
   context: DrawContext,
   pageModel: DocumentPage,
   dependencies: DocumentPdfExportDependencies,
-  document: PDFDocument,
+  document: PdfDocumentType,
   includeOcrTextLayer = false,
   transform?: {
     /** 绘制区域横向偏移，单位为 PDF 点。 */
@@ -3709,6 +3707,9 @@ export async function exportDocumentToPdf(
     throw new DocumentPdfExportError('invalid-document', 'Document has no pages')
   }
   try {
+    const [pdf, fontsRuntime] = await Promise.all([loadCapabilityModule('pdf-lib'), loadCapabilityModule('@pdf-lib/fontkit')])
+    ;({ PDFDocument, StandardFonts, rgb } = pdf)
+    fontkit = fontsRuntime
     const sourcePdfBytes = dependencies.sourcePdfBytes
     const document = sourcePdfBytes
       ? await PDFDocument.load(sourcePdfBytes, { updateMetadata: false })
