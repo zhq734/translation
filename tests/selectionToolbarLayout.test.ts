@@ -20,10 +20,12 @@ function buttonIds(markup: string): string[] {
 }
 
 /** 验证划词操作顺序和模式移动插槽；无参数、无返回值。@author zhenghq */
-test('划词布局：原文下方左右分组，译文标题栏左侧 API、右侧四个操作', () => {
+test('划词布局：原文标题栏右侧操作组，译文标题栏左侧 API、右侧四个操作', () => {
   const sourceHead = html.match(/<div id="source-section-head"[^>]*>[\s\S]*?<\/div>/u)?.[0] ?? ''
-  assert.doesNotMatch(sourceHead, /<button/u)
-  assert.match(html, /<div id="original"[^>]*><\/div>\s*<div id="selection-source-actions"/u)
+  assert.match(sourceHead, /popup\.translateOriginal/u)
+  assert.match(sourceHead, /<div id="selection-source-actions"/u)
+  assert.match(html, /<div id="source-section-head"[^>]*>[\s\S]*?id="selection-source-actions"[\s\S]*?<\/div>\s*<div id="ocr-source"/u)
+  assert.match(html, /<div id="original"[^>]*><\/div>/u)
   const source = html.match(/<div id="selection-source-actions"[^>]*>\s*<div[^>]*>([\s\S]*?)<\/div>\s*(<button[\s\S]*?<\/button>)\s*<\/div>/u)
   assert.ok(source, '原文工具栏须有左操作组和右收藏按钮')
   assert.deepEqual(buttonIds(source[1]), ['read-original', 'copy-original', 'clear-selection'])
@@ -72,8 +74,8 @@ test('划词布局：图标可通过键盘获得本地化提示，播放、收�
 
 /** 验证按钮不参与宽度压缩，且译文隐藏不影响标题栏；无参数、无返回值。@author zhenghq */
 test('划词布局：容器可换行、操作组不压缩，折叠只让译文正文退出布局', () => {
-  assert.match(css, /#selection-source-actions\s*\{[^}]*justify-content: space-between;[^}]*flex-wrap: wrap;/u)
-  assert.match(css, /\.result-toolbar,\s*#selection-source-actions > #favorite-selection\s*\{[^}]*margin-inline-start: auto;/u)
+  assert.match(css, /#selection-source-actions\s*\{[^}]*margin-inline-start: auto;/u)
+  assert.match(css, /\.result-toolbar\s*\{[^}]*margin-inline-start: auto;/u)
   assert.match(css, /\.selection-action-group\s*\{[^}]*flex: 0 0 auto;/u)
   assert.match(css, /\.result-provider-slot\s*\{[^}]*min-width: 0;/u)
   assert.match(css, /\.translation-section-target:has\(> #result\[hidden\]\)\s*\{[^}]*min-height: 0;/u)

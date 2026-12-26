@@ -133,6 +133,7 @@ const historyClearUnfavoritedBtn = document.getElementById('history-clear-unfavo
 const historyBtn = document.getElementById('open-history') as HTMLButtonElement
 const historyMenu = bindPopupMenu(historyMenuToggle, historyMenuEl)
 const sourceSectionHeadEl = document.getElementById('source-section-head') as HTMLElement
+const sourceSectionLabelEl = document.getElementById('source-section-label') as HTMLElement
 const resultEl = document.getElementById('result') as HTMLElement
 const originalEl = document.getElementById('original') as HTMLElement
 const readOriginalBtn = document.getElementById('read-original') as HTMLButtonElement
@@ -1694,7 +1695,8 @@ function renderSelection(payload: TranslatePayload): void {
   currentSelectionOrigin = payload.origin ?? 'selection'
   selectionLoading = Boolean(payload.loading)
   selectionHistoryLink = null
-  sourceSectionHeadEl.hidden = payload.origin === 'ocr'
+  sourceSectionHeadEl.hidden = false
+  sourceSectionLabelEl.hidden = payload.origin === 'ocr'
   if (payload.origin !== 'ocr') {
     if (lastOriginal !== payload.original) {
       stopPronunciationPlayback()

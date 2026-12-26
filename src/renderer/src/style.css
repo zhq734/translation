@@ -596,6 +596,13 @@ body {
   margin-bottom: 6px;
 }
 
+#selection-source-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
 .section-label {
   color: var(--text-muted);
   font-size: 12px;
@@ -606,17 +613,6 @@ body {
   display: inline-block;
   color: var(--text-secondary);
   font-weight: 600;
-}
-
-/* zhenghq：窄窗优先收缩 API 下拉，必要时整组换行，不挤压图标。 */
-#selection-source-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  margin-top: 4px;
-  min-width: 0;
 }
 
 .result-provider-slot {
@@ -636,8 +632,7 @@ body {
   gap: 4px;
 }
 
-.result-toolbar,
-#selection-source-actions > #favorite-selection {
+.result-toolbar {
   margin-inline-start: auto;
 }
 

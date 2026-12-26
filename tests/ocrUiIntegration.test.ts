@@ -192,12 +192,13 @@ test('OCR 翻译成功时应显示 OCR 内容并隐藏划词内容区域', () =>
  * @returns 无返回值。
  * @author zhenghq
  */
-test('OCR 翻译应在原文位置展示 OCR 内容并隐藏原文标题', () => {
+test('OCR 翻译应在原文位置展示 OCR 内容并保留右上角操作组', () => {
   assert.match(
     popupRenderer,
     /const sourceSectionHeadEl = document\.getElementById\('source-section-head'\) as HTMLElement/u
   )
-  assert.match(popupRenderer, /sourceSectionHeadEl\.hidden = payload\.origin === 'ocr'/u)
+  assert.match(popupRenderer, /sourceSectionHeadEl\.hidden = false/u)
+  assert.match(popupRenderer, /sourceSectionLabelEl\.hidden = payload\.origin === 'ocr'/u)
 })
 
 /**
