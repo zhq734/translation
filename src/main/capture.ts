@@ -1640,7 +1640,9 @@ async function captureByCopy(
     if (syntheticCopyObserved === undefined) {
       syntheticCopyObserved = false
     }
-    const expectation = copyShortcutGuard.expectSyntheticCopyShortcut()
+    const expectation = copyShortcutGuard.expectSyntheticCopyShortcut(
+      process.platform === 'darwin' ? MACOS_COPY_SCRIPT_TIMEOUT_MS + 100 : undefined
+    )
     try {
       await sendCopyShortcut(true)
     } finally {

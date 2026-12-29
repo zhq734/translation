@@ -176,14 +176,14 @@ export class CopyShortcutGuard {
    * @returns 可用于结束本次观测窗口的句柄。
    * @author zhenghq
    */
-  expectSyntheticCopyShortcut(): SyntheticCopyExpectation {
+  expectSyntheticCopyShortcut(timeoutMs = SYNTHETIC_COPY_OBSERVATION_TIMEOUT_MS): SyntheticCopyExpectation {
     const expectationId = ++this.nextExpectationId
     const pending: PendingSyntheticCopy = { observed: false }
     this.pendingSyntheticCopies.set(expectationId, pending)
     pending.timeout = setTimeout(() => {
       this.pendingSyntheticCopies.delete(expectationId)
       pending.resolveFinish?.(false)
-    }, SYNTHETIC_COPY_OBSERVATION_TIMEOUT_MS)
+    }, timeoutMs)
 
     return {
       finish: async () => {

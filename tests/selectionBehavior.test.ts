@@ -343,6 +343,16 @@ test('迟到的用户复制不得被旧的内部复制观测吞掉', async () =>
   assert.equal(await expectation.finish(), false)
 })
 
+test('内部复制脚本执行较慢时仍应观测脚本发出的复制事件', async () => {
+  const guard = new CopyShortcutGuard()
+  const expectation = guard.expectSyntheticCopyShortcut(300)
+
+  await new Promise((resolve) => setTimeout(resolve, 140))
+  assert.equal(guard.observeCopyShortcut(), false)
+  assert.equal(await expectation.finish(), true)
+  assert.equal(guard.getExternalCopyVersion(), 0)
+})
+
 test('剪贴板已变为非内部捕获文本时不得恢复旧内容', () => {
   const sentinel = '__sentinel__'
 
