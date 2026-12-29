@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { ALL_WORKSPACES_VISIBILITY_OPTIONS } from './windowWorkspaceVisibility'
 import { logCandidateProbe } from '../shared/activateDiagnostics'
 import { isWindows7CompatibilityRuntime } from './platformCompatibility'
-import type { WindowBounds } from '../shared/macosWindowSnapshot'
+import type { InputPickerAnchor } from './inputCompatibilitySession'
 import { LANGUAGES, langLabel } from '../shared/langs'
 import { getMainMessageTranslator, translateMain } from './messages'
 import type { Settings } from '../shared/types'
@@ -19,7 +19,7 @@ let rendererReady = false
 let pendingAnchor: { x: number; y: number } | null = null
 let languagePickerVisible = false
 let languageMenuOpen = false
-let pendingLanguagePicker: { anchor: WindowBounds; targetLang: string } | null = null
+let pendingLanguagePicker: { anchor: InputPickerAnchor; targetLang: string } | null = null
 /**
  * 选区按钮自身隐藏时的内部窗口通知回调。
  *
@@ -168,8 +168,8 @@ export function showSelectionButton(anchor: { x: number; y: number }): void {
   showReadySelectionButton(anchor)
 }
 
-/** 在输入区域左上方显示目标语言选择器；参数为锚点坐标，无返回值。@author zhenghq */
-export function showSelectionLanguagePicker(anchor: WindowBounds, targetLang: string): void {
+/** 沿输入区边缘显示胶囊，未知边界时在整窗外降级；参数为锚点和语言，无返回值。@author zhenghq */
+export function showSelectionLanguagePicker(anchor: InputPickerAnchor, targetLang: string): void {
   if (pendingLanguagePicker?.anchor !== anchor || pendingLanguagePicker.targetLang !== targetLang) {
     pendingLanguagePicker = { anchor, targetLang }
   }
@@ -182,7 +182,11 @@ export function showSelectionLanguagePicker(anchor: WindowBounds, targetLang: st
   const area = display.workArea
   const preferredX = anchor.x
   const aboveY = anchor.y - LANGUAGE_PICKER_SIZE.height - EDGE_GAP
-  const preferredY = aboveY >= area.y + EDGE_GAP ? aboveY : anchor.y + anchor.height + EDGE_GAP
+  const belowY = anchor.y + anchor.height + EDGE_GAP
+  const belowFits = belowY + LANGUAGE_PICKER_SIZE.height <= area.y + area.height - EDGE_GAP
+  const preferredY = anchor.placement === 'below'
+    ? belowFits ? belowY : aboveY
+    : aboveY >= area.y + EDGE_GAP ? aboveY : belowY
   const x = Math.max(area.x + EDGE_GAP, Math.min(preferredX, area.x + area.width - LANGUAGE_PICKER_SIZE.width - EDGE_GAP))
   const y = Math.max(area.y + EDGE_GAP, Math.min(preferredY, area.y + area.height - LANGUAGE_PICKER_SIZE.height - EDGE_GAP))
   win.setBounds({ x: Math.round(x), y: Math.round(y), ...LANGUAGE_PICKER_SIZE })
@@ -281,6 +285,8 @@ export function isSelectionLanguagePickerVisible(): boolean {
 export function openSelectionLanguageMenu(changeTarget: (targetLang: string) => void, settings?: Settings): void {
   if (!win || !languagePickerVisible || languageMenuOpen) return
   languageMenuOpen = true
+  let selected: string | undefined
+  let closed = false
   const items = settings ? [
     { code: 'auto', label: translateMain('popup.autoSelect'), enabled: true },
     ...getTranslationChannels(settings).map(({ id }) => ({ code: id,
@@ -288,8 +294,16 @@ export function openSelectionLanguageMenu(changeTarget: (targetLang: string) => 
   ] : [{ code: 'auto', label: translateMain('popup.autoBilingual'), enabled: true }, ...LANGUAGES.map(({ code }) => ({
     code, label: langLabel(code, getMainMessageTranslator()), enabled: true
   }))]
-  Menu.buildFromTemplate(items.map(({ code, label, enabled }) => ({ label, enabled, click: () => changeTarget(code) })))
-    .popup({ window: win, callback: () => { languageMenuOpen = false } })
+  Menu.buildFromTemplate(items.map(({ code, label, enabled }) => ({ label, enabled, click: () => {
+    // 原生平台回调顺序不同；恢复输入焦点必须在关闭通知之后。
+    if (closed) { if (languagePickerVisible) changeTarget(code) }
+    else selected = code
+  } })))
+    .popup({ window: win, callback: () => {
+      closed = true
+      languageMenuOpen = false
+      if (selected !== undefined && languagePickerVisible) changeTarget(selected)
+    } })
 }
 
 /** 判断原生菜单是否正在消费点击；无参数，返回打开状态。@author zhenghq */

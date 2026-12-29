@@ -1,3 +1,4 @@
+import { inputCompatibilityHookState, observeInputCompatibilityActivity } from './inputCompatibilityActivity'
 import { uIOhook, UiohookKey } from './uiohookRuntime'
 import { screen } from 'electron'
 import {
@@ -86,6 +87,14 @@ let lastPrimaryMouseUp: PrimaryClickSample | null = null
 // 只在 mouseup 异常分支输出，用于排查修饰键残留导致的划词失效，不产生高频日志。
 let lastModifierText = 'none'
 let tripleSpaceState: TripleSpaceState = { count: 0, lastAt: 0 }
+let tripleSpaceTimer: ReturnType<typeof setTimeout> | undefined
+
+/** 取消尚未开始的三击翻译并清空计数；无参数，无返回值。@author zhenghq */
+function resetTripleSpace(): void {
+  if (tripleSpaceTimer !== undefined) clearTimeout(tripleSpaceTimer)
+  tripleSpaceTimer = undefined
+  tripleSpaceState = { count: 0, lastAt: 0 }
+}
 
 /** 返回当前全局钩子实例的最小生命周期接口。 */
 const autoTriggerHook = uIOhook as unknown as AutoTriggerHook
@@ -132,7 +141,9 @@ function describeModifiers(e: { ctrlKey: boolean; altKey: boolean; metaKey: bool
  * @author zhenghq
  */
 function onMouseDown(e: MouseSample & { ctrlKey: boolean; altKey: boolean; metaKey: boolean }): void {
+  resetTripleSpace()
   const point = resolveMousePoint(e)
+  observeInputCompatibilityActivity(point)
   lastModifierText = describeModifiers(e)
   let result: PointerDownResult = 'track'
   try {
@@ -224,13 +235,20 @@ function onMouseUp(e: MouseSample): void {
  * @author zhenghq
  */
 function onKeyDown(e: KeyboardSample): void {
+  observeInputCompatibilityActivity(e)
+  if (tripleSpaceTimer !== undefined) clearTimeout(tripleSpaceTimer)
+  tripleSpaceTimer = undefined
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
     tripleSpaceState = { count: 0, lastAt: 0 }
   }
   const observed = observeTripleSpace(tripleSpaceState, e.keycode, UiohookKey.Space, Date.now())
   tripleSpaceState = observed.state
   if (observed.triggered && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
-    tripleSpaceCallback?.()
+    // 等连续空格的 700ms 判定窗口结束，避免读取后第 4 次空格被当成原文修改。
+    tripleSpaceTimer = setTimeout(() => {
+      resetTripleSpace()
+      tripleSpaceCallback?.()
+    }, 700)
     return
   }
   const hasPrimaryModifier = e.ctrlKey || e.metaKey
@@ -273,16 +291,17 @@ function getHookListeners(): AutoTriggerHookListeners {
  * @author zhenghq
  */
 function clearAutoTriggerCallbacks(): void {
+  resetTripleSpace()
   callback = null
   pointerDownCallback = null
   copyShortcutCallback = null
   pasteShortcutCallback = null
   tripleSpaceCallback = null
-  tripleSpaceState = { count: 0, lastAt: 0 }
 }
 
-/** 配置全局三击空格回调；下次启动全局钩子时自动挂接。@author zhenghq */
+/** 配置全局三击空格回调并取消旧计时；参数为回调或 null，无返回值，下次启动自动挂接。@author zhenghq */
 export function setTripleSpaceCallback(callback: TripleSpaceCallback | null): void {
+  resetTripleSpace()
   configuredTripleSpaceCallback = callback
   tripleSpaceCallback = callback
 }
@@ -317,6 +336,7 @@ export function startAutoTrigger(
     }
   })
   running = started
+  inputCompatibilityHookState(started)
   if (started) {
     console.log('[autoTrigger] 划词监听已启动')
     return true
@@ -330,6 +350,7 @@ export function startAutoTrigger(
  * @author zhenghq
  */
 export function stopAutoTrigger(): void {
+  inputCompatibilityHookState(false)
   detachHookListeners()
   if (running) {
     try {

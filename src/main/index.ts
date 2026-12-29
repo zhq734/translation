@@ -50,14 +50,13 @@ import {
   captureSelection,
   captureSelectionByNativeOnly,
   captureSelectionAfterButtonClick,
-  captureFocusedInput,
-  replaceFocusedInput,
   PermissionError,
   checkAccessibilityPermission,
   hasScreenRecordingPermission,
   setPendingCopyModifierRelease,
   setPendingMacOSCommandWasDown
 } from './capture'
+import { captureInputWithCompatibility as captureFocusedInput, replaceInputWithCompatibility as replaceFocusedInput, configureInputCompatibility } from './inputCompatibility'
 import { recordCaptureDiagnostic, queryFrontmostApp, getCaptureDiagnosticsStore } from './captureDiagnostics'
 import {
   checkDingTalk as checkDingTalkTranslation,
@@ -753,6 +752,7 @@ const externalInputTranslation = createExternalInputTranslation({
   updatePicker: updateSelectionLanguagePicker,
   warn: (message) => console.warn(message)
 })
+configureInputCompatibility(() => { externalInputTranslation.dismiss(); hideSelectionButton() })
 ipcMain.on('selection:language-picker:change', (event, value: unknown) => {
   if (!isSelectionButtonWebContents(event.sender) || typeof value !== 'string') return
   const targetLang = value.toLowerCase() === 'auto' ? 'auto' : value.toUpperCase()

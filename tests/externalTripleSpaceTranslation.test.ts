@@ -26,6 +26,29 @@ function translationHarness() {
   return { service: createExternalInputTranslation(deps), deps, bounds, replacements, shown, requests }
 }
 
+/** 旧请求在回填复核时取消不属于翻译故障；无参数，返回测试完成信号。@author zhenghq */
+test('连续切语言取消旧回填时不误报会话失效，新请求仍可写入', async () => {
+  const h = translationHarness()
+  const warnings: string[] = []
+  let resume: () => void = () => {}
+  h.deps.warn = message => { warnings.push(message) }
+  h.deps.replace = async (text, isCurrent) => {
+    if (text === 'English') await new Promise<void>(resolve => { resume = resolve })
+    if (!isCurrent?.()) throw new Error('微信兼容会话已失效')
+    h.replacements.push(text)
+  }
+  const initial = h.service.run()
+  await new Promise<void>(resolve => setImmediate(resolve))
+  h.requests[0].finish({ translation: 'English' })
+  await new Promise<void>(resolve => setImmediate(resolve))
+  const changed = h.service.changeTarget('JA')
+  h.requests[1].finish({ translation: '日本語' })
+  resume()
+  await Promise.all([initial, changed])
+  assert.deepEqual(h.replacements, ['日本語'])
+  assert.deepEqual(warnings, [])
+})
+
 /** 验证切换独立模型保留语言与原文且不改全局偏好；无参数，返回测试完成信号。@author zhenghq */
 test('模型胶囊切换使用选中的独立模型重译原文，后续语言切换继续使用该模型', async () => {
   const h = translationHarness()

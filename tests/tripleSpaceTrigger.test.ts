@@ -11,7 +11,8 @@ test('三次连续空格触发，其他按键和间隔过长重置计数', () =>
   }
   const third = observeTripleSpace(state, 57, 57, 180)
   assert.equal(third.triggered, true)
-  assert.equal(observeTripleSpace(third.state, 57, 57, 220).triggered, false)
+  assert.equal(observeTripleSpace(third.state, 57, 57, 220).triggered, true)
+  assert.equal(observeTripleSpace(third.state, 57, 57, 220).state.count, 3)
   assert.equal(observeTripleSpace(state, 1, 57, 120).state.count, 0)
   assert.equal(observeTripleSpace(state, 57, 57, 900).state.count, 1)
 })

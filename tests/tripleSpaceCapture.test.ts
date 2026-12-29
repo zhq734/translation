@@ -124,6 +124,20 @@ test('翻译期间用户编辑或切换输入框时拒绝覆盖', async () => {
   }
 })
 
+/** 只合并触发前的连续空格，不放宽翻译期间的文本校验；无参数，返回测试完成信号。@author zhenghq */
+test('捕获四个空格可正常回填，但捕获后再加空格仍保留用户输入', async () => {
+  const h = captureHarness()
+  h.state.input.text = '原文    '
+  await h.api.captureFocusedInput()
+  await h.api.replaceFocusedInput('English')
+  assert.equal(h.state.input.text, 'English')
+  const keys = h.state.keys.length
+  h.state.input.text += ' '
+  await assert.rejects(h.api.replaceFocusedInput('日本語'), /Source input changed.*text/u)
+  assert.equal(h.state.input.text, 'English ')
+  assert.equal(h.state.keys.length, keys)
+})
+
 /** 验证 AX 空白编码变化不会误判真实编辑；无参数，返回测试完成信号。@author zhenghq */
 test('浏览器 AX 的不换行空格与换行编码变化不阻止回填', async () => {
   const h = captureHarness()

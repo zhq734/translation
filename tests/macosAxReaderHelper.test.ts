@@ -1000,3 +1000,23 @@ test('AX 复制动作输出应只解析固定状态', () => {
   assert.equal(parseMacosAxCopyOutput('PERFORMED\n敏感菜单标题'), 'performed')
   assert.equal(parseMacosAxCopyOutput(''), 'unknown')
 })
+
+/** 微信兼容模式只接受已授权且无编辑焦点的微信窗口，必须返回精确窗口标识。@author zhenghq */
+test('微信兼容上下文隔离权限、应用、焦点和窗口身份，不读取屏幕', () => {
+  const source = readHelperSource()
+  const start = source.indexOf('static void WriteInputCompatibilityContext')
+  assert.ok(start >= 0)
+  const body = source.slice(start, source.indexOf('/**', start + 20))
+  assert.match(body, /com\.tencent\.xinwechat/u)
+  assert.match(body, /CopyFocusedInputElement/u)
+  assert.match(body, /verifyOnly/u)
+  assert.match(body, /AXSecureTextField/u)
+  assert.match(body, /inputBounds/u)
+  assert.match(source, /--verify-input-context/u)
+  assert.match(source, /CopyInputBoundsAtPoint/u)
+  assert.match(body, /focus-unavailable/u)
+  assert.match(body, /windowNumber/u)
+  assert.match(body, /CopyTitleFingerprint/u)
+  assert.match(source, /--input-context/u)
+  assert.doesNotMatch(body, /kAXValueAttribute|kAXSelectedTextAttribute/u)
+})

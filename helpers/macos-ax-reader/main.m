@@ -19,9 +19,10 @@
  */
 #import <ApplicationServices/ApplicationServices.h>
 #import <Foundation/Foundation.h>
-#import <AppKit/NSWorkspace.h>
+#import <AppKit/AppKit.h>
 #import <AppKit/NSRunningApplication.h>
 #import <CommonCrypto/CommonDigest.h>
+#import <Carbon/Carbon.h>
 
 /** 鼠标位置兜底允许沿 AXParent 上溯的最大祖先层数。 */
 static const NSInteger kMaxAncestorLevels = 4;
@@ -1281,6 +1282,95 @@ static void WriteFocusedInput(void) {
   puts([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
 }
 
+/** 读取历史点击命中的输入控件边界；参数为点、进程和精确窗口，返回边界字典或 nil，不读取文本。@author zhenghq */
+static NSDictionary *CopyInputBoundsAtPoint(NSDictionary *point, pid_t pid, long windowNumber, CGRect windowBounds) {
+  if (![point isKindOfClass:NSDictionary.class] || ![point[@"x"] isKindOfClass:NSNumber.class] ||
+      ![point[@"y"] isKindOfClass:NSNumber.class]) return nil;
+  CGPoint location = CGPointMake([point[@"x"] doubleValue], [point[@"y"] doubleValue]);
+  if (!isfinite(location.x) || !isfinite(location.y) || !CGRectContainsPoint(windowBounds, location)) return nil;
+  AXUIElementRef system = AXUIElementCreateSystemWide();
+  AXUIElementSetMessagingTimeout(system, 0.1);
+  AXUIElementRef current = NULL;
+  AXUIElementCopyElementAtPosition(system, location.x, location.y, &current);
+  CFRelease(system);
+  NSDictionary *result = nil;
+  for (NSInteger level = 0; current && level < 8; level++) {
+    AXUIElementSetMessagingTimeout(current, 0.1);
+    pid_t owner = 0;
+    AXUIElementGetPid(current, &owner);
+    if (owner != pid || [CopyStringAttribute(current, kAXSubroleAttribute) isEqualToString:@"AXSecureTextField"]) break;
+    NSString *role = CopyStringAttribute(current, kAXRoleAttribute);
+    if ([role isEqualToString:(__bridge NSString *)kAXWindowRole]) break;
+    if ([role isEqualToString:(__bridge NSString *)kAXTextFieldRole] ||
+        [role isEqualToString:(__bridge NSString *)kAXTextAreaRole] || [role isEqualToString:@"AXComboBox"]) {
+      CFTypeRef window = NULL;
+      AXUIElementCopyAttributeValue(current, kAXWindowAttribute, &window);
+      CGRect ownerBounds, bounds;
+      BOOL sameWindow = window && CFGetTypeID(window) == AXUIElementGetTypeID() &&
+        (CopyWindowNumber((AXUIElementRef)window) == windowNumber ||
+          (CopyWindowNumber((AXUIElementRef)window) == 0 && CopyAXWindowBounds((AXUIElementRef)window, &ownerBounds) &&
+           WindowBoundsMatch(ownerBounds, windowBounds)));
+      if (window) CFRelease(window);
+      if (sameWindow && CopyAXWindowBounds(current, &bounds) && bounds.size.width > 0 && bounds.size.height > 0 &&
+          CGRectContainsRect(windowBounds, bounds) && CGRectContainsPoint(bounds, location)) {
+        result = @{ @"x": @(bounds.origin.x), @"y": @(bounds.origin.y),
+          @"width": @(bounds.size.width), @"height": @(bounds.size.height) };
+      }
+      break;
+    }
+    CFTypeRef parent = NULL;
+    AXUIElementCopyAttributeValue(current, kAXParentAttribute, &parent);
+    CFRelease(current);
+    current = NULL;
+    if (parent && CFGetTypeID(parent) == AXUIElementGetTypeID()) current = (AXUIElementRef)parent;
+    else if (parent) CFRelease(parent);
+  }
+  if (current) CFRelease(current);
+  return result;
+}
+
+/** 输出受限微信上下文；参数指定仅复核及捕获前点击坐标，初次才要求无 AX 焦点，输出 JSON。@author zhenghq */
+static void WriteInputCompatibilityContext(BOOL verifyOnly, NSDictionary *point) {
+  NSMutableDictionary *result = [NSMutableDictionary dictionary];
+  do {
+    if (!AXIsProcessTrusted() || IsSecureEventInputEnabled()) break;
+    NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+    if (![front.bundleIdentifier.lowercaseString isEqualToString:@"com.tencent.xinwechat"]) break;
+    AXUIElementRef focused = CopyFocusedInputElement(result);
+    if (focused) {
+      BOOL secure = [CopyStringAttribute(focused, kAXSubroleAttribute) isEqualToString:@"AXSecureTextField"];
+      CFRelease(focused);
+      if (!verifyOnly || secure) break;
+    } else if (![result[@"reason"] isEqualToString:@"focus-unavailable"]) break;
+    NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+    NSDictionary *match = nil;
+    for (NSDictionary *candidate in windows) {
+      if ([candidate[(__bridge NSString *)kCGWindowLayer] integerValue] != 0) continue;
+      // 不依赖微信同样可能缺失的 AXFocusedWindow，只接受全局最前的普通窗口。
+      if ([candidate[(__bridge NSString *)kCGWindowOwnerPID] intValue] == front.processIdentifier) match = candidate;
+      break;
+    }
+    CGRect bounds;
+    if (!match || !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)match[(__bridge NSString *)kCGWindowBounds], &bounds) ||
+        bounds.size.width <= 0 || bounds.size.height <= 0 ||
+        NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != front.processIdentifier) break;
+    result[@"context"] = @{ @"pid": @(front.processIdentifier), @"bundleId": front.bundleIdentifier,
+      @"windowNumber": match[(__bridge NSString *)kCGWindowNumber], @"frontmost": @YES,
+      @"titleFingerprint": CopyTitleFingerprint(match[(__bridge NSString *)kCGWindowName]) ?: @"",
+      @"bounds": @{ @"x": @(bounds.origin.x), @"y": @(bounds.origin.y),
+        @"width": @(bounds.size.width), @"height": @(bounds.size.height) } };
+    NSDictionary *inputBounds = verifyOnly ? nil : CopyInputBoundsAtPoint(point, front.processIdentifier,
+      [match[(__bridge NSString *)kCGWindowNumber] longValue], bounds);
+    if (inputBounds) {
+      NSMutableDictionary *context = [result[@"context"] mutableCopy];
+      context[@"inputBounds"] = inputBounds;
+      result[@"context"] = context;
+    }
+  } while (NO);
+  NSData *data = [NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
+  puts([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
+}
+
 /**
  * 入口：校验 Accessibility 授权后按三级顺序直读选区并输出协议结果。
  * @param argc 参数个数；可选 argv[1] 为目标窗口编号，argv[2] 为目标进程号，
@@ -1291,6 +1381,12 @@ static void WriteFocusedInput(void) {
  */
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
+    if (argc > 1 && (strcmp(argv[1], "--input-context") == 0 || strcmp(argv[1], "--verify-input-context") == 0)) {
+      NSData *pointData = argc > 2 ? [[NSString stringWithUTF8String:argv[2]] dataUsingEncoding:NSUTF8StringEncoding] : nil;
+      id point = pointData ? [NSJSONSerialization JSONObjectWithData:pointData options:0 error:nil] : nil;
+      WriteInputCompatibilityContext(strcmp(argv[1], "--verify-input-context") == 0, point);
+      return 0;
+    }
     if (argc > 1 && strcmp(argv[1], "--focused-input") == 0) {
       if (AXIsProcessTrusted()) WriteFocusedInput();
       else puts("{\"reason\":\"permission\"}");

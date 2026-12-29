@@ -1,19 +1,19 @@
 import type { Settings } from '../shared/types'
 import { legacyTranslationSettings, translate } from './translate'
-import type { WindowBounds } from '../shared/macosWindowSnapshot'
+import type { InputPickerAnchor } from './inputCompatibilitySession'
 import { isTranslationProviderPreference, isTranslationChannelAvailable, translationChannelLabel } from '../shared/translationProviders'
 import { getMainMessageTranslator } from './messages'
 
 /** 外部输入框三击空格翻译依赖。@author zhenghq */
 export interface ExternalInputTranslationDependencies {
-  capture: () => Promise<{ text: string; bounds: WindowBounds | null }>
+  capture: () => Promise<{ text: string; bounds: InputPickerAnchor | null }>
   replace: (text: string, isCurrent?: () => boolean) => Promise<void>
   getSettings: () => Settings
   resolveLanguagePair: (text: string, sourceLang: string, targetLang: string) => { sourceLang: string; targetLang: string }
   getDingTalkCredentials: () => Parameters<typeof translate>[2]
   getAiApiKey: () => string | null
   translate: typeof translate
-  showPicker: (anchor: WindowBounds, targetLang: string) => void
+  showPicker: (anchor: InputPickerAnchor, targetLang: string) => void
   updatePicker: (payload: { targetLang: string; loading?: boolean; translation?: string; error?: string; providerLabel?: string }) => void
   warn: (message: string) => void
 }
@@ -59,7 +59,8 @@ export function createExternalInputTranslation(deps: ExternalInputTranslationDep
       })
       await replacement
     } catch (error) {
-      if (request === generation) deps.updatePicker({ targetLang, error: error instanceof Error ? error.message : 'Translation failed' })
+      if (request !== generation) return
+      deps.updatePicker({ targetLang, error: error instanceof Error ? error.message : 'Translation failed' })
       deps.warn(`[triple-space] 外部输入框翻译失败: ${error instanceof Error ? error.message : error}`)
     }
   }

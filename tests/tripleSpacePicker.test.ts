@@ -232,6 +232,17 @@ test('语言浮层沿输入框左边缘定位，顶部不足时放在输入框�
   assert.equal(h.win.bounds.y, 263)
 })
 
+/** 未知控件边界不得锚定文字点击点；无参数，验证窗口外降级和屏幕下缘避让。@author zhenghq */
+test('无输入边界时胶囊在窗口外左下方，底部不足则放在窗口外上方', () => {
+  const h = pickerHarness()
+  h.win.webContents.emit('did-finish-load')
+  h.api.showSelectionLanguagePicker({ x: 120, y: 100, width: 800, height: 600, placement: 'below' }, 'EN')
+  assert.equal(h.win.bounds.x, 120)
+  assert.equal(h.win.bounds.y, 708)
+  h.api.showSelectionLanguagePicker({ x: 120, y: 300, width: 800, height: 680, placement: 'below' }, 'EN')
+  assert.equal(h.win.bounds.y, 300 - h.win.bounds.height - 8)
+})
+
 /** 验证模型菜单复用模型列表与禁用规则且不关闭胶囊；无参数，无返回值。@author zhenghq */
 test('模型胶囊菜单列出独立模型和翻译通道，未启用项不可选', () => {
   const h = pickerHarness()
@@ -294,6 +305,7 @@ test('原生语言菜单切换后保持浮层，重新划词恢复普通译按�
   h.api.openSelectionLanguageMenu((target) => targets.push(target))
   assert.equal(h.api.isSelectionLanguageMenuOpen(), true)
   h.menuItems.find((item) => item.label === 'JA')!.click()
+  assert.deepEqual(targets, [], '菜单关闭前不能开始恢复微信输入焦点')
   h.closeMenu()
   assert.deepEqual(targets, ['JA'])
   assert.equal(h.api.isSelectionLanguageMenuOpen(), false)
@@ -302,6 +314,26 @@ test('原生语言菜单切换后保持浮层，重新划词恢复普通译按�
   assert.equal(h.sent.at(-1)?.channel, 'selection:button:show')
   assert.equal(h.win.bounds.width, 36)
   assert.equal(h.win.bounds.height, 36)
+})
+
+/** 兼容原生平台先通知关闭再触发菜单项的顺序；无参数，验证一次切换与取消行为。@author zhenghq */
+test('原生菜单关闭回调先于点击回调时仍切换一次，取消或隐藏不切换', () => {
+  const h = pickerHarness()
+  h.win.webContents.emit('did-finish-load')
+  h.api.showSelectionLanguagePicker({ x: 120, y: 360, width: 800, height: 240 }, 'EN')
+  const targets: string[] = []
+  h.api.openSelectionLanguageMenu(target => targets.push(target))
+  h.closeMenu()
+  h.menuItems.find(item => item.label === 'JA')!.click()
+  assert.deepEqual(targets, ['JA'])
+  h.api.openSelectionLanguageMenu(target => targets.push(target))
+  h.closeMenu()
+  assert.deepEqual(targets, ['JA'])
+  h.api.openSelectionLanguageMenu(target => targets.push(target))
+  h.menuItems.find(item => item.label === 'EN')!.click()
+  h.api.hideSelectionButton()
+  h.closeMenu()
+  assert.deepEqual(targets, ['JA'])
 })
 
 /** 隔离执行真实模型胶囊事件，验证鼠标键盘与状态更新；无参数，无返回值。@author zhenghq */
