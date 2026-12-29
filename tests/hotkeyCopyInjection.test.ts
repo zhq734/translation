@@ -118,7 +118,7 @@ test('全局钩子未运行时不应等待内部模拟复制的观测窗口', ()
     copySource,
     /if\s*\(!\s*shouldObserveSyntheticCopy\)\s*\{\s*await sendCopyShortcut\(false\)/u
   )
-  assert.match(copySource, /expectSyntheticCopyShortcut\(\)[\s\S]*?sendCopyShortcut\(true\)/u)
+  assert.match(copySource, /expectSyntheticCopyShortcut\([^)]*\)[\s\S]*?sendCopyShortcut\(true\)/u)
 })
 
 /**

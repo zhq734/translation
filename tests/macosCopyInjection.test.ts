@@ -99,7 +99,7 @@ test('未启用复制事件观测时不得输出未观测诊断', () => {
   )
   assert.match(
     captureSource,
-    /syntheticCopyObserved = false[\s\S]*?const expectation = copyShortcutGuard\.expectSyntheticCopyShortcut\(\)/u,
+    /syntheticCopyObserved = false[\s\S]*?const expectation = copyShortcutGuard\.expectSyntheticCopyShortcut\([^)]*\)/u,
     '启用观测时必须先显式标记为尚未观测到事件'
   )
   assert.match(
