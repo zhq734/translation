@@ -27,6 +27,8 @@ export const UiohookKey = {
   A: 30,
   C: 46,
   V: 47,
+  Space: 57,
+  ArrowRight: 57421,
   Ctrl: 29,
   CtrlRight: 3613,
   Alt: 56,

@@ -180,6 +180,10 @@ export class CopyShortcutGuard {
     const expectationId = ++this.nextExpectationId
     const pending: PendingSyntheticCopy = { observed: false }
     this.pendingSyntheticCopies.set(expectationId, pending)
+    pending.timeout = setTimeout(() => {
+      this.pendingSyntheticCopies.delete(expectationId)
+      pending.resolveFinish?.(false)
+    }, SYNTHETIC_COPY_OBSERVATION_TIMEOUT_MS)
 
     return {
       finish: async () => {
@@ -192,10 +196,6 @@ export class CopyShortcutGuard {
         if (!active.finishPromise) {
           active.finishPromise = new Promise<boolean>((resolve) => {
             active.resolveFinish = resolve
-            active.timeout = setTimeout(() => {
-              this.pendingSyntheticCopies.delete(expectationId)
-              resolve(false)
-            }, SYNTHETIC_COPY_OBSERVATION_TIMEOUT_MS)
           })
         }
         return active.finishPromise

@@ -19,6 +19,8 @@
  */
 #import <ApplicationServices/ApplicationServices.h>
 #import <Foundation/Foundation.h>
+#import <AppKit/NSWorkspace.h>
+#import <AppKit/NSRunningApplication.h>
 #import <CommonCrypto/CommonDigest.h>
 
 /** 鼠标位置兜底允许沿 AXParent 上溯的最大祖先层数。 */
@@ -1146,6 +1148,73 @@ static MacosAxReadResult ReadMacosAxSelection(MacosAxReadOptions options) {
 
 #ifndef MACOS_AX_READER_NO_MAIN
 
+/** 只读获取当前前台应用的焦点控件；无参数，返回需释放的控件，焦点变化时返回 NULL。@author zhenghq */
+static AXUIElementRef CopyFocusedInputElement(void) {
+  pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+  if (pid <= 0 || pid == getpid()) return NULL;
+  AXUIElementRef system = AXUIElementCreateSystemWide();
+  AXUIElementSetMessagingTimeout(system, 0.3);
+  CFTypeRef focused = NULL;
+  AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute, &focused);
+  CFRelease(system);
+  pid_t focusedPid = 0;
+  if (focused && CFGetTypeID(focused) == AXUIElementGetTypeID()) {
+    AXUIElementGetPid((AXUIElementRef)focused, &focusedPid);
+  }
+  // 钉钉可能只在应用级暴露焦点；系统级 AX 返回 CannotComplete 时不能直接判为无输入框。
+  if (!focused || focusedPid != pid) {
+    if (focused) CFRelease(focused);
+    focused = NULL;
+    AXUIElementRef application = AXUIElementCreateApplication(pid);
+    AXUIElementSetMessagingTimeout(application, 0.3);
+    AXUIElementCopyAttributeValue(application, kAXFocusedUIElementAttribute, &focused);
+    CFRelease(application);
+  }
+  focusedPid = 0;
+  if (focused && CFGetTypeID(focused) == AXUIElementGetTypeID()) {
+    AXUIElementGetPid((AXUIElementRef)focused, &focusedPid);
+  }
+  if (focusedPid != pid || NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != pid) {
+    if (focused) CFRelease(focused);
+    return NULL;
+  }
+  return (AXUIElementRef)focused;
+}
+
+/** 只读获取焦点输入控件边界与原文；无参数，输出 JSON，无返回值。@author zhenghq */
+static void WriteFocusedInput(void) {
+  AXUIElementRef focused = CopyFocusedInputElement();
+  NSMutableDictionary *result = [NSMutableDictionary dictionary];
+  if (focused) {
+    AXUIElementRef element = (AXUIElementRef)focused;
+    AXUIElementSetMessagingTimeout(element, 0.3);
+    pid_t pid = 0;
+    AXUIElementGetPid(element, &pid);
+    result[@"pid"] = @(pid);
+    CFTypeRef role = NULL;
+    AXUIElementCopyAttributeValue(element, kAXRoleAttribute, &role);
+    BOOL editable = role && (CFEqual(role, kAXTextFieldRole) || CFEqual(role, kAXTextAreaRole) ||
+                             CFEqual(role, CFSTR("AXComboBox")));
+    if (role) CFRelease(role);
+    CFTypeRef subrole = NULL;
+    AXUIElementCopyAttributeValue(element, kAXSubroleAttribute, &subrole);
+    if (subrole && CFEqual(subrole, CFSTR("AXSecureTextField"))) editable = NO;
+    if (subrole) CFRelease(subrole);
+    CGRect bounds;
+    if (editable && CopyAXWindowBounds(element, &bounds) && bounds.size.width > 0 && bounds.size.height > 0) {
+      result[@"bounds"] = @{ @"x": @(bounds.origin.x), @"y": @(bounds.origin.y),
+                             @"width": @(bounds.size.width), @"height": @(bounds.size.height) };
+      CFTypeRef value = NULL;
+      if (AXUIElementCopyAttributeValue(element, kAXValueAttribute, &value) == kAXErrorSuccess &&
+          value && CFGetTypeID(value) == CFStringGetTypeID()) result[@"text"] = (__bridge NSString *)value;
+      if (value) CFRelease(value);
+    }
+  }
+  if (focused) CFRelease(focused);
+  NSData *data = [NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
+  puts([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
+}
+
 /**
  * 入口：校验 Accessibility 授权后按三级顺序直读选区并输出协议结果。
  * @param argc 参数个数；可选 argv[1] 为目标窗口编号，argv[2] 为目标进程号，
@@ -1156,6 +1225,11 @@ static MacosAxReadResult ReadMacosAxSelection(MacosAxReadOptions options) {
  */
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
+    if (argc > 1 && strcmp(argv[1], "--focused-input") == 0) {
+      if (AXIsProcessTrusted()) WriteFocusedInput();
+      else puts("{}");
+      return 0;
+    }
     if (!AXIsProcessTrusted()) {
       BOOL isEnhanceMode = argc > 1 && argv[1] && strcmp(argv[1], "--enhance") == 0;
       WriteResult(isEnhanceMode ? @"REJECTED reason=permission" : @"PERMISSION", nil);

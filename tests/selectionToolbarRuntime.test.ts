@@ -145,6 +145,23 @@ function historyEntry(id: string, favorite = false): TranslationHistoryEntry {
   return { id, favorite, sourceText: 'hello', translatedText: '你好', sourceLang: 'en', targetLang: 'zh-CN', origin: 'selection', createdAt: 1 }
 }
 
+/** 派发可控键盘事件；参数为目标、键名和时间戳，返回事件是否被阻止。@author zhenghq */
+function emitKeydown(node: Node, key: string, timeStamp: number): boolean {
+  const event = new Event('keydown', { cancelable: true })
+  Object.defineProperties(event, {
+    target: { value: node },
+    key: { value: key },
+    timeStamp: { value: timeStamp },
+    repeat: { value: false },
+    metaKey: { value: false },
+    ctrlKey: { value: false },
+    shiftKey: { value: false },
+    altKey: { value: false }
+  })
+  node.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
 /** 生成无释义的查询结果；参数为查询词，返回音标查询负载。@author zhenghq */
 function emptyPronunciation(word: string): PronunciationResult {
   return { status: 'unavailable', word, language: 'en', source: 'dictionaryapi', variants: [] }
@@ -373,6 +390,29 @@ test('手动工具栏：使用草稿朗读和复制，只允许对当前有效�
   h.push('onSelectionMode')
   assert.equal(n['favorite-selection'].getAttribute('aria-pressed'), 'true', '划词自身的收藏状态仍保留')
   assert.equal(n.result.textContent, '你好')
+})
+
+/** 验证手动输入框三击空格自动翻译，并用最终译文替换输入框内容；无参数，返回无。@author zhenghq */
+test('手动输入框：三击空格自动翻译并替换原文', async () => {
+  const h = await fixture(), input = h.nodes['manual-source']
+  const requests: string[] = []
+  h.push('onManualTranslateOpen')
+  h.api.translateManual = async ({ text }) => {
+    requests.push(text)
+    h.loading(10, { origin: 'manual', original: text })
+  }
+  input.value = 'hello'
+  input.emit('input')
+  for (const timeStamp of [10, 100]) {
+    assert.equal(emitKeydown(input, ' ', timeStamp), false)
+    input.value += ' '
+    input.emit('input')
+  }
+  assert.equal(emitKeydown(input, ' ', 180), true)
+  assert.deepEqual(requests, ['hello'])
+  h.result(10, { origin: 'manual', original: 'hello', translation: '你好' })
+  await flush()
+  assert.equal(input.value, '你好')
 })
 
 /** 验证清空后丢弃迟到的成功、流式片段和请求异常，并允许下一次翻译；无参数、无返回值。@author zhenghq */

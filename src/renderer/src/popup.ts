@@ -16,6 +16,7 @@ import {
   validateManualTranslationText,
   type ManualTranslationState
 } from '../../shared/manualTranslationBehavior'
+import { observeTripleSpace, type TripleSpaceState } from '../../shared/tripleSpaceTrigger'
 import type {
   DocumentPlatformCapability,
   PronunciationDefinition,
@@ -2627,6 +2628,12 @@ let ignoredSelectionRequestThrough = 0
 let selectionHistoryLink: TranslationHistoryLink | null = null
 let manualHistoryLink: TranslationHistoryLink | null = null
 let manualClearGeneration = 0
+/** 手动输入框的三击空格识别状态。 */
+let manualTripleSpaceState: TripleSpaceState = { count: 0, lastAt: 0 }
+/** 该请求完成后是否用译文替换手动输入框原文。 */
+let replaceManualSourceRequestId: number | null = null
+/** 下一次手动提交成功后是否替换输入框原文。 */
+let replaceManualSourceOnNextSubmit = false
 let selectionClearGeneration = 0
 let clearedSelectionRequestThrough = 0
 let selectionAwaitingLoading = false
@@ -2899,6 +2906,8 @@ async function submitManualTranslation(): Promise<void> {
   stopProgressiveReveal()
   manualReveal = createProgressiveRevealState()
   manualState = beginManualTranslation(manualState)
+  replaceManualSourceRequestId = replaceManualSourceOnNextSubmit ? manualState.requestId : null
+  replaceManualSourceOnNextSubmit = false
   renderManualState()
   manualAwaitingResponse = true
   try {
@@ -2910,6 +2919,7 @@ async function submitManualTranslation(): Promise<void> {
     await activeManualSubmission
   } catch {
     if (manualResultsInvalidated || generation !== manualClearGeneration) return
+    replaceManualSourceRequestId = null
     manualState = failManualTranslation(
       manualState,
       manualState.requestId,
@@ -2929,6 +2939,9 @@ async function submitManualTranslation(): Promise<void> {
 function clearManualSession(): void {
   stopPronunciationPlayback()
   manualClearGeneration += 1
+  manualTripleSpaceState = { count: 0, lastAt: 0 }
+  replaceManualSourceRequestId = null
+  replaceManualSourceOnNextSubmit = false
   manualAwaitingResponse = false
   ignoredManualRequestThrough = Math.max(ignoredManualRequestThrough, latestManualResultRequestId)
   manualHistoryLink = null
@@ -3266,6 +3279,27 @@ function closePopup(): void {
  * @author zhenghq
  */
 function handleManualSourceKeydown(event: KeyboardEvent): void {
+  if (event.key === ' ') {
+    if (event.repeat) return
+    const observed = observeTripleSpace(manualTripleSpaceState, 32, 32, event.timeStamp)
+    manualTripleSpaceState = observed.state
+    if (observed.triggered) {
+      event.preventDefault()
+      const triggerStart = manualSourceEl.value.lastIndexOf('  ')
+      if (triggerStart >= 0 && triggerStart + 2 === manualSourceEl.value.length) {
+        const value = manualSourceEl.value.slice(0, triggerStart)
+        manualSourceEl.value = value
+        manualState = updateManualDraft(manualState, value)
+        manualSourceEl.focus()
+        manualSourceEl.setSelectionRange(value.length, value.length)
+        renderManualState()
+      }
+      replaceManualSourceOnNextSubmit = true
+      void submitManualTranslation()
+    }
+    return
+  }
+  manualTripleSpaceState = observeTripleSpace(manualTripleSpaceState, 0, 32, event.timeStamp).state
   if (event.key !== 'Enter') return
   // 修饰键组合交给通用快捷键处理，避免与浏览器 / 系统快捷键抢键。
   if (event.metaKey || event.ctrlKey) {
@@ -3358,6 +3392,9 @@ window.api.onResult((payload) => {
     }
     const manualVisible = mode === 'manual'
     if (payload.loading) {
+      if (replaceManualSourceRequestId !== null && payload.requestId !== undefined) {
+        replaceManualSourceRequestId = payload.requestId
+      }
       manualSpeechLanguage = ''
       manualState = {
         ...manualState,
@@ -3394,6 +3431,14 @@ window.api.onResult((payload) => {
       if (manualVisible) statusEl.textContent = t('popup.translationFailed')
     } else {
       if (payload.requestId !== undefined && payload.requestId !== manualState.requestId) return
+      const replaceSource = replaceManualSourceRequestId === manualState.requestId
+      if (replaceSource && payload.translation) {
+        manualState = {
+          ...manualState,
+          draft: payload.translation,
+          submittedText: payload.translation
+        }
+      }
       manualState = {
         ...manualState,
         loading: false,
@@ -3401,6 +3446,7 @@ window.api.onResult((payload) => {
         translation: payload.translation ?? '',
         stale: manualState.stale || manualState.draft !== manualState.submittedText
       }
+      replaceManualSourceRequestId = null
       if (manualState.translation && payload.historyId) {
         manualHistoryLink = { id: payload.historyId, entry: null, busy: 'loading' }
         void loadTranslationHistory()

@@ -22,6 +22,7 @@ import {
 } from './screenshotAnnotation'
 import { startThemeRuntime } from './theme'
 import { startLocaleRuntime } from './locale'
+import { LANGUAGES, langLabel } from '../../shared/langs'
 import { applyWin7CompatibilityAttribute } from './runtimeCompatibility'
 import { bindSelectionGlyphEgg } from './selectionGlyphEgg'
 import { resolveScreenshotOcrPanelAutoSize } from './screenshotOcrPanelSize'
@@ -53,6 +54,9 @@ function t(key: string, params?: Record<string, string | number>): string {
 }
 
 const translateButton = document.getElementById('translate') as HTMLButtonElement
+const tripleSpaceLanguagePicker = document.getElementById('triple-space-language-picker') as HTMLElement
+const tripleSpaceTargetLanguage = document.getElementById('triple-space-target-language') as HTMLSelectElement
+const tripleSpaceTranslationStatus = document.getElementById('triple-space-translation-status') as HTMLElement
 const ocrOverlay = document.getElementById('ocr-overlay') as HTMLElement
 const ocrSnapshot = document.getElementById('ocr-snapshot') as HTMLCanvasElement
 const ocrAnnotationCanvas = document.getElementById('ocr-annotation-canvas') as HTMLCanvasElement
@@ -209,6 +213,47 @@ let snapshotSampler: ((x: number, y: number, size?: number) => string) | null = 
 function translateSelection(): void {
   window.api.translateSelection()
 }
+
+/** 构建外部输入框目标语言下拉框；无参数，无返回值。@author zhenghq */
+function populateTripleSpaceLanguages(): void {
+  tripleSpaceTargetLanguage.replaceChildren(new Option(t('popup.autoBilingual'), 'auto'))
+  for (const language of LANGUAGES) {
+    tripleSpaceTargetLanguage.add(new Option(langLabel(language.code, localeRuntime.locale), language.code))
+  }
+}
+
+populateTripleSpaceLanguages()
+window.api.onSelectionButtonShow(() => {
+  tripleSpaceLanguagePicker.hidden = true
+  translateButton.hidden = false
+})
+window.api.onTripleSpaceLanguagePickerShow((targetLang) => {
+  tripleSpaceLanguagePicker.hidden = false
+  translateButton.hidden = true
+  tripleSpaceTargetLanguage.value = targetLang
+  tripleSpaceTranslationStatus.textContent = ''
+  tripleSpaceTranslationStatus.classList.remove('loading')
+  tripleSpaceTranslationStatus.title = ''
+})
+window.api.onTripleSpaceLanguagePickerUpdate((payload) => {
+  tripleSpaceTargetLanguage.value = payload.targetLang
+  tripleSpaceTranslationStatus.textContent = payload.loading ? '…' : payload.error ? '!' : ''
+  tripleSpaceTranslationStatus.classList.toggle('loading', Boolean(payload.loading))
+  tripleSpaceTranslationStatus.title = payload.error || ''
+})
+// nonactivating panel 内的 HTML select 无法可靠打开；保留同款控件外观，选项交给系统菜单。
+tripleSpaceTargetLanguage.addEventListener('pointerdown', (event) => {
+  event.preventDefault()
+  window.api.openTripleSpaceLanguageMenu()
+})
+tripleSpaceTargetLanguage.addEventListener('keydown', (event) => {
+  if (!['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) return
+  event.preventDefault()
+  window.api.openTripleSpaceLanguageMenu()
+})
+tripleSpaceTargetLanguage.addEventListener('change', () => {
+  window.api.changeTripleSpaceTargetLanguage(tripleSpaceTargetLanguage.value)
+})
 
 /**
  * 将数值限制在给定区间内。
@@ -2711,6 +2756,7 @@ window.api.onOcrSelectionFailed(handleOcrSelectionFailed)
 window.api.onOcrRecognizeResult(handleOcrRecognizeResult)
 window.api.onOcrActionResult(handleOcrActionResult)
 localeRuntime.onLocaleChanged(() => {
+  populateTripleSpaceLanguages()
   renderOcrTip()
   renderWindowSpotlight()
   updateAnnotationUi()

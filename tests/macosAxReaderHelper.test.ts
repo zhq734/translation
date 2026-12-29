@@ -34,6 +34,20 @@ function extractFunction(source: string, signature: string): string {
   return source.slice(start, end)
 }
 
+/** 验证系统焦点失败时只读取当前前台应用焦点，且不按鼠标或遍历内容猜测输入框；无参数，无返回值。@author zhenghq */
+test('三击取词兼容钉钉的应用级焦点并校验前台进程', () => {
+  const source = readHelperSource()
+  const body = extractFunction(source, 'static AXUIElementRef CopyFocusedInputElement(')
+  assert.match(body, /NSWorkspace.*frontmostApplication/u)
+  assert.match(body, /AXUIElementCreateApplication\(pid\)/u)
+  assert.match(body, /application, kAXFocusedUIElementAttribute/u)
+  assert.match(body, /focusedPid != pid/u)
+  assert.match(body, /frontmostApplication\.processIdentifier != pid/u)
+  assert.doesNotMatch(body, /CopyElementAtMousePosition|kAXChildrenAttribute|AXUIElementPerformAction/u)
+  assert.match(extractFunction(source, 'static void WriteFocusedInput('), /CopyFocusedInputElement\(\)/u)
+  assert.match(readFileSync('scripts/build-macos-ax-reader.mjs', 'utf8'), /'-framework', 'AppKit'/u)
+})
+
 /**
  * 校验 helper 输出协议与现有 parseNativeSelectionReadOutput 完全兼容：
  * 首行状态标记，其余行作为选中文本。

@@ -1,0 +1,1183 @@
+> 节点脚本/prepare-dev-native-dependencies.mjs和节点脚本/prepare-dev-electron-plist.mjs和节点脚本/build-macos-vision-ocr.mjs和节点脚本/build-macos-ax-reader.mjs和节点脚本/build-macos-window-helper.mjs和节点脚本/build-macos-screen-capture.mjs和节点脚本/build-macos-subtitle-audio.mjs和节点脚本/build-windows-subtitle-audio.mjs和节点脚本/build-linux-subtitle-audio.mjs和节点脚本/generate-build-info.mjs-输出构建/build-info.json-允许-本地备用和节点-最大-旧空间-大小 = 256。/node_modules/electron-vite/bin/electron-vite.js开发
+
+[dev-native] 原生依赖已就绪 (arm64)，跳过重建
+[原生构建] 跳过macOS Vision OCR辅助程序（已最新）
+[原生构建] 跳过macOS AX阅读器辅助程序（已最新）
+[原生构建] 跳过macOS窗口辅助程序（已最新）
+[原生构建] 跳过macOS ScreenCaptureKit辅助工具（已最新）
+[原生构建] 跳过macOS实时字幕辅助文件（已最新）
+在非W在非W在非W在非W在非W在靭�幕辅助文件构建
+在非Linux平台上跳过Linux实时字幕辅助文件的构建
+已生成构建元数据：/Users/mac/E/github/translation/build/build-info.json（buildId本地开发）
+vite v5.4.21正在为开发构建SSR打包文件...
+✓ 362个模块已完成改造。
+[plugin:vite:reporter] [plugin vite:reporter]
+（！）/Users/mac/E/github/translation/src/main/ocrModelAssets。ts由/Users/mac/E/github/translation/src/main/index动态导入。还可以通过/Users/mac/E/github/translation/src/main/optionalComponentService静态导入。动态导入不会将模块移动到另一个块中。
+
+out/main/chunks/documentAtomicFile-CcMWRtph.js 0.94 kB
+out/main/chunks/documentApprovedAssetParse-B1UWDMjA.js 0.97 kB
+out/main/documentApprovedAssetParseWorker.cjs 2.26 kB
+out/main/chunks/documentPdfFont-CYu26Xfb.js 2.27 kB
+out/main/chunks/documentApprovedAssetParseWorkerRunner-B6bRFWds.js 3.52 kB
+out/main/chunks/win7UpdateDriver-CZCWT1VH.js 3.90 kB
+out/main/chunks/updateAvailability-CEyNuF0H.js 4.50 kB
+out/main/chunks/documentImageStacks-o9u7I97M.js 4.75 kB
+out/main/chunks/portableUpdater-CLMITJgc.js 4.85 kB
+out/main/chunks/documentTranslation-DmtFjfFn.js 4.92 kB
+out/main/chunks/ocrDispatcher-DrbWJRnx.js 5.14 kB
+out/main/chunks/documentPackageShared-DWDHKF0g.js 5.40 kB
+out/main/chunks/documentApprovedExportService-CaUfosJz.js 5.54 kB
+out/main/screenshotWindowWorker.cjs 7.80 kB
+out/main/chunks/documentPdfRuntime-1IJrRSQN.js 10.09 kB
+out/main/chunks/documentParserShared-D0wXQI01.js 11.29 kB
+out/main/chunks/tesseractOcr-DrUNwIvz.js 11.68 kB
+out/main/chunks/documentTypes-x96XubCW.js 12.58 kB
+out/main/chunks/documentTaskHistory-BGDkIZgI.js 12.68 kB
+out/main/chunks/documentApprovedResourceService-COzTpW_p.js 16.09 kB
+out/main/chunks/documentCompletion-DGZkwrzr.js 18.39 kB
+out/main/chunks/documentTranslationCache-BkvDeeEM.js 20.18 kB
+out/main/chunks/updateManager-B18hXxrz.js 25.73 kB
+out/main/chunks/systemOcr-B-04iUlu.js 26.59 kB
+out/main/chunks/documentWorkspaceTaskService-D0QOEg7m.js 39.78 kB
+out/main/chunks/documentWorkerSession-CYgM5p1y.js 40.18 kB
+out/main/chunks/documentWorkerTranslationRpc-DZrG_w3K.js 41.04 kB
+out/main/chunks/documentParser-VkglNKeT.js 51.75 kB
+out/main/documentWorker.cjs 52.18 kB
+out/main/chunks/documentTextParser-Cs0A31g4.js 63.79 kB
+out/main/chunks/documentPdfExport-a5sah29N.js 92.83 kB
+out/main/chunks/documentTranslationPipeline-Cai4Fp4Q.js 103.12 kB
+out/main/chunks/documentPdfParser-DrZxywOx.js 174.93 kB
+out/main/chunks/updater-DomK7bQP.js 175.48 kB
+out/main/chunks/platformCompatibility-BWvNzKHy.js 376.52 kB
+out/main/index.js 1,687.85 kB
+✓ 1.66秒内构建完成
+
+成功构建Electron主进程
+
+-----
+vite v5.4.21正在为开发构建SSR打包文件...
+✓ 1个模块已转换。
+out/preload/index.js 41.27 KB
+✓ 内置58毫秒
+
+成功构建electron预加载文件
+
+-----
+
+Electron渲染进程的开发服务器正在以下地址运行：
+
+➜ 本地：http://localhost:5173/
+➜ 网络：使用 --host进行暴露
+
+启动Electron应用程序...
+
+[autoLaunch] 当前环境不写入自启动配置: 已跳过
+[激活诊断] {"kind":"candidate","timestampMs":1798446395378,"action":"selection-button-hide","windowVisible":false}
+[selectionListener] 模式切换为按钮模式=button运行=false暂停原因=[]
+[autoTrigger] 划词监听已启动
+[selectionListener] 划词监听已启动mode=button running=true pauseReasons=[]
+[激活诊断] {"kind":"candidate"，"timestamps":1798446395660，"action":"dock-presentation-skiped-inactive"，"windowVisible":true}
+[main] 设置页置前阶段: initial-launch-final {"isVisible":true,"isFocused":true,"isMinimized":false,"isAlwaysOnTop":true,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":true}
+[网络] 代理模式已应用：自定义
+[main] 启动完成autoTrigger = false triggerMode = button hotkey = Alt + 1 proxyMode = custom
+[激活诊断] {"kind":"candidate","timestampMs":1798446396692,"action":"selection-button-hide","windowVisible":false}
+[主] 设置-焦点-挂起源=窗口模糊应用程序处于激活状态=false已应用=true原因=已应用
+[autoTrigger] 设置窗口失焦发生在外部mousedown之后,保留当前划词起点
+[autoTrigger] 设置窗口失焦发生在外部mousedown之后,保留当前划词起点
+[激活诊断] {"kind":"candidate","timestampMs":1798446398448,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446400406,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446402822,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798446405642，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446416018,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446419345,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446420926,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446423033,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446431454,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446432310,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446432763,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446434969,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446437546,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446786288,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446816369,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446835376,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446838203,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446838978,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798446839797，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798446935114，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446936565,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798446937364,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798446942024，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798446951517，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798446954389，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798446958834，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798446959918，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798446963231，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798446967650，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447041171，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447043929，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447052838，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447092229，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447129551，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447209163，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447224727，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447239325，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447245209，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447264617，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447266517，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447286334，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447305206，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447308334，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447317544，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447320892，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447323201，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447324168，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447333176，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447335306，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447337009，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447396518，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447427976，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447438335，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447439260，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447528010，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447536561，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447538027，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447538820，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447545432，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447546192，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798447546875，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+^C[selectionListener] 停止划词监听mode=button running=true pauseReasons=[shutdown]
+
+(base) ➜ translation git:(release/2.0/V2.0.1) ✗ [activate-diagnostics] {"kind":"candidate","timestampMs":1798447546986,"action":"dock-presentation-skipped-inactive","windowVisible":false}
+^C
+（base）➜ translation git：(release/2.0/V2.0.1) ✗ npm run dev
+
+> selection-translator@0.1.0开发
+> node scripts/prepare-dev-native-dependencies.mjs && node scripts/prepare-dev-electron-plist.mjs && node scripts/build-macos-vision-ocr.mjs && node scripts/build-macos-ax-reader.mjs && node scripts/build-macos-window-helper.mjs && node scripts/build-macos-screen-capture.mjs && node scripts/build-macos-subtitle-audio.mjs && node scripts/build-windows-subtitle-audio.mjs && node scripts/build-linux-subtitle-audio.mjs && node scripts/generate-build-info.mjs --output build/build-info.json --allow-local-fallback && node --max-old-space-size=256 ./node_modules/electron-vite/bin/electron-vite.js开发
+
+[dev-native] 原生依赖已就绪 (arm64)，跳过重建
+[原生构建] 跳过macOS Vision OCR辅助程序（已最新）
+[原生构建] 跳过macOS AX阅读器辅助程序（已最新）
+[原生构建] 跳过macOS窗口辅助程序（已最新）
+[原生构建] 跳过macOS ScreenCaptureKit辅助工具（已最新）
+[原生构建] 跳过macOS实时字幕辅助文件（已最新）
+在非Win32平台上跳过Windows实时字幕辅助文件构建
+在非Linux平台上跳过Linux实时字幕辅助文件的构建
+已生成构建元数据：/Users/mac/E/github/translation/build/build-info.json（buildId本地开发）
+vite v5.4.21正在为开发构建SSR打包文件...
+✓ 362个模块已完成改造。
+[plugin:vite:reporter] [plugin vite:reporter]
+（！）/Users/mac/E/github/translation/src/main/ocrModelAssets.ts由 /Users/mac/E/github/translation/src/main/index.ts动态导入，但也被 /Users/mac/E/github/translation/src/main/optionalComponentService.ts静态导入，动态导入不会将该模块移至另一个代码块。
+
+out/main/chunks/documentAtomicFile-CcMWRtph.js 0.94 kB
+out/main/chunks/documentApprovedAssetParse-B1UWDMjA.js 0.97 kB
+out/main/documentApprovedAssetParseWorker.cjs 2.26 kB
+out/main/chunks/documentPdfFont-CYu26Xfb.js 2.27 kB
+out/main/chunks/documentApprovedAssetParseWorkerRunner-B6bRFWds.js 3.52 kB
+out/main/chunks/win7UpdateDriver-CZCWT1VH.js 3.90 kB
+out/main/chunks/updateAvailability-CEyNuF0H.js 4.50 kB
+out/main/chunks/documentImageStacks-o9u7I97M.js 4.75 kB
+out/main/chunks/portableUpdater-CLMITJgc.js 4.85 kB
+out/main/chunks/documentTranslation-DmtFjfFn.js 4.92 kB
+out/main/chunks/ocrDispatcher-DrbWJRnx.js 5.14 kB
+out/main/chunks/documentPackageShared-DWDHKF0g.js 5.40 kB
+out/main/chunks/documentApprovedExportService-CaUfosJz.js 5.54 kB
+out/main/screenshotWindowWorker.cjs 7.80 kB
+out/main/chunks/documentPdfRuntime-1IJrRSQN.js 10.09 kB
+out/main/chunks/documentParserShared-D0wXQI01.js 11.29 kB
+out/main/chunks/tesseractOcr-DrUNwIvz.js 11.68 kB
+out/main/chunks/documentTypes-x96XubCW.js 12.58 kB
+out/main/chunks/documentTaskHistory-BGDkIZgI.js 12.68 kB
+out/main/chunks/documentApprovedResourceService-COzTpW_p.js 16.09 kB
+out/main/chunks/documentCompletion-DGZkwrzr.js 18.39 kB
+out/main/chunks/documentTranslationCache-BkvDeeEM.js 20.18 kB
+out/main/chunks/updateManager-B18hXxrz.js 25.73 kB
+out/main/chunks/systemOcr-B-04iUlu.js 26.59 kB
+out/main/chunks/documentWorkspaceTaskService-D0QOEg7m.js 39.78 kB
+out/main/chunks/documentWorkerSession-CYgM5p1y.js 40.18 kB
+out/main/chunks/documentWorkerTranslationRpc-DZrG_w3K.js 41.04 kB
+out/main/chunks/documentParser-VkglNKeT.js 51.75 kB
+out/main/documentWorker.cjs 52.18 kB
+out/main/chunks/documentTextParser-Cs0A31g4.js 63.79 kB
+out/main/chunks/documentPdfExport-a5sah29N.js 92.83 kB
+out/main/chunks/documentTranslationPipeline-Cai4Fp4Q.js 103.12 kB
+out/main/chunks/documentPdfParser-DrZxywOx.js 174.93 kB
+out/main/chunks/updater-DomK7bQP.js 175.48 kB
+out/main/chunks/platformCompatibility-BWvNzKHy.js 376.52 kB
+out/main/index.js 1,687.85 kB
+✓ 1.51秒内构建完成
+
+成功构建Electron主进程
+
+-----
+
+vite v5.4.21正在为开发构建SSR打包文件...
+✓ 1个模块已转换。
+out/preload/index.js 41.27 KB
+✓ 内置29毫秒
+
+成功构建electron预加载文件
+
+-----
+
+Electron渲染进程的开发服务器正在以下地址运行：
+
+➜ 本地：http://localhost:5173/
+➜ 网络：使用 --host进行暴露
+
+启动Electron应用程序...
+
+[autoLaunch] 当前环境不写入自启动配置: 已跳过
+[激活诊断] {"kind":"candidate","timestampMs":1798447554671,"action":"selection-button-hide","windowVisible":false}
+[selectionListener] 模式切换为按钮模式=button运行=false暂停原因=[]
+[autoTrigger] 划词监听已启动
+[selectionListener] 划词监听已启动mode=button running=true pauseReasons=[]
+[激活诊断] {"kind":"candidate","timestampMs":1798447554946,"action":"跳过非活动停靠展示","windowVisible":true}
+[main] 设置页置前阶段: initial-launch-final {"isVisible":true,"isFocused":true,"isMinimized":false,"isAlwaysOnTop":true,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":true}
+[网络] 代理模式已应用：自定义
+[main] 启动完成autoTrigger = false triggerMode = button hotkey = Alt + 1 proxyMode = custom
+[激活诊断] {"kind":"candidate","timestampMs":1798447556385,"action":"selection-button-hide","windowVisible":false}
+[主] 设置-焦点-挂起源=窗口模糊应用程序处于激活状态=false已应用=true原因=已应用
+[autoTrigger] 设置窗口失焦发生在外部mousedown之后,保留当前划词起点
+[激活诊断] {"kind":"candidate","timestampMs":1798447556825,"action":"selection-button-hide","windowVisible":false}
+2026-12-28 16:53:25.817 Electron[85694:1764350] 错误消息传递imkcfrunloopwakeu可预
+[激活诊断] {"kind":"candidate","timestampMs":1798448007131,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798448015732,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798448019198,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798448020138,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798448058790,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798448059623,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798448060465,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “激活”，“时间戳”: 1798448060592，“决定”: “允许”，“堆栈”: "错误 \ n在捕获同步堆栈 (/Users/mac/E/github/translation/out/main/index。js:62039:17)\ n在应用程序上。<匿名> (/Users/mac/E/github/translation/out/main/index。js:75836:29)\ n在应用程序上。emit (节点: 事件: 518:28)"，"事件":{"hasVisibleWindows":true}}
+[main] 激活按停靠启动处理: {"selectionInteractionActive":false，"selectionButtonVisible":false，"popupVisible":false，"hiservicesrepairrning":false，"ocrovisible":false，"listenerPausedForOcr":false,"seleActivationSuppressed":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798448060593,"action":"settings-activate-entry","windowVisible":true}
+[激活诊断] {"kind":"candidate","timestampMs":1798448060676,"action":"dock-show-sync-before","windowVisible":true}
+[激活诊断] {"kind":"candidate","timestampMs":1798448060700,"action":"dock-show-sync-after","windowVisible":true}
+[激活诊断] {"kind":"candidate","timestampMs":1798448060700,"action":"settings-reuse-raise","windowVisible":true}
+[主] 设置-焦点-暂停源 = 窗口模糊appActive = 应用了true = 错误原因 = 聚焦
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448061648，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[main] settings-focus-suspend源=window-blur appActive=false applied=false reason=already-suspended
+[autoTrigger] 设置窗口失焦发生在外部mousedown之后,保留当前划词起点
+[autoTrigger] 设置窗口失焦发生在外部mousedown之后,保留当前划词起点
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448062432，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448071215，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448072479，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448073873，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448075291，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448085820，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448107329，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448113587，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448143566，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448144928，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448191886，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448230548，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448296221，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798448297598,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448298663，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448299582，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448301354，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798448302954,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448314580，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448314798，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[自动触发] 检测到选区点击 = 2次距离 = 0持续时间 = 91毫秒按钮 = 1
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448315359，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448315765，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448316976，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448324415，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448363224，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798448367992,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448398473，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448405592，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448406500，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448543901，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448547268，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448552175，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448691908，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448697643，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448698658，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448699511，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798448709185,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448709377，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798448709577,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798448778509,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798448779574，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449009934,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449015884,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449049071,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449055838，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449058013，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449059286，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449071505，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449089388，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449103527,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449105972，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449109205,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449110180,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449110861,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449112806,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449114027，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449115564,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449119530,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449120561，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449122097，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449122880,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449123822，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449124711，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449125510，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449126497,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449132260,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449132947,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449133977,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449135003，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449135794,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449136522,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449137161，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449137863，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449138655，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449140236,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449142135,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449147013,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449148169,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449149480,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449150127,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449150727,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449151880,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449152839,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449153486,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449155064,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449155586,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449156180,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449156695，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449159547,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449174471,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449175470,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449185163,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449185619,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449187377,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449189811,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449191122,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449193905,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449195745,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449197963,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449204294,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449234879,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449235569,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449239930,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449241279,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449242255,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449245055,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449257936,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449268451,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449367205,"action":"selection-button-hide","windowVisible":false}
+[autoTrigger] 检测到选区clicks=1 distance=551 duration=619ms button=1
+[激活诊断] {"kind":"candidate","timestampMs":1798449367835,"action":"设置隐藏以供选择","windowVisible":false}
+[main] 设置页置前阶段: 选择-开始-降低 {"isVisible":false，"isflection":false，"ismimmisimmisimmisimmisimmisontop":false，"bounds":{"x":414，"y":93，"宽度":900，"高度":820}，"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {"kind":"candidate","timestampMs":1798449367836,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449367962,"action":"selection-button-hide","windowVisible":false}
+[macForeground] 记录源窗口bundleId=com.zhenghq.opsagent pid=58423 windowLocate=exact windowCount=1 windowMatched=true
+[捕获] chromium-enhanced-ax enhancedAx=enhanced-ui模式=手动进程ID=58423
+[激活诊断] {"kind":"candidate","timestampMs":1798449368370,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449368557,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449399727,"action":"selection-button-hide","windowVisible":false}
+[autoTrigger] 检测到选区clicks=1 distance=501 duration=1241ms button=1
+[main] 设置页置前阶段: selection-start-lowered {"isVisible":false,"isFocused":false,"isMinimized":false,"isAlwaysOnTop":false,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {"kind":"candidate","timestampMs":1798449400971,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449400975,"action":"selection-button-show-inactive","windowVisible":false}
+[macForeground] 记录源窗口bundleId=com.zhenghq.opsagent pid=58423 windowLocate=exact windowCount=1 windowMatched=true
+[捕获] macos-ax-addon操作=读取状态=未知已用时间=10毫秒回退=false窗口定位=精确窗口数量=1匹配成功=true聚焦=目标不匹配
+[捕获] macos-ax-addon操作=读取状态=未知已用时间=15毫秒回退=false窗口定位=精确窗口数量=1匹配成功=true焦点=目标不匹配
+[激活诊断] {"kind":"candidate","timestampMs":1798449401230,"action":"selection-button-hide","windowVisible":true}
+[激活诊断] {"kind":"candidate","timestampMs":1798449401438,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449402979,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449405128,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449415679,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449416996,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449418294,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449425687,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449431210,"action":"selection-button-hide","windowVisible":false}
+[autoTrigger] 检测到选区clicks=1 distance=803 duration=859ms button=1
+[main] 设置页置前阶段: selection-start-lowered {"isVisible":false,"isFocused":false,"isMinimized":false,"isAlwaysOnTop":false,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {"kind":"candidate","timestampMs":1798449432072,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449432075，“操作”: “选择-按钮-显示-非活动”，“窗口可见”: false}
+[macForeground] 记录源窗口bundleId=com.zhenghq.opsagent pid=58423 windowLocate=exact windowCount=1 windowMatched=true
+[捕获] macos-ax-addon操作=读取状态=未知已用时间=8毫秒回退=false窗口定位=精确窗口数量=1窗口匹配=true焦点=目标不匹配
+[捕获] macos-ax-addon操作=读取状态=未知已用时间=5毫秒回退=false窗口定位=精确窗口数量=1窗口匹配=true焦点=目标不匹配
+[激活诊断] {"kind":"candidate","timestampMs":1798449441202,"action":"selection-button-hide","windowVisible":true}
+[autoTrigger] 检测到选区clicks=1 distance=812 duration=632ms button=1
+[main] 设置页置前阶段: selection-start-lowered {"isVisible":false,"isFocused":false,"isMinimized":false,"isAlwaysOnTop":false,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {"kind":"candidate","timestampMs":1798449441836,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449441844,"action":"selection-button-show-inactive","windowVisible":false}
+[macForeground] 记录源窗口bundleId=com.zhenghq.opsagent pid=58423 windowLocate=exact windowCount=1 windowMatched=true
+[捕获] macos-ax-addon操作=读取状态=未知已用时间=7毫秒回退=false窗口定位=精确窗口数量=1窗口匹配=true焦点=目标不匹配
+[捕获] macos-ax-addon操作=读取状态=未知已用时间=5毫秒回退=false窗口定位=精确窗口数量=1窗口匹配=true焦点=目标不匹配
+[激活诊断] {"kind":"candidate","timestampMs":1798449441985,"action":"selection-button-hide","windowVisible":true}
+[激活诊断] {"kind":"candidate","timestampMs":1798449442185,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449443088，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449444668,"action":"selection-button-hide","windowVisible":false}
+[autoTrigger] 检测到选区clicks=1 distance=579 duration=952ms button=1
+[main] 设置页置前阶段: selection-start-lowered {"isVisible":false,"isFocused":false,"isMinimized":false,"isAlwaysOnTop":false,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {"kind":"candidate","timestampMs":1798449445623,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449445629,"action":"selection-button-show-inactive","windowVisible":false}
+[macForeground] 记录源窗口bundleId=com.zhenghq.opsagent pid=58423 windowLocate=exact windowCount=1 windowMatched=true
+[捕获] macos-ax-addon操作=读取状态=未知已用毫秒=6备用=false窗口定位=精确窗口数量=1窗口匹配=true焦点=目标不匹配
+[捕获] macos-ax-addon操作=读取状态=未知已用毫秒=3回退=false窗口定位=精确窗口数量=1窗口匹配=true焦点=目标不匹配
+[激活诊断] {"kind":"candidate","timestampMs":1798449445831,"action":"selection-button-hide","windowVisible":true}
+[激活诊断] {"kind":"candidate","timestampMs":1798449447587,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449449371,"action":"selection-button-hide","windowVisible":false}
+[autoTrigger] 检测到选区clicks=1 distance=810 duration=923ms button=1
+[main] 设置页置前阶段: selection-start-lowered {"isVisible":false,"isFocused":false,"isMinimized":false,"isAlwaysOnTop":false,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {"kind":"candidate","timestampMs":1798449450297,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449450302,"action":"selection-button-show-inactive","windowVisible":false}
+[macForeground] 记录源窗口bundleId=com.zhenghq.opsagent pid=58423 windowLocate=exact windowCount=1 windowMatched=true
+[捕获] macos-ax-addon操作=读取状态=未知已用时间=5毫秒回退=false窗口定位=精确窗口数量=1窗口匹配=true焦点=目标不匹配
+[激活诊断] {"kind":"candidate","timestampMs":1798449450399,"action":"selection-button-hide","windowVisible":true}
+[激活诊断] {"kind":"candidate","timestampMs":1798449452627,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449453646,"action":"selection-button-hide","windowVisible":false}
+[autoTrigger] 检测到选区clicks=1 distance=567 duration=789ms button=1
+[main] 设置页置前阶段: selection-start-lowered {"isVisible":false,"isFocused":false,"isMinimized":false,"isAlwaysOnTop":false,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {"kind":"candidate","timestampMs":1798449454439,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449454444,"action":"selection-button-show-inactive","windowVisible":false}
+[macForeground] 记录源窗口bundleId=com.zhenghq.opsagent pid=58423 windowLocate=exact windowCount=1 windowMatched=true
+[捕获] macos-ax-addon操作=读取状态=未知已用时间=5毫秒回退=false窗口定位=精确窗口数量=1窗口匹配=true焦点=目标不匹配
+[捕获] macos-ax-addon操作=读取状态=未知已用毫秒=4回退=false窗口定位=精确窗口数量=1窗口匹配=true聚焦=目标不匹配
+[激活诊断] {"kind":"candidate","timestampMs":1798449454570,"action":"selection-button-hide","windowVisible":true}
+5:18:12下午 [vite] 页面重新加载 /Users/mac/E/github/translation/src/shared/i18n/catalog.zh-CN.base.ts
+5:18:12下午 [vite] 页面重新加载 /Users/mac/E/github/translation/src/shared/i18n/catalog.en-US.base.ts
+[激活诊断] {"kind":"candidate","timestampMs":1798449496547,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449498421,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449504277,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449513196,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449518560,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449524024,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449528886,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449552415,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449555541，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449560387,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“kind”: “候选”，“时间戳”: 1798449618370，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449622828,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449626306,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449630148,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449658352,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449659551,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449676207,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449683731,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449689536,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449698782,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449718080,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449729272,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449745561,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449746320，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+^C[selectionListener] 停止划词监听mode=button running=true pauseReasons=[shutdown]
+
+[激活诊断] {"kind":"candidate","timestampMs":1798449746379,"action":"跳过非活动停靠演示","windowVisible":false}
+（base）➜ translation git：(release/2.0/V2.0.1) ✗ ^C
+（base）➜ translation git：(release/2.0/V2.0.1) ✗ npm run dev
+
+> selection-translator@0.1.0开发
+> node scripts/prepare-dev-native-dependencies.mjs && node scripts/prepare-dev-electron-plist.mjs && node scripts/build-macos-vision-ocr.mjs && node scripts/build-macos-ax-reader.mjs && node scripts/build-macos-window-helper.mjs && node scripts/build-macos-screen-capture.mjs && node scripts/build-macos-subtitle-audio.mjs && node scripts/build-windows-subtitle-audio.mjs && node scripts/build-linux-subtitle-audio.mjs && node scripts/generate-build-info.mjs --output build/build-info.json --allow-local-fallback && node --max-old-space-size=256 ./node_modules/electron-vite/bin/electron-vite.js开发
+
+[dev-native] 原生依赖已就绪 (arm64)，跳过重建
+[原生构建] 跳过macOS Vision OCR辅助程序（已最新）
+[原生构建] 跳过macOS AX阅读器辅助程序（已最新）
+[原生构建] 跳过macOS窗口辅助程序（已最新）
+[原生构建] 跳过macOS ScreenCaptureKit辅助工具（已最新）
+[原生构建] 跳过macOS实时字幕辅助文件（已最新）
+在非Win32平台上跳过Windows实时字幕辅助文件构建
+在非Linux平台上跳过Linux实时字幕辅助文件的构建
+已生成构建元数据：/Users/mac/E/github/translation/build/build-info.json（buildId本地开发）
+vite v5.4.21正在为开发构建SSR打包文件...
+✓ 362个模块已完成改造。
+[plugin:vite:reporter] [plugin vite:reporter]
+（！）
+/Users/mac/E/github/translation/src/main/ocrModelAssets.ts由 /Users/mac/E/github/translation/src/main/index.ts动态导入，但也被 /Users/mac/E/github/translation/src/main/optionalComponentService.ts静态导入，动态导入不会将该模块移至另一个代码块。
+
+out/main/chunks/documentAtomicFile-CcMWRtph.js 0.94 kB
+out/main/chunks/documentApprovedAssetParse-B1UWDMjA.js 0.97 kB
+out/main/documentApprovedAssetParseWorker.cjs 2.26 kB
+out/main/chunks/documentPdfFont-mmcvfHGu.js 2.27 kB
+out/main/chunks/documentApprovedAssetParseWorkerRunner-B6bRFWds.js 3.52 kB
+out/main/chunks/win7UpdateDriver-DbPcdowu.js 3.90 kB
+out/main/chunks/updateAvailability-CEyNuF0H.js 4.50 kB
+out/main/chunks/documentImageStacks-o9u7I97M.js 4.75 kB
+out/main/chunks/portableUpdater-kMgYPhs4.js 4.85 kB
+out/main/chunks/documentTranslation-DmtFjfFn.js 4.92 kB
+out/main/chunks/ocrDispatcher-2q4mDG3O.js 5.14 kB
+out/main/chunks/documentPackageShared-DWDHKF0g.js 5.40 kB
+out/main/chunks/documentApprovedExportService-C785_eXA.js 5.54 kB
+out/main/screenshotWindowWorker.cjs 7.80 kB
+out/main/chunks/documentPdfRuntime-1IJrRSQN.js 10.09 kB
+out/main/chunks/documentParserShared-D0wXQI01.js 11.29 kB
+out/main/chunks/tesseractOcr-HZo3PiMj.js 11.68 kB
+out/main/chunks/documentTypes-x96XubCW.js 12.58 kB
+out/main/chunks/documentTaskHistory-BGDkIZgI.js 12.68 kB
+out/main/chunks/documentApprovedResourceService-aS3thOWr.js 16.09 kB
+out/main/chunks/documentCompletion-DGZkwrzr.js 18.39 kB
+out/main/chunks/documentTranslationCache-BkvDeeEM.js 20.18 kB
+out/main/chunks/updateManager-BxLp7HUi.js 25.73 kB
+out/main/chunks/systemOcr-Roy5Zae9.js 26.59 kB
+out/main/chunks/documentWorkspaceTaskService-C2_ycYmu.js 39.78 kB
+out/main/chunks/documentWorkerSession-CxRrFQd5.js 40.18 kB
+out/main/chunks/documentWorkerTranslationRpc-BFaVTNFo.js 41.04 kB
+out/main/chunks/documentParser-VkglNKeT.js 51.75 kB
+out/main/documentWorker.cjs 52.18 kB
+out/main/chunks/documentTextParser-Cs0A31g4.js 63.79 kB
+out/main/chunks/documentPdfExport-DINj4UX0.js 92.83 kB
+out/main/chunks/documentTranslationPipeline-C7eEWBZx.js 103.12 kB
+out/main/chunks/documentPdfParser-DrZxywOx.js 174.93 kB
+out/main/chunks/updater-DQivPmLg.js 175.48 kB
+out/main/chunks/platformCompatibility-CaSnY1mC.js 376.54 kB
+out/main/index.js 1,687.85 kB
+✓ 1.96秒内构建完成
+
+成功构建Electron主进程
+
+-----
+
+vite v5.4.21正在为开发构建SSR打包文件...
+✓ 1个模块已转换。
+out/preload/index.js 41.27 KB
+✓ 内置71毫秒
+
+成功构建electron预加载文件
+
+-----
+
+Electron渲染进程的开发服务器正在以下地址运行：
+
+➜ 本地：http://localhost:5173/
+➜ 网络：使用 --host进行暴露
+
+启动Electron应用程序...
+
+[autoLaunch] 当前环境不写入自启动配置: 已跳过
+[激活诊断] {“kind”: “候选”，“时间戳”: 1798449753997，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[selectionListener] 模式切换为按钮模式=button运行=false暂停原因=[]
+[autoTrigger] 划词监听已启动
+[selectionListener] 划词监听已启动mode=button running=true pauseReasons=[]
+[激活诊断] {"kind":"candidate","timestampMs":1798449754368,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449754533,"action":"跳过非活动停靠演示","windowVisible":true}
+[main] 设置页置前阶段: initial-launch-final {"isVisible":true,"isFocused":true,"isMinimized":false,"isAlwaysOnTop":true,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":true}
+[网络] 代理模式已应用：自定义
+[main] 启动完成autoTrigger = false triggerMode = button hotkey = Alt + 1 proxyMode = custom
+[激活诊断] {"kind":"candidate","timestampMs":1798449755691,"action":"selection-button-hide","windowVisible":false}
+[主] 设置-焦点-挂起源=窗口模糊应用程序处于激活状态=false已应用=true原因=已应用
+[autoTrigger] 设置窗口失焦发生在外部mousedown之后,保留当前划词起点
+2026-12-28 17:22:48.751 Electron[3534:1850662] 在向IMKCFRunLoopWakeUpReliable的Mach端口发送消息时出错
+[激活诊断] {"kind":"candidate","timestampMs":1798449774867,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449781382,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449801102,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“kind”: “候选”，“时间戳”: 1798449805436，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449806644,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449814786,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449815654，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449816763,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449819335，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449821996,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449825588，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449828144,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449829664,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449844328,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449859130，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[autoTrigger] 检测到选区clicks=1 distance=65 duration=1223ms button=1
+[激活诊断] {“kind”: “候选”，“时间戳”: 1798449860356，“操作”: “设置-隐藏-选择”，“窗口可见”: false}
+[main] 设置页置前阶段: selection-start-lowered {"isVisible":false,"isFocused":false,"isMinimized":false,"isAlwaysOnTop":false,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {"kind":"candidate","timestampMs":1798449860357,"action":"selection-button-hide","windowVisible":false}
+[macForeground] 记录源窗口bundleId=com.jetbrains.intellij pid=954 windowLocate=exact windowCount=10 windowMatched=true
+[激活诊断] {"kind":"candidate","timestampMs":1798449860490,"action":"selection-button-show-inactive","windowVisible":false}
+[捕获] macos-ax-addon操作=读取状态=未知已用时间=64回退=false窗口定位=精确窗口数量=10窗口匹配=true焦点=目标不匹配
+[捕获] macos-ax-addon操作=read状态=UNKNOWN已用时间=31毫秒回退=false窗口定位=精确窗口数量=10窗口匹配=true焦点=目标不匹配
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活-诊断] {“kind”: “候选”，“时间戳”: 1798449861103，“操作”: “选择-按钮-隐藏”，“窗口可见”: true}
+[激活诊断] {"kind":"candidate","timestampMs":1798449861115,"action":"popup-show-inactive","windowVisible":false}
+[捕获] 按钮-预取状态=空等待时间=0毫秒
+[捕获] 按钮-捕获-启动平台 = 达尔文copyFallback = true
+[捕获] 窗口激活结果=精确窗口数量=10匹配成功=true
+[捕获] macos-ax-addon操作=read状态=UNKNOWN已用时间=31毫秒回退=false窗口定位=精确窗口数量=10窗口匹配=true焦点=目标不匹配
+[捕获] macos-ax-addon操作 = 读取状态 = 未知的elapsedMs = 23个备用 = 错误的窗口区 = 精确的窗口区计数 = 10个窗口区匹配 = 真正的焦点 = 目标-不匹配
+[捕获] 应用程序激活后原生读取状态=未知激活方式=精确耗时=566毫秒
+[捕获] 激活后原生读取状态=未知已用时间=566毫秒
+[捕获] 复制开始平台=darwin超时毫秒=800
+[捕获] 复制快捷方式已发送尝试次数=1预期注册=true已用毫秒=829
+[捕获] 复制-事件eventObserved=true elapsedMs=829
+[捕获] 复制完成状态=文本文本长度=4已用毫秒=955
+[激活诊断] {"kind":"candidate","timestampMs":1798449862566,"action":"popup-show","windowVisible":true}
+[macForeground] 记录源应用bundleId=com.jetbrains.intellij pid=954
+[激活诊断] {"kind":"candidate","timestampMs":1798449888077,"action":"selection-button-hide","windowVisible":false}
+[内存] Electron工作集持续高于600 MiB:640 MiB [
+{pid: 3534, type: '浏览器', mib: 173 },
+{pid: 3544，键入: 'GPU'，mib: 67}，
+{pid: 3545, type: '实用工具', mib: 38 },
+{pid: 3550, type: 'Tab', mib: 99 },
+{pid: 3976，键入: 'Tab'，mib: 110}，
+{pid: 4057，键入: 'Tab'，mib: 152}
+]
+[弹出窗口] 隐藏原因=渲染器IPC
+[macForeground] 弹出框回退，无需应用响应，原因=弹出框获得焦点但应用未激活
+[激活诊断] {"kind":"candidate","timestampMs":1798449892331,"action":"popup-hide","windowVisible":true}
+[macForeground] 跳过交还：应用已不在最前，丢弃过期记录bundleId=com.jetbrains.intellij
+[main] 弹窗关闭后复核交还未确认,已释放设置页焦点保护
+[激活诊断] {"kind":"candidate","timestampMs":1798449899771,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449903294，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449905754,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449907529,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449908646，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449920291,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449923565,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449925664,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449927194,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449929342,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449939885，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449963244,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449965272,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449968660,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449971707，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449972993,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798449973660，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798449985137,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798450019952,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“kind”: “候选”，“时间戳”: 1798450021370，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798450022982,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798450024333,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450153627，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450155372，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450158966，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798450163305,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450166487，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450193991，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450202708，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450206851，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450237272，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450284507，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450285847，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450289808，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450291190，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450293035，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450294345，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450297628，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450299475，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450300828，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450303511，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450304426，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450304734，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450307202，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450309722，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450318659，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450344036，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450346676，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450347518，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450348385，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450349184，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450349986，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450359770，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450361853，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450363537，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450365062，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450366270，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450367251，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450379253，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450386721，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450388335，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450391068，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450392176，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450393138，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450423376，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450431936，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450435771，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450438318，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450441518，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450453637，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450462287，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450463187，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450466545，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450470905，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450543530，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450545045，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450546801，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450580358，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450583655，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450585756，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450587099，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450587805，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450590580，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450591425，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450591852，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450781823，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450835583，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450836916，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450925917，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450931100，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450931716，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450933641，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450934408，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450935449，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450945476，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450950539，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450951296，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450952412，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450953618，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450979528，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450988368，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450989680，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450990796，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798450993293，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451100257,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451119597，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451166192，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451170342,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451172906,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451173099,"action":"selection-button-hide","windowVisible":false}
+[autoTrigger] 检测到选区clicks=2 distance=0 duration=125ms button=1
+[激活诊断] {"kind":"candidate","timestampMs":1798451174800,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451176414，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451178031,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451178833,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451179756，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451180450,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451181308,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451182108，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451183084，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451186475，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451187506，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451188241，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451189615，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451190559，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451192639,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451193192，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451198589，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451201225，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451218376,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451223082,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451223276，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[autoTrigger] 检测到选区clicks=2 distance=0 duration=1ms button=1
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451223456，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[autoTrigger] 检测到选区clicks=2 distance=0 duration=1ms button=1
+[激活诊断] {"kind":"candidate","timestampMs":1798451224851,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451230774,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451232824,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451235199,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451237292,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451238277,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451242655,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451245689,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451247211,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451249028，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451249904，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451252127，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451253341，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451254643，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451256499，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451276460，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451280079，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451281177，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451287352，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451287593，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451288362，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451304075，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451309791，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451310641，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451311846，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451313061，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451314239，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451315711，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451317662，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451318747，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451319713，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451320560，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451322068，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451328600，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451413228，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451440803，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451444851，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451449066，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451450746，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451462621，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451464465，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451467731，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451469988，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451475895，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451531717，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451539885，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451542519，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451543963，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451544631，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451547862，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451549492，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451550281，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451551701，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451552791，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451554227，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[autoTrigger] 检测到选区clicks=1 distance=301 duration=1791ms button=1
+[main] 设置页置前阶段: selection-start-lowered {"isVisible":false,"isFocused":false,"isMinimized":false,"isAlwaysOnTop":false,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451556023，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451556038，“操作”: “选择-按钮-显示-非活动”，“窗口可见”: false}
+[Mac前景] 记录源窗口bundleId = com.Jetbrains.int ellij pid = 954窗口定位 = 精确窗口计数 = 12窗口匹配 = true
+[捕获] macos-ax-addon操作 = 读取状态 = 未知的延迟 = 91个备用 = 错误的窗口区 = 确切的窗口区计数 = 13个窗口区匹配 = 真正的焦点 = 目标-不匹配
+[捕获] macos-ax-addon操作 = 读取状态 = 未知的elapsedMs = 39个备用 = 错误的窗口区 = 确切的窗口区计数 = 13个窗口区匹配 = 真正的焦点 = 目标-不匹配
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451556765，“操作”: “选择按钮-隐藏”，“窗口可见”: true}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451556960，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451557150,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451557350,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451557516，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451558041，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451558728，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451560087，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451561926，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451562637，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451562861,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451564495，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451566203，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451566805，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451567580,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451570410,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451570588，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[自动触发] 检测到选区点击 = 2距离 = 0持续时间 = 87毫秒按钮 = 1
+[激活诊断] {"kind":"candidate","timestampMs":1798451576602,"action":"selection-button-hide","windowVisible":false}
+[自动触发] 检测到选区点击 = 1距离 = 1524持续时间 = 850毫秒按钮 = 1
+[main] 设置页置前阶段: selection-start-lowered {"isVisible":false,"isFocused":false,"isMinimized":false,"isAlwaysOnTop":false,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451577454，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451577486，“操作”: “选择-按钮-显示-非活动”，“窗口可见”: false}
+[macForeground] 记录源窗口bundleId=com.jetbrains.intellij pid=954 windowLocate=failed windowCount=12 windowMatched=false
+[捕获] macos-ax-addon操作=读取状态=未知已用时间=0回退=false窗口定位=失败窗口数量=0窗口匹配=false焦点=未知
+[捕获] macos-ax-addon操作=读取状态=未知已用时间=0回退=false窗口定位=失败窗口数量=0窗口匹配=false焦点=未知
+[激活诊断] {"kind":"candidate","timestampMs":1798451578628,"action":"selection-button-hide","windowVisible":true}
+[激活诊断] {"kind":"candidate","timestampMs":1798451579627,"action":"selection-button-hide","windowVisible":false}
+[autoTrigger] 检测到选区clicks=1 distance=180 duration=1045ms button=1
+[main] 设置页置前阶段: selection-start-lowered {"isVisible":false,"isFocused":false,"isMinimized":false,"isAlwaysOnTop":false,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {"kind":"candidate","timestampMs":1798451580674,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451580678,"action":"selection-button-show-inactive","windowVisible":false}
+[macForeground] 记录源窗口bundleId=com.jetbrains.intellij pid=954 windowLocate=exact windowCount=12 windowMatched=true
+[捕获] macos-ax-addon操作=读取状态=未知已用时长=60回退=false窗口定位=精确窗口数量=13匹配成功=true焦点=目标不匹配
+[捕获] macos-ax-addon操作 = 读取状态 = 未知的延迟 = 54个备用 = 错误的窗口区 = 确切的窗口区计数 = 13个窗口区匹配 = 真正的焦点 = 目标-不匹配
+[激活-诊断] {“kind”: “候选”，“时间戳”: 1798451581231，“操作”: “选择-按钮-隐藏”，“窗口可见”: true}
+[autoTrigger] 检测到选区clicks=1 distance=668 duration=666ms button=1
+[main] 设置页置前阶段: selection-start-lowered {"isVisible":false,"isFocused":false,"isMinimized":false,"isAlwaysOnTop":false,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {"kind":"candidate","timestampMs":1798451581900,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451581904,"action":"selection-button-show-inactive","windowVisible":false}
+[macForeground] 记录源窗口bundleId=com.jetbrains.intellij pid=954 windowLocate=exact windowCount=12 windowMatched=true
+[捕获] macos-ax-插件操作 = 读取状态 = 未知的延迟 = 29个备用 = 错误的窗口区 = 确切的窗口区计数 = 13个窗口区匹配 = 真正的焦点 = 目标-不匹配
+[捕获] macos-ax-插件操作 = 读取状态 = 未知的延迟 = 26个备用 = 错误的窗口区 = 精确的窗口区计数 = 13个窗口区匹配 = 真正的焦点 = 目标-不匹配
+[激活诊断] {"kind":"candidate","timestampMs":1798451583021,"action":"selection-button-hide","windowVisible":true}
+[激活诊断] {"kind":"candidate","timestampMs":1798451584020,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451584223,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451946344,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451948068,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451951204，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451952409,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451952967,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451956497,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451957711,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451959204,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451963111,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451964094,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451965310,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451965685,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451966744,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451966922，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[autoTrigger] 检测到选区clicks=2 distance=0 duration=82ms button=1
+[激活诊断] {"kind":"candidate","timestampMs":1798451968047,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451968376，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451968703,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451968900,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451969743,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451971227，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451971864,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451972201,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451973576,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451975759,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451975929,"action":"selection-button-hide","windowVisible":false}
+[autoTrigger] 检测到选区clicks=2 distance=0 duration=75ms button=1
+[激活诊断] {"kind":"candidate","timestampMs":1798451976899,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451977121,"action":"selection-button-hide","windowVisible":false}
+[autoTrigger] 检测到选区clicks=2 distance=0 duration=41ms button=1
+[激活诊断] {"kind":"candidate","timestampMs":1798451978722,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798451980530，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451982032,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451984873,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451986131,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451987746,"action":"selection-button-hide","windowVisible":false}
+[autoTrigger] 检测到选区clicks=1 distance=359 duration=673ms button=1
+[main] 设置页置前阶段: selection-start-lowered {"isVisible":false,"isFocused":false,"isMinimized":false,"isAlwaysOnTop":false,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {"kind":"candidate","timestampMs":1798451988422,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451988429,"action":"selection-button-show-inactive","windowVisible":false}
+[macForeground] 记录源窗口bundleId=com.jetbrains.intellij pid=954 windowLocate=exact windowCount=12 windowMatched=true
+[激活诊断] {"kind":"candidate","timestampMs":1798451988545,"action":"selection-button-hide","windowVisible":true}
+[捕获] macos-ax-addon操作 = 读取状态 = 未知的elapsedMs = 6备用 = 错误原因 = 中止
+[激活诊断] {"kind":"candidate","timestampMs":1798451988767,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798451990226,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798452205468，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452206818,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452222914,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452224439,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452225437,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798452225987，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452228224,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452229460,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452232860,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452244066,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452245418,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452246928,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452251599,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452252299,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798452252843，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+^C[selectionListener] 停止划词监听mode=button running=true pauseReasons=[shutdown]
+
+(基础) 翻译git :( 发布/2.0/V2.0.1) ✗ [激活诊断] {“kind”: “候选”，“时间戳”: 1798452252925，“操作”: “停靠演示-跳过-非活动”，“窗口可见”: false}
+^C
+（base）➜ translation git：（release/2.0/V2.0.1）✗ mvn clean package -Dmaven.test.skip=true -U
+（base）➜ translation git：(release/2.0/V2.0.1) ✗ npm run dev
+
+> selection-translator@0.1.0开发
+> node scripts/prepare-dev-native-dependencies.mjs && node scripts/prepare-dev-electron-plist.mjs && node scripts/build-macos-vision-ocr.mjs && node scripts/build-macos-ax-reader.mjs && node scripts/build-macos-window-helper.mjs && node scripts/build-macos-screen-capture.mjs && node scripts/build-macos-subtitle-audio.mjs && node scripts/build-windows-subtitle-audio.mjs && node scripts/build-linux-subtitle-audio.mjs && node scripts/generate-build-info.mjs --output build/build-info.json --allow-local-fallback && node --max-old-space-size=256 ./node_modules/electron-vite/bin/electron-vite.js开发
+
+[dev-native] 原生依赖已就绪 (arm64)，跳过重建
+[原生构建] 跳过macOS Vision OCR辅助程序（已最新）
+[原生构建] 跳过macOS AX阅读器辅助程序（已最新）
+[原生构建] 跳过macOS窗口辅助程序（已最新）
+[原生构建] 跳过macOS ScreenCaptureKit辅助工具（已最新）
+[原生构建] 跳过macOS实时字幕辅助文件（已最新）
+在非Win32平台上跳过Windows实时字幕辅助文件构建
+在非Linux平台上跳过Linux实时字幕辅助文件的构建
+已生成构建元数据：/Users/mac/E/github/translation/build/build-info.json（buildId本地开发）
+vite v5.4.21正在为开发构建SSR打包文件...
+✓ 363个模块已完成转换。
+[plugin:vite:reporter] [plugin vite:reporter]
+（！）/Users/mac/E/github/translation/src/main/ocrModelAssets.ts由 /Users/mac/E/github/translation/src/main/index.ts动态导入，但也被 /Users/mac/E/github/translation/src/main/optionalComponentService.ts静态导入，动态导入不会将该模块移至另一个代码块。
+
+out/main/chunks/documentAtomicFile-CcMWRtph.js 0.94 kB
+out/main/chunks/documentApprovedAssetParse-B1UWDMjA.js 0.97 kB
+out/main/documentApprovedAssetParseWorker.cjs 2.26 kB
+out/main/chunks/documentPdfFont-mmcvfHGu.js 2.27 kB
+out/main/chunks/documentApprovedAssetParseWorkerRunner-B6bRFWds.js 3.52 kB
+out/main/chunks/win7UpdateDriver-DbPcdowu.js 3.90 kB
+out/main/chunks/updateAvailability-CEyNuF0H.js 4.50 kB
+out/main/chunks/documentImageStacks-o9u7I97M.js 4.75 kB
+out/main/chunks/portableUpdater-kMgYPhs4.js 4.85 kB
+out/main/chunks/documentTranslation-DmtFjfFn.js 4.92 kB
+out/main/chunks/ocrDispatcher-2q4mDG3O.js 5.14 kB
+out/main/chunks/documentPackageShared-DWDHKF0g.js 5.40 kB
+out/main/chunks/documentApprovedExportService-C785_eXA.js 5.54 kB
+out/main/screenshotWindowWorker.cjs 7.80 kB
+out/main/chunks/documentPdfRuntime-1IJrRSQN.js 10.09 kB
+out/main/chunks/documentParserShared-D0wXQI01.js 11.29 kB
+out/main/chunks/tesseractOcr-HZo3PiMj.js 11.68 kB
+out/main/chunks/documentTypes-x96XubCW.js 12.58 kB
+out/main/chunks/documentTaskHistory-BGDkIZgI.js 12.68 kB
+out/main/chunks/documentApprovedResourceService-aS3thOWr.js 16.09 kB
+out/main/chunks/documentCompletion-DGZkwrzr.js 18.39 kB
+out/main/chunks/documentTranslationCache-BkvDeeEM.js 20.18 kB
+out/main/chunks/updateManager-BxLp7HUi.js 25.73 kB
+out/main/chunks/systemOcr-Roy5Zae9.js 26.59 kB
+out/main/chunks/documentWorkspaceTaskService-C2_ycYmu.js 39.78 kB
+out/main/chunks/documentWorkerSession-CxRrFQd5.js 40.18 kB
+out/main/chunks/documentWorkerTranslationRpc-BFaVTNFo.js 41.04 kB
+out/main/chunks/documentParser-VkglNKeT.js 51.75 kB
+out/main/documentWorker.cjs 52.18 kB
+out/main/chunks/documentTextParser-Cs0A31g4.js 63.79 kB
+out/main/chunks/documentPdfExport-DINj4UX0.js 92.83 kB
+out/main/chunks/documentTranslationPipeline-C7eEWBZx.js 103.12 kB
+out/main/chunks/documentPdfParser-DrZxywOx.js 174.93 kB
+out/main/chunks/updater-DQivPmLg.js 175.48 kB
+out/main/chunks/platformCompatibility-CaSnY1mC.js 376.54 kB
+out/main/index.js 1,691.95 kB
+✓ 1.48秒内构建完成
+
+成功构建Electron主进程
+
+-----
+
+vite v5.4.21正在为开发构建SSR打包文件...
+✓ 1个模块已转换。
+out/preload/index.js 41.27 KB
+✓ 内置24毫秒
+
+成功构建electron预加载文件
+
+-----
+
+Electron渲染进程的开发服务器正在以下地址运行：
+
+➜ 本地：http://localhost:5173/
+➜ 网络：使用 --host进行暴露
+
+启动Electron应用程序...
+
+[autoLaunch] 当前环境不写入自启动配置: 已跳过
+[激活诊断] {“kind”: “候选”，“时间戳”: 1798452262111，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[selectionListener] 模式切换为按钮模式=button运行=false暂停原因=[]
+[autoTrigger] 划词监听已启动
+[selectionListener] 划词监听已启动mode=button running=true pauseReasons=[]
+[激活诊断] {"kind":"candidate"，"timestamps":1798452262425，"action":"dock-presentation-skiped-inactive"，"windowVisible":true}
+[main] 设置页置前阶段: initial-launch-final {"isVisible":true,"isFocused":true,"isMinimized":false,"isAlwaysOnTop":true,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":true}
+[网络] 代理模式已应用：自定义
+[main] 启动完成autoTrigger = false triggerMode = button hotkey = Alt + 1 proxyMode = custom
+[激活诊断] {“kind”: “候选”，“时间戳”: 1798452262644，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[主] 设置-焦点-挂起源=窗口模糊应用程序处于激活状态=false已应用=true原因=已应用
+[激活诊断] {"kind":"candidate","timestampMs":1798452265332,"action":"selection-button-hide","windowVisible":false}
+2026-12-28 18:04:29.078 Electron[33223:1972128] 错误消息传递imkcfrunloopwakeuppreporting的马赫端口
+[main] settings-focus-suspend源=window-blur appActive=false applied=false reason=already-suspended
+[激活诊断] {"kind":"candidate","timestampMs":1798452269635,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452270132,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452271643,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452272340,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452276008,"action":"selection-button-hide","windowVisible":false}
+[translate] 成功,通道 = 钉钉翻译
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798452276463，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452281350,"action":"selection-button-hide","windowVisible":false}
+[autoTrigger] 检测到选区clicks=1 distance=89 duration=601ms button=1
+[激活诊断] {"kind":"candidate","timestampMs":1798452281955,"action":"settings-hidden-for-selection","windowVisible":false}
+[main] 设置页置前阶段: selection-start-lowered {"isVisible":false,"isFocused":false,"isMinimized":false,"isAlwaysOnTop":false,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {"kind":"candidate","timestampMs":1798452281955,"action":"selection-button-hide","windowVisible":false}
+[macForeground] 记录源窗口bundleId=com.alibaba.dingtalkmac pid=965 windowLocate=exact windowCount=1 windowMatched=true
+[激活诊断] {"kind":"candidate","timestampMs":1798452282081,"action":"selection-button-show-inactive","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452282093,"action":"selection-button-hide","windowVisible":true}
+[捕获] macos-ax-addon操作=读取状态=未知已用时间=52毫秒回退=false原因=已中止
+[激活诊断] {"kind":"candidate","timestampMs":1798452282491,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452282692,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452283515,"action":"selection-button-hide","windowVisible":false}
+[translate] 成功,通道 = 钉钉翻译
+[激活诊断] {"kind":"candidate","timestampMs":1798452283832,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452290335,"action":"selection-button-hide","windowVisible":false}
+[autoTrigger] 检测到选区clicks=1 distance=317 duration=772ms button=1
+[main] 设置页置前阶段: selection-start-lowered {"isVisible":false,"isFocused":false,"isMinimized":false,"isAlwaysOnTop":false,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {"kind":"candidate","timestampMs":1798452291110,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452291116,"action":"selection-button-show-inactive","windowVisible":false}
+[macForeground] 记录源窗口bundleId=com.alibaba.dingtalkmac pid=965 windowLocate=exact windowCount=1 windowMatched=true
+[捕获] macos-ax-addon操作=read状态=UNKNOWN已用时间=197回退=false窗口定位=精确窗口数量=1匹配成功=true焦点=目标不匹配
+[捕获] macos-ax-插件操作 = 读取状态 = 未知的elapsedMs = 177回退 = 错误的窗口区 = 精确的窗口区计数 = 1个窗口区匹配 = 真正的焦点 = 目标-不匹配
+[激活诊断] {"kind":"candidate","timestampMs":1798452291785,"action":"selection-button-hide","windowVisible":true}
+[autoTrigger] 检测到选区clicks=1 distance=286 duration=548ms button=1
+[main] 设置页置前阶段: selection-start-lowered {"isVisible":false,"isFocused":false,"isMinimized":false,"isAlwaysOnTop":false,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {"kind":"candidate","timestampMs":1798452292336,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452292342,"action":"selection-button-show-inactive","windowVisible":false}
+[macForeground] 记录源窗口bundleId=com.alibaba.dingtalkmac pid=965 windowLocate=exact windowCount=1 windowMatched=true
+[捕获] macos-ax-插件操作 = 读取状态 = 未知的elapsedMs = 226回退 = 错误的窗口区 = 精确的窗口区计数 = 1个窗口区匹配 = 真正的焦点 = 目标-不匹配
+[捕获] macos-ax-addon操作=读取状态=未知已用时间=184回退=false窗口定位=精确窗口数量=1匹配成功=true聚焦=目标不匹配
+[激活诊断] {"kind":"candidate","timestampMs":1798452293211,"action":"selection-button-hide","windowVisible":true}
+[自动触发] 检测到选区点击 = 1距离 = 329持续时间 = 664毫秒按钮 = 1
+[main] 设置页置前阶段: selection-start-lowered {"isVisible":false,"isFocused":false,"isMinimized":false,"isAlwaysOnTop":false,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":false}
+[main] settings-focus-suspend source=selection appActive=false applied=false reason=invisible
+[激活诊断] {"kind":"candidate","timestampMs":1798452293878,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {"kind":"candidate","timestampMs":1798452293884,"action":"selection-button-show-inactive","windowVisible":false}
+[macForeground] 记录源窗口bundleId=com.alibaba.dingtalkmac pid=965 windowLocate=exact windowCount=1 windowMatched=true
+[激活诊断] {"kind":"candidate","timestampMs":1798452294061,"action":"selection-button-hide","windowVisible":true}
+[捕获] macos-ax-addon操作 = 读取状态 = 未知的elapsedMs = 96备用 = 错误原因 = 中止
+[激活诊断] {"kind":"candidate","timestampMs":1798452294524,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“kind”: “候选”，“时间戳”: 1798452295637，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798452296568，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[translate] 成功,通道 = 钉钉翻译
+[激活诊断] {"kind":"candidate","timestampMs":1798452296910,"action":"selection-button-hide","windowVisible":false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798452301149，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798452301818，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798452302700，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798452303074，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+^C[selectionListener] 停止划词监听mode=button running=true pauseReasons=[shutdown]
+
+[激活诊断] {“kind”: “candle”，“timestamps”: 1798452303092，“action”: “dock-presentation-skiped-inactive”，“windowVisible”: false}
+（base）➜ translation git：(release/2.0/V2.0.1) ✗ ^C
+（base）➜ translation git：(release/2.0/V2.0.1) ✗ npm run dev
+
+> selection-translator@0.1.0开发
+> node scripts/prepare-dev-native-dependencies.mjs && node scripts/prepare-dev-electron-plist.mjs && node scripts/build-macos-vision-ocr.mjs && node scripts/build-macos-ax-reader.mjs && node scripts/build-macos-window-helper.mjs && node scripts/build-macos-screen-capture.mjs && node scripts/build-macos-subtitle-audio.mjs && node scripts/build-windows-subtitle-audio.mjs && node scripts/build-linux-subtitle-audio.mjs && node scripts/generate-build-info.mjs --output build/build-info.json --allow-local-fallback && node --max-old-space-size=256 ./node_modules/electron-vite/bin/electron-vite.js开发
+
+[dev-native] 原生依赖已就绪 (arm64)，跳过重建
+[原生构建] 跳过macOS Vision OCR辅助程序（已最新）
+[原生构建] 跳过macOS AX阅读器辅助程序（已最新）
+[原生构建] 跳过macOS窗口辅助程序（已最新）
+[原生构建] 跳过macOS ScreenCaptureKit辅助工具（已最新）
+[原生构建] 跳过macOS实时字幕辅助文件（已最新）
+在非Win32平台上跳过Windows实时字幕辅助文件构建
+在非Linux平台上跳过Linux实时字幕辅助文件的构建
+已生成构建元数据：/Users/mac/E/github/translation/build/build-info.json（buildId本地开发）
+vite v5.4.21正在为开发构建SSR打包文件...
+✓ 363个模块已完成转换。
+[plugin:vite:reporter] [plugin vite:reporter]
+（！）/Users/mac/E/github/translation/src/main/ocrModelAssets.ts由 /Users/mac/E/github/translation/src/main/index.ts动态导入，但也被 /Users/mac/E/github/translation/src/main/optionalComponentService.ts静态导入，动态导入不会将该模块移至另一个代码块。
+
+out/main/chunks/documentAtomicFile-CcMWRtph.js 0.94 kB
+out/main/chunks/documentApprovedAssetParse-B1UWDMjA.js 0.97 kB
+out/main/documentApprovedAssetParseWorker.cjs 2.26 kB
+out/main/chunks/documentPdfFont-mmcvfHGu.js 2.27 kB
+out/main/chunks/documentApprovedAssetParseWorkerRunner-B6bRFWds.js 3.52 kB
+out/main/chunks/win7UpdateDriver-DbPcdowu.js 3.90 kB
+out/main/chunks/updateAvailability-CEyNuF0H.js 4.50 kB
+out/main/chunks/documentImageStacks-o9u7I97M.js 4.75 kB
+out/main/chunks/portableUpdater-kMgYPhs4.js 4.85 kB
+out/main/chunks/documentTranslation-DmtFjfFn.js 4.92 kB
+out/main/chunks/ocrDispatcher-2q4mDG3O.js 5.14 kB
+out/main/chunks/documentPackageShared-DWDHKF0g.js 5.40 kB
+out/main/chunks/documentApprovedExportService-C785_eXA.js 5.54 kB
+out/main/screenshotWindowWorker.cjs 7.80 kB
+out/main/chunks/documentPdfRuntime-1IJrRSQN.js 10.09 kB
+out/main/chunks/documentParserShared-D0wXQI01.js 11.29 kB
+out/main/chunks/tesseractOcr-HZo3PiMj.js 11.68 kB
+out/main/chunks/documentTypes-x96XubCW.js 12.58 kB
+out/main/chunks/documentTaskHistory-BGDkIZgI.js 12.68 kB
+out/main/chunks/documentApprovedResourceService-aS3thOWr.js 16.09 kB
+out/main/chunks/documentCompletion-DGZkwrzr.js 18.39 kB
+out/main/chunks/documentTranslationCache-BkvDeeEM.js 20.18 kB
+out/main/chunks/updateManager-BxLp7HUi.js 25.73 kB
+out/main/chunks/systemOcr-Roy5Zae9.js 26.59 kB
+out/main/chunks/documentWorkspaceTaskService-C2_ycYmu.js 39.78 kB
+out/main/chunks/documentWorkerSession-CxRrFQd5.js 40.18 kB
+out/main/chunks/documentWorkerTranslationRpc-BFaVTNFo.js 41.04 kB
+out/main/chunks/documentParser-VkglNKeT.js 51.75 kB
+out/main/documentWorker.cjs 52.18 kB
+out/main/chunks/documentTextParser-Cs0A31g4.js 63.79 kB
+out/main/chunks/documentPdfExport-DINj4UX0.js 92.83 kB
+out/main/chunks/documentTranslationPipeline-C7eEWBZx.js 103.12 kB
+out/main/chunks/documentPdfParser-DrZxywOx.js 174.93 kB
+out/main/chunks/updater-DQivPmLg.js 175.48 kB
+out/main/chunks/platformCompatibility-CaSnY1mC.js 376.54 kB
+out/main/index.js 1,691.95 kB
+✓ 1.35秒内构建完成
+
+成功构建Electron主进程
+
+-----
+
+vite v5.4.21正在为开发构建SSR打包文件...
+✓ 1个模块已转换。
+out/preload/index.js 41.27 KB
+✓ 内置22毫秒
+
+成功构建electron预加载文件
+
+-----
+
+Electron渲染进程的开发服务器正在以下地址运行：
+
+➜ 本地：http://localhost:5173/
+➜ 网络：使用 --host进行暴露
+
+启动Electron应用程序...
+
+[autoLaunch] 当前环境不写入自启动配置: 已跳过
+[激活诊断] {"kind":"candidate","timestampMs":1798462410889,"action":"selection-button-hide","windowVisible":false}
+[selectionListener] 模式切换为按钮模式=button运行=false暂停原因=[]
+[autoTrigger] 划词监听已启动
+[selectionListener] 划词监听已启动mode=button running=true pauseReasons=[]
+[激活诊断] {“kind”: “candidate”，“timestamps”: 1798462411204，“action”: “dock-演示-跳过-非活动”，“windowVisible”: true}
+[main] 设置页置前阶段: initial-launch-final {"isVisible":true,"isFocused":true,"isMinimized":false,"isAlwaysOnTop":true,"bounds":{"x":414,"y":93,"width":900,"height":820},"appActive":true}
+[网络] 代理模式已应用：自定义
+[main] 启动完成autoTrigger = false triggerMode = button hotkey = Alt + 1 proxyMode = custom
+[激活诊断] {"kind":"candidate","timestampMs":1798462413677,"action":"selection-button-hide","windowVisible":false}
+[主] 设置-焦点-挂起源=窗口模糊应用程序处于激活状态=false已应用=true原因=已应用
+[autoTrigger] 设置窗口失焦发生在外部mousedown之后,保留当前划词起点
+[autoTrigger] 设置窗口失焦发生在外部mousedown之后,保留当前划词起点
+[激活诊断] {“种类”: “候选”，“时间戳”: 1798462415822，“操作”: “选择-按钮-隐藏”，“窗口可见”: false}
+

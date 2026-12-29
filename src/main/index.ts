@@ -50,6 +50,8 @@ import {
   captureSelection,
   captureSelectionByNativeOnly,
   captureSelectionAfterButtonClick,
+  captureFocusedInput,
+  replaceFocusedInput,
   PermissionError,
   checkAccessibilityPermission,
   hasScreenRecordingPermission,
@@ -119,14 +121,23 @@ import {
   showSelectionButton,
   hideSelectionButton,
   isSelectionButtonVisible,
-  isPointInsideSelectionButton
+  isPointInsideSelectionButton,
+  isPointInsideSelectionLanguagePicker,
+  isSelectionLanguagePickerVisible,
+  openSelectionLanguageMenu,
+  isSelectionLanguageMenuOpen,
+  showSelectionLanguagePicker,
+  isSelectionButtonWebContents,
+  updateSelectionLanguagePicker
 } from './selectionButton'
 import {
   resetAutoTriggerPointerState,
   startAutoTrigger,
-  stopAutoTrigger
+  stopAutoTrigger,
+  setTripleSpaceCallback
 } from './autoTrigger'
 import { SelectionListenerController } from './selectionListenerController'
+import { createExternalInputTranslation } from './externalInputTranslation'
 import { registerWindowControls } from './windowControls'
 import { createDeferredServiceAccess } from './ipc/deferredServiceAccess'
 import { registerSubtitleIpc } from './ipc/subtitleIpc'
@@ -718,14 +729,42 @@ const selectionCapture = new SelectionCaptureCoordinator(
   }
 )
 const selectionListenerController = new SelectionListenerController({
-  start: () => startAutoTrigger(
-    handleSelectionGesture,
-    handleSelectionPointerDown,
-    handleCopyShortcut,
-    handlePasteShortcut
+  start: (mode) => startAutoTrigger(
+    mode === 'hotkey' ? undefined : handleSelectionGesture,
+    mode === 'hotkey' ? undefined : handleSelectionPointerDown,
+    mode === 'hotkey' ? undefined : handleCopyShortcut,
+    mode === 'hotkey' ? undefined : handlePasteShortcut
   ),
   stop: () => stopAutoTrigger(),
-  log: (message) => console.warn(message)
+  log: (message) => console.warn(message),
+  alwaysRun: true
+})
+setTripleSpaceCallback(() => { void whenApplicationServicesReady(() => externalInputTranslation.run()) })
+const externalInputTranslation = createExternalInputTranslation({
+  capture: captureFocusedInput,
+  replace: replaceFocusedInput,
+  getSettings,
+  resolveLanguagePair,
+  getDingTalkCredentials: () => getDingTalkConfiguration().getCredentialsSnapshot(),
+  getAiApiKey: () => getAiConfiguration().getApiKey(),
+  translate,
+  // 原生点击早于菜单 IPC，须在胶囊显示前隐藏后台设置页；参数为锚点和语言，无返回值。@author zhenghq
+  showPicker: (anchor, targetLang) => { suppressSelectionActivationWindowGap(); suspendSettingsWindowForExternalSelection(); showSelectionLanguagePicker(anchor, targetLang) },
+  updatePicker: updateSelectionLanguagePicker,
+  warn: (message) => console.warn(message)
+})
+ipcMain.on('selection:language-picker:change', (event, value: unknown) => {
+  if (!isSelectionButtonWebContents(event.sender) || typeof value !== 'string') return
+  const targetLang = value.toLowerCase() === 'auto' ? 'auto' : value.toUpperCase()
+  if (targetLang !== 'auto' && !LANGUAGES.some((language) => language.code === targetLang)) return
+  void whenApplicationServicesReady(() => externalInputTranslation.changeTarget(targetLang))
+})
+/** 打开原生语言菜单前保护后台设置页，避免首次点击将其置前；参数为 IPC 事件，无返回值。@author zhenghq */
+ipcMain.on('selection:language-picker:open', (event) => {
+  if (!isSelectionButtonWebContents(event.sender)) return
+  suppressSelectionActivationWindowGap()
+  suspendSettingsWindowForExternalSelection()
+  openSelectionLanguageMenu((targetLang) => { void externalInputTranslation.changeTarget(targetLang) })
 })
 /** 辅助功能授权完成恢复的超时时间（毫秒）；超时后停止轮询，避免永久占用定时器。 */
 const ACCESSIBILITY_AUTHORIZATION_RECOVERY_TIMEOUT_MS = 5 * 60_000
@@ -3355,6 +3394,13 @@ function handleSelectionPointerDown(point: { x: number; y: number }, button = 1)
   const primaryButton = button === 1
   const ocrActive = selectionInteraction.snapshot().state === 'ocr-selecting' || isOcrSelectionVisible()
   const selectionButtonHit = isPointInsideSelectionButton(point)
+  if (primaryButton && isSelectionLanguagePickerVisible()) {
+    if (!isPointInsideSelectionLanguagePicker(point) && !isSelectionLanguageMenuOpen()) {
+      externalInputTranslation.dismiss()
+      hideSelectionButton()
+    }
+    return 'ignore'
+  }
   const popupHit = isPointInsidePopup(point)
   // 第二次从翻译弹窗点击“设置/翻译页面”时，设置页或阅读器窗口可能已经
   // 可见并与弹窗坐标区域重叠。全局 mousedown 会先于按钮 IPC 到达；若继续
@@ -3431,7 +3477,7 @@ function handleSelectionPointerDown(point: { x: number; y: number }, button = 1)
 }
 
 /**
- * 响应用户复制快捷键，立即取消待处理或正在进行的自动取词，避免覆盖用户剪贴板。
+ * 响应用户复制快捷键，取消自动取词以保护剪贴板，但保留语言胶囊。
  * @returns 无返回值。
  * @author zhenghq
  */
@@ -3439,12 +3485,12 @@ function handleCopyShortcut(): void {
   latestSelectionGesture += 1
   invalidateSelectionFlowWithFocusCleanup()
   selectionCapture.invalidate()
-  hideSelectionButton()
+  if (!isSelectionLanguagePickerVisible()) hideSelectionButton()
   releaseSelectionFocusLeaseIfIdle()
 }
 
 /**
- * 响应用户粘贴快捷键，立即取消待处理或正在进行的选区取词。
+ * 响应粘贴快捷键，取消选区取词但保留语言胶囊，避免译文回填误关。
  * @returns 无返回值。
  * @author zhenghq
  */
@@ -3452,7 +3498,7 @@ function handlePasteShortcut(): void {
   latestSelectionGesture += 1
   invalidateSelectionFlowWithFocusCleanup()
   selectionCapture.invalidate()
-  hideSelectionButton()
+  if (!isSelectionLanguagePickerVisible()) hideSelectionButton()
   releaseSelectionFocusLeaseIfIdle()
 }
 
@@ -5168,7 +5214,6 @@ async function translateRecognizedOcrResult(
   })
   return result
 }
-
 /**
  * 对 PNG 图片字节执行 OCR 识别与翻译，并复用现有多通道翻译管道。
  * @param imageBytes PNG 图片字节。

@@ -417,6 +417,34 @@
       "evidence": []
     },
     {
+      "name": "onTripleSpaceLanguagePickerShow",
+      "bindings": [
+        "on:selection:language-picker:show",
+        "removeListener:selection:language-picker:show"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "onTripleSpaceLanguagePickerUpdate",
+      "bindings": [
+        "on:selection:language-picker:update",
+        "removeListener:selection:language-picker:update"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
       "name": "onManualTranslateOpen",
       "bindings": [
         "on:manual-translate:open",
@@ -1463,6 +1491,19 @@
       "name": "translateSelection",
       "bindings": [
         "send:selection:translate"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "changeTripleSpaceTargetLanguage",
+      "bindings": [
+        "send:selection:language-picker:change"
       ],
       "feature": "selection",
       "platforms": {
@@ -2697,6 +2738,33 @@
         "linux": "pending"
       },
       "evidence": []
+    },
+    {
+      "name": "onSelectionButtonShow",
+      "bindings": [
+        "on:selection:button:show",
+        "removeListener:selection:button:show"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
+    },
+    {
+      "name": "openTripleSpaceLanguageMenu",
+      "bindings": [
+        "send:selection:language-picker:open"
+      ],
+      "feature": "selection",
+      "platforms": {
+        "mac": "pending",
+        "windows": "pending",
+        "linux": "pending"
+      },
+      "evidence": []
     }
   ],
   "preloadExports": [
@@ -2951,7 +3019,15 @@
     "send:window:minimize",
     "send:window:toggle-maximize",
     "sendSync:app:get-win7-compatibility",
-    "sendSync:i18n:get-current-locale"
+    "sendSync:i18n:get-current-locale",
+    "send:selection:language-picker:change",
+    "on:selection:language-picker:show",
+    "removeListener:selection:language-picker:show",
+    "on:selection:language-picker:update",
+    "removeListener:selection:language-picker:update",
+    "on:selection:button:show",
+    "removeListener:selection:button:show",
+    "send:selection:language-picker:open"
   ],
   "pages": [
     {

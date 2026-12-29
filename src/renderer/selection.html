@@ -15,6 +15,11 @@
   </head>
   <body>
     <button id="translate" data-i18n-attr="title:selection.translateSelected;aria-label:selection.translateSelected" title="Translate selected text" aria-label="Translate selected text">译</button>
+    <div id="triple-space-language-picker" class="triple-space-language-picker" hidden>
+      <label for="triple-space-target-language" data-i18n="selection.translateTo">Translate to</label>
+      <select id="triple-space-target-language" data-i18n-attr="aria-label:menu.targetLanguage;title:menu.targetLanguage" aria-label="Target language" title="Target language"></select>
+      <span id="triple-space-translation-status" role="status" aria-live="polite"></span>
+    </div>
     <main id="ocr-overlay" class="ocr-overlay" data-i18n-attr="aria-label:selection.ocrCapture" aria-label="OCR screenshot capture" hidden>
       <canvas id="ocr-snapshot" class="ocr-snapshot" width="0" height="0" aria-hidden="true" hidden></canvas>
       <div id="ocr-spotlight-mask" class="ocr-spotlight-mask" aria-hidden="true"></div>

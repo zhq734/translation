@@ -54,6 +54,7 @@ function compile(source, output, architecture, extraArguments) {
     '-framework', 'ApplicationServices',
     '-framework', 'CoreGraphics',
     '-framework', 'Foundation',
+    '-framework', 'AppKit',
     '-o', output
   ], { stdio: 'inherit' })
   return result.status === 0

@@ -904,6 +904,32 @@ const api: Api = {
   translateSelection() {
     ipcRenderer.send('selection:translate')
   },
+  /** 订阅划词译按钮显示事件；参数为回调，返回取消订阅方法。@author zhenghq */
+  onSelectionButtonShow(callback: () => void) {
+    const listener = (): void => callback()
+    ipcRenderer.on('selection:button:show', listener)
+    return () => ipcRenderer.removeListener('selection:button:show', listener)
+  },
+  /** 订阅外部输入框语言选择器打开事件；参数为回调，返回取消订阅方法。@author zhenghq */
+  onTripleSpaceLanguagePickerShow(callback: (targetLang: string) => void) {
+    const listener = (_event: unknown, targetLang: string): void => callback(targetLang)
+    ipcRenderer.on('selection:language-picker:show', listener)
+    return () => ipcRenderer.removeListener('selection:language-picker:show', listener)
+  },
+  /** 订阅外部输入框翻译状态；参数为回调，返回取消订阅方法。@author zhenghq */
+  onTripleSpaceLanguagePickerUpdate(callback: (payload: { targetLang: string; loading?: boolean; translation?: string; error?: string }) => void) {
+    const listener = (_event: unknown, payload: { targetLang: string; loading?: boolean; translation?: string; error?: string }): void => callback(payload)
+    ipcRenderer.on('selection:language-picker:update', listener)
+    return () => ipcRenderer.removeListener('selection:language-picker:update', listener)
+  },
+  /** 发送经主进程校验的目标语言变化；参数为目标语言，无返回值。@author zhenghq */
+  changeTripleSpaceTargetLanguage(targetLang: string) {
+    ipcRenderer.send('selection:language-picker:change', targetLang)
+  },
+  /** 打开三击空格原生语言菜单；无参数，无返回值。@author zhenghq */
+  openTripleSpaceLanguageMenu() {
+    ipcRenderer.send('selection:language-picker:open')
+  },
   /**
    * 请求主进程打开 OCR 框选窗口。
    * @returns 无返回值。

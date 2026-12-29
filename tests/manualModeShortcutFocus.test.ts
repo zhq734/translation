@@ -62,12 +62,12 @@ test('preload 与共享类型应暴露划词模式通知', () => {
 })
 
 test('回车提示文案应覆盖两种提交方式', () => {
-  assert.equal(tForTest('zh-CN', 'popup.manualHint'), 'Enter / ⌘+Ctrl + Enter 翻译')
-  assert.equal(tForTest('en-US', 'popup.manualHint'), 'Enter / ⌘+Ctrl + Enter to translate')
+  assert.equal(tForTest('zh-CN', 'popup.manualHint'), '三击空格 / Enter / ⌘+Ctrl + Enter 翻译')
+  assert.equal(tForTest('en-US', 'popup.manualHint'), 'Triple-space / Enter / ⌘+Ctrl + Enter to translate')
   const zh = readFileSync('src/shared/i18n/catalog.zh-CN.base.ts', 'utf8')
   const en = readFileSync('src/shared/i18n/catalog.en-US.base.ts', 'utf8')
-  assert.match(zh, /'popup\.manualHint': 'Enter \/ ⌘\+Ctrl \+ Enter 翻译'/u)
-  assert.match(en, /'popup\.manualHint': 'Enter \/ ⌘\+Ctrl \+ Enter to translate'/u)
+  assert.match(zh, /'popup\.manualHint': '三击空格 \/ Enter \/ ⌘\+Ctrl \+ Enter 翻译'/u)
+  assert.match(en, /'popup\.manualHint': 'Triple-space \/ Enter \/ ⌘\+Ctrl \+ Enter to translate'/u)
   const manualHintTag = html.match(/<span id="manual-hint"[^>]*>([^<]*)</u)?.[1] ?? ''
   assert.match(manualHintTag, /Enter/u)
 })

@@ -47,7 +47,7 @@ test('主进程应在初始化全局监听前提示 DMG 启动风险，并由第
   assert.ok(warningIndex >= 0 && warningIndex < applyListenerIndex)
   assert.match(
     source,
-    /new SelectionListenerController\(\{[\s\S]*?start:\s*\(\)\s*=>\s*startAutoTrigger\(/u
+    /new SelectionListenerController\(\{[\s\S]*?start:\s*\(mode\)\s*=>\s*startAutoTrigger\(/u
   )
   assert.ok(initializationIndex >= 0)
   assert.doesNotMatch(source, /function showTrayMenu\(\): void/u)

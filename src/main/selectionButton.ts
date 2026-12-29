@@ -1,16 +1,23 @@
-import { BrowserWindow, screen } from 'electron'
+import { BrowserWindow, Menu, screen } from 'electron'
 import { join } from 'node:path'
 import { ALL_WORKSPACES_VISIBILITY_OPTIONS } from './windowWorkspaceVisibility'
 import { logCandidateProbe } from '../shared/activateDiagnostics'
 import { isWindows7CompatibilityRuntime } from './platformCompatibility'
+import type { WindowBounds } from '../shared/macosWindowSnapshot'
+import { LANGUAGES, langLabel } from '../shared/langs'
+import { getMainMessageTranslator, translateMain } from './messages'
 
 const BUTTON_SIZE = 36
+const LANGUAGE_PICKER_SIZE = { width: 148, height: 34 }
 const EDGE_GAP = 8
 
 let win: BrowserWindow | null = null
 let selectionButtonFactory: (() => BrowserWindow) | null = null
 let rendererReady = false
 let pendingAnchor: { x: number; y: number } | null = null
+let languagePickerVisible = false
+let languageMenuOpen = false
+let pendingLanguagePicker: { anchor: WindowBounds; targetLang: string } | null = null
 /**
  * 选区按钮自身隐藏时的内部窗口通知回调。
  *
@@ -52,7 +59,9 @@ function showReadySelectionButton(anchor: { x: number; y: number }): void {
     Math.min(preferredY, workArea.y + workArea.height - BUTTON_SIZE - EDGE_GAP)
   )
 
+  win.setSize(BUTTON_SIZE, BUTTON_SIZE)
   win.setPosition(Math.round(x), Math.round(y))
+  win.webContents.send('selection:button:show')
   logCandidateProbe('selection-button-show-inactive', win.isVisible())
   win.showInactive()
   win.setAlwaysOnTop(true, 'pop-up-menu')
@@ -120,7 +129,8 @@ export function createSelectionButton(
   win.setVisibleOnAllWorkspaces(true, ALL_WORKSPACES_VISIBILITY_OPTIONS)
   win.webContents.once('did-finish-load', () => {
     rendererReady = true
-    if (pendingAnchor) showReadySelectionButton(pendingAnchor)
+    if (pendingLanguagePicker) showSelectionLanguagePicker(pendingLanguagePicker.anchor, pendingLanguagePicker.targetLang)
+    else if (pendingAnchor) showReadySelectionButton(pendingAnchor)
   })
   win.on('closed', () => {
     win = null
@@ -151,7 +161,45 @@ export function showSelectionButton(anchor: { x: number; y: number }): void {
   if (!win) selectionButtonFactory?.()
   if (!win) return
   pendingAnchor = anchor
+  pendingLanguagePicker = null
+  languagePickerVisible = false
   showReadySelectionButton(anchor)
+}
+
+/** 在输入区域左上方显示目标语言选择器；参数为锚点坐标，无返回值。@author zhenghq */
+export function showSelectionLanguagePicker(anchor: WindowBounds, targetLang: string): void {
+  if (pendingLanguagePicker?.anchor !== anchor || pendingLanguagePicker.targetLang !== targetLang) {
+    pendingLanguagePicker = { anchor, targetLang }
+  }
+  pendingAnchor = null
+  if (!win) selectionButtonFactory?.()
+  if (!win || !rendererReady) return
+  pendingAnchor = null
+  languagePickerVisible = true
+  const display = screen.getDisplayNearestPoint(anchor)
+  const area = display.workArea
+  const preferredX = anchor.x
+  const aboveY = anchor.y - LANGUAGE_PICKER_SIZE.height - EDGE_GAP
+  const preferredY = aboveY >= area.y + EDGE_GAP ? aboveY : anchor.y + anchor.height + EDGE_GAP
+  const x = Math.max(area.x + EDGE_GAP, Math.min(preferredX, area.x + area.width - LANGUAGE_PICKER_SIZE.width - EDGE_GAP))
+  const y = Math.max(area.y + EDGE_GAP, Math.min(preferredY, area.y + area.height - LANGUAGE_PICKER_SIZE.height - EDGE_GAP))
+  win.setBounds({ x: Math.round(x), y: Math.round(y), ...LANGUAGE_PICKER_SIZE })
+  win.webContents.send('selection:language-picker:show', targetLang)
+  win.showInactive()
+  win.setAlwaysOnTop(true, 'pop-up-menu')
+  win.moveTop()
+}
+
+/** 更新目标语言浮层的状态；参数为轻量状态负载，无返回值。@author zhenghq */
+export function updateSelectionLanguagePicker(payload: { targetLang: string; loading?: boolean; translation?: string; error?: string }): void {
+  if (!rendererReady && win) {
+    const pending = pendingLanguagePicker
+    win.webContents.once('did-finish-load', () => {
+      if (pending && pending === pendingLanguagePicker) updateSelectionLanguagePicker(payload)
+    })
+    return
+  }
+  if (win && !win.isDestroyed()) win.webContents.send('selection:language-picker:update', payload)
 }
 
 /**
@@ -172,6 +220,8 @@ export function configureSelectionButton(preloadPath: string, onInternalWindowHi
  */
 export function hideSelectionButton(): void {
   pendingAnchor = null
+  pendingLanguagePicker = null
+  languagePickerVisible = false
   const wasVisible = Boolean(win?.isVisible())
   logCandidateProbe('selection-button-hide', wasVisible)
   win?.hide()
@@ -192,6 +242,11 @@ export function isSelectionButtonVisible(): boolean {
   return Boolean(win?.isVisible())
 }
 
+/** 判断 IPC 是否来自选区按钮窗口；参数为发送方，返回是否可信。@author zhenghq */
+export function isSelectionButtonWebContents(sender: Electron.WebContents): boolean {
+  return Boolean(win && !win.isDestroyed() && win.webContents === sender)
+}
+
 /**
  * 判断指定屏幕坐标是否位于“译”图标窗口内部。
  * @param point 待判断的屏幕坐标。
@@ -205,4 +260,33 @@ export function isPointInsideSelectionButton(point: { x: number; y: number }): b
     point.x <= bounds.x + bounds.width &&
     point.y >= bounds.y &&
     point.y <= bounds.y + bounds.height
+}
+
+/** 判断坐标是否位于目标语言选择器内；参数为屏幕坐标，返回命中状态。@author zhenghq */
+export function isPointInsideSelectionLanguagePicker(point: { x: number; y: number }): boolean {
+  if (!languagePickerVisible || !win?.isVisible()) return false
+  const bounds = win.getBounds()
+  return point.x >= bounds.x && point.x <= bounds.x + bounds.width &&
+    point.y >= bounds.y && point.y <= bounds.y + bounds.height
+}
+
+/** 返回目标语言选择器是否可见；无参数，返回可见状态。@author zhenghq */
+export function isSelectionLanguagePickerVisible(): boolean {
+  return languagePickerVisible && Boolean(win?.isVisible())
+}
+
+/** 打开原生语言菜单，不要求图标窗口抢焦点；参数为菜单项，无返回值。@author zhenghq */
+export function openSelectionLanguageMenu(changeTarget: (targetLang: string) => void): void {
+  if (!win || !languagePickerVisible || languageMenuOpen) return
+  languageMenuOpen = true
+  const items = [{ code: 'auto', label: translateMain('popup.autoBilingual') }, ...LANGUAGES.map(({ code }) => ({
+    code, label: langLabel(code, getMainMessageTranslator())
+  }))]
+  Menu.buildFromTemplate(items.map(({ code, label }) => ({ label, click: () => changeTarget(code) })))
+    .popup({ window: win, callback: () => { languageMenuOpen = false } })
+}
+
+/** 判断原生菜单是否正在消费点击；无参数，返回打开状态。@author zhenghq */
+export function isSelectionLanguageMenuOpen(): boolean {
+  return languageMenuOpen
 }

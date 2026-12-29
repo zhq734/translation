@@ -1,4 +1,4 @@
-import { clipboard, systemPreferences } from 'electron'
+import { clipboard, screen, systemPreferences } from 'electron'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { uIOhook, UiohookKey } from './uiohookRuntime'
@@ -54,6 +54,8 @@ import {
 import type { SelectionCaptureOutcome, CaptureDiagnosticLevel, SelectionFailureReason } from '../shared/selectionCaptureCoordinator'
 import type { SelectionCaptureContext } from '../shared/selectionCaptureCoordinator'
 import type { FrontmostWindowSnapshot } from '../shared/macosWindowSnapshot'
+import type { WindowBounds } from '../shared/macosWindowSnapshot'
+import { createWindowsForegroundTracker } from './windowsForeground'
 import {
   activateMacosApplication,
   activateMacosApplicationAndConfirmWindow,
@@ -1095,6 +1097,126 @@ export async function simulateCopy(targetPid?: number): Promise<void> {
       throw new PermissionError(translateMain('capture.error.accessibilityPermissionRequired'))
     }
     throw new Error(translateMain('capture.error.copySimulationFailed', { message: msg }))
+  }
+}
+
+/**
+ * 读取当前外部输入控件的全部文本，并恢复用户原有剪贴板内容。
+ * @returns 输入控件文本与真实边界；无法确认控件时抛错，绝不使用鼠标位置冒充。
+ * @author zhenghq
+ */
+export async function captureFocusedInput(): Promise<{ text: string; bounds: WindowBounds | null }> {
+  // 全局 keydown 先于第三次空格写入到达；先让源控件消费按键，再读取或全选。
+  await sleep(80)
+  focusedInputWindow.remember()
+  focusedInputSnapshot = await readFocusedInput()
+  if (!focusedInputSnapshot) throw new Error('Cannot identify editable source input; original content preserved')
+  if (focusedInputSnapshot?.text !== undefined) {
+    return { text: focusedInputSnapshot.text.replace(/ {3}$/u, ''), bounds: focusedInputSnapshot.bounds }
+  }
+  const originalImage = clipboard.readImage()
+  const hadImage = !originalImage.isEmpty()
+  const originalText = clipboard.readText()
+  const sentinel = `__selection_translator_triple_space_${Date.now()}__`
+  try {
+    clipboard.clear()
+    clipboard.writeText(sentinel)
+    uIOhook.keyTap(UiohookKey.A, process.platform === 'darwin' ? [UiohookKey.Meta] : [UiohookKey.Ctrl])
+    await sleep(40)
+    const copy = copyShortcutGuard.expectSyntheticCopyShortcut()
+    try {
+      uIOhook.keyTap(UiohookKey.C, process.platform === 'darwin' ? [UiohookKey.Meta] : [UiohookKey.Ctrl])
+    } finally {
+      await copy.finish()
+    }
+    const startedAt = Date.now()
+    while (Date.now() - startedAt < 900) {
+      const text = clipboard.readText()
+      if (text !== sentinel) return { text: text.replace(/ {3}$/u, ''), bounds: focusedInputSnapshot?.bounds ?? null }
+      await sleep(40)
+    }
+    return { text: '', bounds: focusedInputSnapshot?.bounds ?? null }
+  } finally {
+    // 复制不应让原文在整个网络请求期间保持全选，迟到空格会直接覆盖选区。
+    try {
+      uIOhook.keyTap(UiohookKey.ArrowRight)
+    } finally {
+      if (hadImage) clipboard.writeImage(originalImage)
+      else clipboard.writeText(originalText)
+    }
+  }
+}
+
+/**
+ * 将译文粘贴到当前外部输入控件，并恢复用户原有剪贴板内容。
+ * @param text 要粘贴的译文。
+ * @param isCurrent 判断翻译会话是否仍有效，失效时取消回填。
+ * @returns 粘贴注入完成后的 Promise。
+ * @author zhenghq
+ */
+export async function replaceFocusedInput(text: string, isCurrent: () => boolean = () => true): Promise<void> {
+  if (!isCurrent()) return
+  if (!focusedInputSnapshot) throw new Error('Cannot identify source input; original content preserved')
+  if (focusedInputSnapshot?.pid && process.platform === 'darwin') {
+    if (!await activateMacosApplication(focusedInputSnapshot.pid)) throw new Error('Cannot focus source input')
+  } else if (process.platform === 'win32') {
+    if (!focusedInputWindow.restore()) throw new Error('Cannot focus source input')
+    focusedInputWindow.remember()
+  }
+  await sleep(80)
+  const focused = await readFocusedInput()
+  if (!isCurrent()) return
+  if (focusedInputSnapshot && (!focused || focused.pid !== focusedInputSnapshot.pid ||
+      JSON.stringify(focused.bounds) !== JSON.stringify(focusedInputSnapshot.bounds) ||
+      (focusedInputSnapshot.text !== undefined && focused.text !== focusedInputSnapshot.text))) {
+    throw new Error('Source input changed; original content preserved')
+  }
+  const originalImage = clipboard.readImage()
+  const hadImage = !originalImage.isEmpty()
+  const originalText = clipboard.readText()
+  try {
+    uIOhook.keyTap(UiohookKey.A, process.platform === 'darwin' ? [UiohookKey.Meta] : [UiohookKey.Ctrl])
+    await sleep(40)
+    if (!isCurrent()) {
+      uIOhook.keyTap(UiohookKey.ArrowRight)
+      return
+    }
+    clipboard.writeText(text)
+    uIOhook.keyTap(UiohookKey.V, process.platform === 'darwin' ? [UiohookKey.Meta] : [UiohookKey.Ctrl])
+    await sleep(180)
+    if (focusedInputSnapshot) focusedInputSnapshot.text = text
+  } finally {
+    if (hadImage) clipboard.writeImage(originalImage)
+    else clipboard.writeText(originalText)
+  }
+}
+
+/** 当前三击会话的源输入快照；只在内存保存，防止语言切换向其它控件回填。 */
+let focusedInputSnapshot: { pid: number; bounds: WindowBounds; text?: string } | null = null
+const focusedInputWindow = createWindowsForegroundTracker({ platform: process.platform })
+
+/** 通过现有原生 helper 只读获取焦点输入区域；无参数，返回快照或 null。@author zhenghq */
+async function readFocusedInput(): Promise<typeof focusedInputSnapshot> {
+  const helper = process.platform === 'darwin'
+    ? resolveMacosAxReaderPath({ resourcesPath: process.resourcesPath })
+    : process.platform === 'win32' ? resolveWindowsUiaReaderPath(process.resourcesPath) : null
+  if (!helper) return null
+  try {
+    const { stdout } = await execFileP(helper, ['--focused-input'], { timeout: 1200 })
+    const value = JSON.parse(stdout)
+    const bounds = value?.bounds
+    if (!Number.isInteger(value?.pid) || value.pid <= 0 || value.pid === process.pid) return null
+    if (!bounds && process.platform === 'darwin') warmChromiumAccessibility(undefined, value.pid)
+    if (!bounds || !['x', 'y', 'width', 'height'].every((key) => typeof bounds[key] === 'number' && Number.isFinite(bounds[key])) ||
+        bounds.width <= 0 || bounds.height <= 0) return null
+    const rectangle = { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }
+    return {
+      pid: value.pid,
+      bounds: process.platform === 'win32' ? screen.screenToDipRect(null, rectangle) : rectangle,
+      text: typeof value.text === 'string' ? value.text : undefined
+    }
+  } catch {
+    return null
   }
 }
 

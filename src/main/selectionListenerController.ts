@@ -6,11 +6,13 @@ export type SelectionListenerPauseReason = 'ocr' | 'screenshot-toast' | 'shutdow
 /** 监听控制器依赖。 */
 export interface SelectionListenerControllerOptions {
   /** 按当前回调配置启动 uIOhook。 */
-  start: () => boolean
+  start: (mode?: TriggerMode) => boolean
   /** 停止 uIOhook 并解除回调。 */
   stop: () => void
   /** 记录监听状态诊断信息。 */
   log?: (message: string) => void
+  /** 即使划词模式为 hotkey 也保持键盘钩子，用于全局三击空格。 */
+  alwaysRun?: boolean
 }
 
 /**
@@ -75,7 +77,7 @@ export class SelectionListenerController {
    * @author zhenghq
    */
   refresh(): void {
-    const shouldRun = this.mode !== 'hotkey' && this.pauseReasons.size === 0
+    const shouldRun = (this.options.alwaysRun || this.mode !== 'hotkey') && this.pauseReasons.size === 0
     if (shouldRun) {
       // 已运行时保持幂等；启动失败时 running 为 false，后续 refresh 会重新尝试。
       if (!this.running) this.start()
@@ -134,7 +136,7 @@ export class SelectionListenerController {
    * @author zhenghq
    */
   private start(): void {
-    const started = this.options.start()
+    const started = this.options.start(this.mode)
     this.running = started
     this.logState(started ? '划词监听已启动' : '划词监听启动失败')
     if (!started) this.options.log?.('[selectionListener] 全局划词监听启动失败，后续 refresh 可重试')

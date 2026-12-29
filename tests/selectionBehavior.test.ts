@@ -332,6 +332,17 @@ test('内部模拟复制观测结果应能区分事件到达与等待超时', as
   assert.equal(await timedOutExpectation.finish(), false)
 })
 
+test('迟到的用户复制不得被旧的内部复制观测吞掉', async () => {
+  const guard = new CopyShortcutGuard()
+  const expectation = guard.expectSyntheticCopyShortcut()
+
+  await new Promise((resolve) => setTimeout(resolve, 140))
+
+  assert.equal(guard.observeCopyShortcut(), true)
+  assert.equal(guard.hasExternalCopySince(0), true)
+  assert.equal(await expectation.finish(), false)
+})
+
 test('剪贴板已变为非内部捕获文本时不得恢复旧内容', () => {
   const sentinel = '__sentinel__'
 
@@ -698,7 +709,7 @@ test('按钮模式应在划词阶段只读预取文字，点击“译”按钮�
   assert.match(translateSource, /selectionInteraction\.isCurrent\(interactionToken\)/u)
   assert.match(
     source,
-    /startAutoTrigger\(\s*handleSelectionGesture,\s*handleSelectionPointerDown,\s*handleCopyShortcut,\s*handlePasteShortcut\s*\)/u
+    /startAutoTrigger\(\s*mode === 'hotkey' \? undefined : handleSelectionGesture,\s*mode === 'hotkey' \? undefined : handleSelectionPointerDown,\s*mode === 'hotkey' \? undefined : handleCopyShortcut,\s*mode === 'hotkey' \? undefined : handlePasteShortcut\s*\)/u
   )
 })
 
@@ -866,7 +877,7 @@ test('用户复制或粘贴时主进程应立即取消待处理或正在进行�
 
   assert.match(
     source,
-    /startAutoTrigger\(\s*handleSelectionGesture,\s*handleSelectionPointerDown,\s*handleCopyShortcut,\s*handlePasteShortcut\s*\)/u
+    /startAutoTrigger\(\s*mode === 'hotkey' \? undefined : handleSelectionGesture,\s*mode === 'hotkey' \? undefined : handleSelectionPointerDown,\s*mode === 'hotkey' \? undefined : handleCopyShortcut,\s*mode === 'hotkey' \? undefined : handlePasteShortcut\s*\)/u
   )
   assert.match(
     source,
@@ -1377,7 +1388,7 @@ test('划词监听启动失败应记录可诊断日志，避免手势失效时�
   assert.match(applySource, /selectionListenerController\.setMode\(getSettings\(\)\.triggerMode\)/u)
   assert.match(applySource, /!selectionListenerController\.isRunning\(\)/u)
   assert.match(applySource, /console\.warn/u)
-  assert.match(controllerSource, /const started = this\.options\.start\(\)/u)
+  assert.match(controllerSource, /const started = this\.options\.start\(this\.mode\)/u)
   assert.match(controllerSource, /this\.running = started/u)
   assert.match(controllerSource, /后续 refresh 可重试/u)
 })

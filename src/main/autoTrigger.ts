@@ -23,6 +23,7 @@ import {
   type AutoTriggerHook,
   type AutoTriggerHookListeners
 } from './autoTriggerLifecycle'
+import { observeTripleSpace, type TripleSpaceState } from '../shared/tripleSpaceTrigger'
 
 export interface AutoTriggerOptions {
   /** 最小拖动距离（像素），低于此值视为点击而非划词。 */
@@ -68,12 +69,15 @@ export type PointerDownCallback = (
 ) => PointerDownResult
 type CopyShortcutCallback = () => void
 type PasteShortcutCallback = () => void
+type TripleSpaceCallback = () => void
 
 let running = false
 let callback: SelectionCallback | null = null
 let pointerDownCallback: PointerDownCallback | null = null
 let copyShortcutCallback: CopyShortcutCallback | null = null
 let pasteShortcutCallback: PasteShortcutCallback | null = null
+let tripleSpaceCallback: TripleSpaceCallback | null = null
+let configuredTripleSpaceCallback: TripleSpaceCallback | null = null
 
 let downAt: MouseSample | null = null
 let modifiersHeld = false
@@ -81,6 +85,7 @@ let modifiersHeld = false
 let lastPrimaryMouseUp: PrimaryClickSample | null = null
 // 只在 mouseup 异常分支输出，用于排查修饰键残留导致的划词失效，不产生高频日志。
 let lastModifierText = 'none'
+let tripleSpaceState: TripleSpaceState = { count: 0, lastAt: 0 }
 
 /** 返回当前全局钩子实例的最小生命周期接口。 */
 const autoTriggerHook = uIOhook as unknown as AutoTriggerHook
@@ -219,6 +224,15 @@ function onMouseUp(e: MouseSample): void {
  * @author zhenghq
  */
 function onKeyDown(e: KeyboardSample): void {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
+    tripleSpaceState = { count: 0, lastAt: 0 }
+  }
+  const observed = observeTripleSpace(tripleSpaceState, e.keycode, UiohookKey.Space, Date.now())
+  tripleSpaceState = observed.state
+  if (observed.triggered && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+    tripleSpaceCallback?.()
+    return
+  }
   const hasPrimaryModifier = e.ctrlKey || e.metaKey
   if (!hasPrimaryModifier || e.altKey || e.shiftKey) return
   if (e.keycode === UiohookKey.C) {
@@ -263,6 +277,14 @@ function clearAutoTriggerCallbacks(): void {
   pointerDownCallback = null
   copyShortcutCallback = null
   pasteShortcutCallback = null
+  tripleSpaceCallback = null
+  tripleSpaceState = { count: 0, lastAt: 0 }
+}
+
+/** 配置全局三击空格回调；下次启动全局钩子时自动挂接。@author zhenghq */
+export function setTripleSpaceCallback(callback: TripleSpaceCallback | null): void {
+  configuredTripleSpaceCallback = callback
+  tripleSpaceCallback = callback
 }
 
 /**
@@ -275,16 +297,17 @@ function clearAutoTriggerCallbacks(): void {
  * @author zhenghq
  */
 export function startAutoTrigger(
-  cb: SelectionCallback,
+  cb?: SelectionCallback,
   onPointerDown?: PointerDownCallback,
   onCopyShortcut?: CopyShortcutCallback,
   onPasteShortcut?: PasteShortcutCallback
 ): boolean {
   stopAutoTrigger()
-  callback = cb
+  callback = cb ?? null
   pointerDownCallback = onPointerDown ?? null
   copyShortcutCallback = onCopyShortcut ?? null
   pasteShortcutCallback = onPasteShortcut ?? null
+  tripleSpaceCallback = configuredTripleSpaceCallback
   const started = startAutoTriggerLifecycle({
     hook: autoTriggerHook,
     listeners: getHookListeners(),
