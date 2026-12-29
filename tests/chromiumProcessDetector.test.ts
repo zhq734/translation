@@ -183,3 +183,13 @@ test('应能从标准可执行文件路径解析应用包根目录', () => {
   )
   assert.equal(resolveMacosAppBundlePath('/usr/bin/say'), null)
 })
+
+/** 验证 QQ 重命名内核仍可进入既有辅助功能预热；无参数，返回测试完成信号。@author zhenghq */
+test('QQNT Framework 应识别为 Chromium 系应用', async () => {
+  const detector = createChromiumProcessDetector({
+    platform: 'darwin',
+    probeExecutablePath: async () => '/Applications/QQ.app/Contents/MacOS/QQ',
+    fileExists: (path) => path === '/Applications/QQ.app/Contents/Frameworks/QQNT.framework'
+  })
+  assert.equal(await detector.isChromiumLikeProcess(undefined, 2001), true)
+})

@@ -1812,11 +1812,11 @@ export interface Api {
   /** 订阅三击空格目标语言选择器打开事件。 */
   onTripleSpaceLanguagePickerShow(callback: (targetLang: string) => void): () => void
   /** 订阅三击空格翻译状态。 */
-  onTripleSpaceLanguagePickerUpdate(callback: (payload: { targetLang: string; loading?: boolean; translation?: string; error?: string }) => void): () => void
+  onTripleSpaceLanguagePickerUpdate(callback: (payload: { targetLang: string; loading?: boolean; translation?: string; error?: string; providerLabel?: string }) => void): () => void
   /** 请求使用新目标语言重译并替换外部输入框。 */
   changeTripleSpaceTargetLanguage(targetLang: string): void
-  /** 打开不抢占源输入框焦点的语言菜单；无参数，无返回值。@author zhenghq */
-  openTripleSpaceLanguageMenu(): void
+  /** 打开不抢占源输入框焦点的语言或模型菜单；参数为可选模型类型，无返回值。@author zhenghq */
+  openTripleSpaceLanguageMenu(kind?: 'model'): void
   /** 请求主进程打开 OCR 框选窗口。 */
   openOcrSelection(): void
   /** 请求主进程读取剪贴板图片并进行 OCR 翻译。 */

@@ -19,7 +19,8 @@ const CHROMIUM_FRAMEWORK_DIRECTORY_NAMES = [
   'Google Chrome Framework.framework',
   'Chromium Framework.framework',
   'Microsoft Edge Framework.framework',
-  'Brave Browser Framework.framework'
+  'Brave Browser Framework.framework',
+  'QQNT.framework'
 ] as const
 
 /**

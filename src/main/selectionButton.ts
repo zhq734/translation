@@ -6,9 +6,11 @@ import { isWindows7CompatibilityRuntime } from './platformCompatibility'
 import type { WindowBounds } from '../shared/macosWindowSnapshot'
 import { LANGUAGES, langLabel } from '../shared/langs'
 import { getMainMessageTranslator, translateMain } from './messages'
+import type { Settings } from '../shared/types'
+import { getTranslationChannels, isTranslationChannelAvailable, translationChannelLabel } from '../shared/translationProviders'
 
 const BUTTON_SIZE = 36
-const LANGUAGE_PICKER_SIZE = { width: 148, height: 34 }
+const LANGUAGE_PICKER_SIZE = { width: 268, height: 28 }
 const EDGE_GAP = 8
 
 let win: BrowserWindow | null = null
@@ -191,7 +193,7 @@ export function showSelectionLanguagePicker(anchor: WindowBounds, targetLang: st
 }
 
 /** 更新目标语言浮层的状态；参数为轻量状态负载，无返回值。@author zhenghq */
-export function updateSelectionLanguagePicker(payload: { targetLang: string; loading?: boolean; translation?: string; error?: string }): void {
+export function updateSelectionLanguagePicker(payload: { targetLang: string; loading?: boolean; translation?: string; error?: string; providerLabel?: string }): void {
   if (!rendererReady && win) {
     const pending = pendingLanguagePicker
     win.webContents.once('did-finish-load', () => {
@@ -275,14 +277,18 @@ export function isSelectionLanguagePickerVisible(): boolean {
   return languagePickerVisible && Boolean(win?.isVisible())
 }
 
-/** 打开原生语言菜单，不要求图标窗口抢焦点；参数为菜单项，无返回值。@author zhenghq */
-export function openSelectionLanguageMenu(changeTarget: (targetLang: string) => void): void {
+/** 打开原生语言或模型菜单，不要求窗口抢焦点；参数为选择回调及可选模型配置，无返回值。@author zhenghq */
+export function openSelectionLanguageMenu(changeTarget: (targetLang: string) => void, settings?: Settings): void {
   if (!win || !languagePickerVisible || languageMenuOpen) return
   languageMenuOpen = true
-  const items = [{ code: 'auto', label: translateMain('popup.autoBilingual') }, ...LANGUAGES.map(({ code }) => ({
-    code, label: langLabel(code, getMainMessageTranslator())
+  const items = settings ? [
+    { code: 'auto', label: translateMain('popup.autoSelect'), enabled: true },
+    ...getTranslationChannels(settings).map(({ id }) => ({ code: id,
+      label: translationChannelLabel(id, settings, getMainMessageTranslator()), enabled: isTranslationChannelAvailable(id, settings) }))
+  ] : [{ code: 'auto', label: translateMain('popup.autoBilingual'), enabled: true }, ...LANGUAGES.map(({ code }) => ({
+    code, label: langLabel(code, getMainMessageTranslator()), enabled: true
   }))]
-  Menu.buildFromTemplate(items.map(({ code, label }) => ({ label, click: () => changeTarget(code) })))
+  Menu.buildFromTemplate(items.map(({ code, label, enabled }) => ({ label, enabled, click: () => changeTarget(code) })))
     .popup({ window: win, callback: () => { languageMenuOpen = false } })
 }
 

@@ -1,6 +1,8 @@
 import type { Settings } from '../shared/types'
 import { legacyTranslationSettings, translate } from './translate'
 import type { WindowBounds } from '../shared/macosWindowSnapshot'
+import { isTranslationProviderPreference, isTranslationChannelAvailable, translationChannelLabel } from '../shared/translationProviders'
+import { getMainMessageTranslator } from './messages'
 
 /** 外部输入框三击空格翻译依赖。@author zhenghq */
 export interface ExternalInputTranslationDependencies {
@@ -12,7 +14,7 @@ export interface ExternalInputTranslationDependencies {
   getAiApiKey: () => string | null
   translate: typeof translate
   showPicker: (anchor: WindowBounds, targetLang: string) => void
-  updatePicker: (payload: { targetLang: string; loading?: boolean; translation?: string; error?: string }) => void
+  updatePicker: (payload: { targetLang: string; loading?: boolean; translation?: string; error?: string; providerLabel?: string }) => void
   warn: (message: string) => void
 }
 
@@ -20,6 +22,7 @@ export interface ExternalInputTranslationDependencies {
 export function createExternalInputTranslation(deps: ExternalInputTranslationDependencies): {
   run: () => Promise<void>
   changeTarget: (targetLang: string) => Promise<void>
+  changeProvider: (provider: unknown) => Promise<void>
   dismiss: () => void
 } {
   let inFlight = false
@@ -27,18 +30,21 @@ export function createExternalInputTranslation(deps: ExternalInputTranslationDep
   let currentSettings: Settings | null = null
   let generation = 0
   let replacement = Promise.resolve()
+  let currentTargetLang = ''
   /** 根据本轮原文重译，过期结果不回填；参数为目标语言，返回完成信号。@author zhenghq */
   const translateTo = async (targetLang: string): Promise<void> => {
     const settings = currentSettings
     if (!settings || !currentText.trim()) return
     const pair = deps.resolveLanguagePair(currentText, settings.sourceLang, targetLang)
     targetLang = pair.targetLang
+    currentTargetLang = targetLang
     const request = ++generation
-    deps.updatePicker({ targetLang, loading: true })
+    deps.updatePicker({ targetLang, loading: true,
+      providerLabel: translationChannelLabel(settings.preferredTranslationProvider, settings, getMainMessageTranslator()) })
     try {
       const output = await deps.translate(
         currentText,
-        { ...legacyTranslationSettings(settings), sourceLang: pair.sourceLang, targetLang },
+        { ...legacyTranslationSettings(settings, true), sourceLang: pair.sourceLang, targetLang },
         settings.dingTalkEnabled ? deps.getDingTalkCredentials() : null,
         settings.aiEnabled ? deps.getAiApiKey() : null
       )
@@ -59,6 +65,13 @@ export function createExternalInputTranslation(deps: ExternalInputTranslationDep
   }
   return {
     changeTarget: translateTo,
+    /** 校验并切换本轮翻译通道，保留原文与目标语言；参数为通道标识，返回完成信号。@author zhenghq */
+    changeProvider: async (provider) => {
+      if (!currentSettings || !isTranslationProviderPreference(provider, currentSettings)) return
+      if (provider !== 'auto' && !isTranslationChannelAvailable(provider, currentSettings)) return
+      currentSettings = { ...currentSettings, preferredTranslationProvider: provider }
+      await translateTo(currentTargetLang)
+    },
     /** 关闭会话并丢弃在途结果；无参数，无返回值。@author zhenghq */
     dismiss: () => { generation += 1; currentSettings = null },
     /** 读取当前输入并翻译，完成前不改原文；无参数，返回处理完成信号。@author zhenghq */

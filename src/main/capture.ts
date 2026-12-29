@@ -1112,7 +1112,7 @@ export async function captureFocusedInput(): Promise<{ text: string; bounds: Win
   focusedInputSnapshot = await readFocusedInput()
   if (!focusedInputSnapshot) throw new Error('Cannot identify editable source input; original content preserved')
   if (focusedInputSnapshot?.text !== undefined) {
-    return { text: focusedInputSnapshot.text.replace(/ {3}$/u, ''), bounds: focusedInputSnapshot.bounds }
+    return { text: normalizeFocusedInputText(focusedInputSnapshot.text).replace(/ {3}$/u, ''), bounds: focusedInputSnapshot.bounds }
   }
   const originalImage = clipboard.readImage()
   const hadImage = !originalImage.isEmpty()
@@ -1132,7 +1132,7 @@ export async function captureFocusedInput(): Promise<{ text: string; bounds: Win
     const startedAt = Date.now()
     while (Date.now() - startedAt < 900) {
       const text = clipboard.readText()
-      if (text !== sentinel) return { text: text.replace(/ {3}$/u, ''), bounds: focusedInputSnapshot?.bounds ?? null }
+      if (text !== sentinel) return { text: normalizeFocusedInputText(text).replace(/ {3}$/u, ''), bounds: focusedInputSnapshot?.bounds ?? null }
       await sleep(40)
     }
     return { text: '', bounds: focusedInputSnapshot?.bounds ?? null }
@@ -1157,6 +1157,7 @@ export async function captureFocusedInput(): Promise<{ text: string; bounds: Win
 export async function replaceFocusedInput(text: string, isCurrent: () => boolean = () => true): Promise<void> {
   if (!isCurrent()) return
   if (!focusedInputSnapshot) throw new Error('Cannot identify source input; original content preserved')
+  const snapshot = focusedInputSnapshot
   if (focusedInputSnapshot?.pid && process.platform === 'darwin') {
     if (!await activateMacosApplication(focusedInputSnapshot.pid)) throw new Error('Cannot focus source input')
   } else if (process.platform === 'win32') {
@@ -1165,26 +1166,38 @@ export async function replaceFocusedInput(text: string, isCurrent: () => boolean
   }
   await sleep(80)
   const focused = await readFocusedInput()
-  if (!isCurrent()) return
-  if (focusedInputSnapshot && (!focused || focused.pid !== focusedInputSnapshot.pid ||
-      JSON.stringify(focused.bounds) !== JSON.stringify(focusedInputSnapshot.bounds) ||
-      (focusedInputSnapshot.text !== undefined && focused.text !== focusedInputSnapshot.text))) {
-    throw new Error('Source input changed; original content preserved')
-  }
+  if (!isCurrent() || snapshot !== focusedInputSnapshot) return
+  const mismatch = !focused || focused.pid !== snapshot.pid ? 'focus'
+    : JSON.stringify(focused.bounds) !== JSON.stringify(snapshot.bounds) ? 'bounds'
+    : snapshot.text !== undefined && (focused.text === undefined ||
+      normalizeFocusedInputText(focused.text) !== normalizeFocusedInputText(snapshot.text)) ? 'text' : null
+  if (mismatch) throw new Error(`Source input changed (${mismatch}); original content preserved`)
   const originalImage = clipboard.readImage()
   const hadImage = !originalImage.isEmpty()
   const originalText = clipboard.readText()
   try {
     uIOhook.keyTap(UiohookKey.A, process.platform === 'darwin' ? [UiohookKey.Meta] : [UiohookKey.Ctrl])
     await sleep(40)
-    if (!isCurrent()) {
+    if (!isCurrent() || snapshot !== focusedInputSnapshot) {
       uIOhook.keyTap(UiohookKey.ArrowRight)
       return
     }
     clipboard.writeText(text)
     uIOhook.keyTap(UiohookKey.V, process.platform === 'darwin' ? [UiohookKey.Meta] : [UiohookKey.Ctrl])
     await sleep(180)
-    if (focusedInputSnapshot) focusedInputSnapshot.text = text
+    // 粘贴已发生，即使切换了语言也须记住已写入内容；新三击会话则不得污染。
+    if (snapshot !== focusedInputSnapshot) return
+    snapshot.text = text
+    const pasted = await readFocusedInput()
+    if (snapshot !== focusedInputSnapshot) return
+    // 富文本粘贴可自动增高或追加尾换行；仅确认同处控件接收到本次译文后更新基线。
+    if (pasted && pasted.pid === snapshot.pid && pasted.bounds.x === snapshot.bounds.x &&
+        pasted.bounds.y === snapshot.bounds.y && pasted.bounds.width === snapshot.bounds.width &&
+        pasted.text !== undefined && [normalizeFocusedInputText(text), `${normalizeFocusedInputText(text)}\n`]
+          .includes(normalizeFocusedInputText(pasted.text))) {
+      snapshot.text = pasted.text
+      snapshot.bounds = pasted.bounds
+    }
   } finally {
     if (hadImage) clipboard.writeImage(originalImage)
     else clipboard.writeText(originalText)
@@ -1195,6 +1208,11 @@ export async function replaceFocusedInput(text: string, isCurrent: () => boolean
 let focusedInputSnapshot: { pid: number; bounds: WindowBounds; text?: string } | null = null
 const focusedInputWindow = createWindowsForegroundTracker({ platform: process.platform })
 
+/** 统一 AX/UIA 的空格和换行编码，不裁剪用户空白；参数为文本，返回可比较文本。@author zhenghq */
+function normalizeFocusedInputText(text: string): string {
+  return text.replace(/\u00a0/gu, ' ').replace(/\r\n?/gu, '\n')
+}
+
 /** 通过现有原生 helper 只读获取焦点输入区域；无参数，返回快照或 null。@author zhenghq */
 async function readFocusedInput(): Promise<typeof focusedInputSnapshot> {
   const helper = process.platform === 'darwin'
@@ -1202,9 +1220,32 @@ async function readFocusedInput(): Promise<typeof focusedInputSnapshot> {
     : process.platform === 'win32' ? resolveWindowsUiaReaderPath(process.resourcesPath) : null
   if (!helper) return null
   try {
-    const { stdout } = await execFileP(helper, ['--focused-input'], { timeout: 1200 })
-    const value = JSON.parse(stdout)
+    let { stdout } = await execFileP(helper, ['--focused-input'], { timeout: 1200 })
+    let value = JSON.parse(stdout)
+    // QQ 等内核首次启用 AX 有防抖延迟；仅同轮重读一次，不能接受等待期间切换的应用。
+    if (!value?.bounds && value?.reason === 'focus-unavailable' && process.platform === 'darwin' &&
+        Number.isInteger(value?.pid) && value.pid > 0 && value.pid !== process.pid &&
+        await chromiumProcessDetector.isChromiumLikeProcess(undefined, value.pid) &&
+        await performChromiumEnhancedAx(value.pid)) {
+      const pid = value.pid
+      await sleep(2200)
+      ;({ stdout } = await execFileP(helper, ['--focused-input'], { timeout: 1200 }))
+      value = JSON.parse(stdout)
+      if (value?.pid !== pid) {
+        console.warn('[triple-space] input-read reason=focus-changed')
+        return null
+      }
+    }
     const bounds = value?.bounds
+    // 仅输出白名单原因及数值错误码，绝不把 helper 响应或用户文本写入日志。
+    if (!bounds) {
+      const reason = ['permission', 'focus-unavailable', 'focus-changed', 'non-editable', 'secure-input', 'bounds-unavailable']
+        .includes(value?.reason) ? value.reason : 'invalid-response'
+      const errors = ['systemError', 'applicationError', 'windowError']
+        .filter((key) => Number.isInteger(value?.[key]))
+        .map((key) => `${key}=${value[key]}`).join(' ')
+      console.warn(`[triple-space] input-read reason=${reason}${errors ? ` ${errors}` : ''}`)
+    }
     if (!Number.isInteger(value?.pid) || value.pid <= 0 || value.pid === process.pid) return null
     if (!bounds && process.platform === 'darwin') warmChromiumAccessibility(undefined, value.pid)
     if (!bounds || !['x', 'y', 'width', 'height'].every((key) => typeof bounds[key] === 'number' && Number.isFinite(bounds[key])) ||
@@ -1216,6 +1257,7 @@ async function readFocusedInput(): Promise<typeof focusedInputSnapshot> {
       text: typeof value.text === 'string' ? value.text : undefined
     }
   } catch {
+    console.warn('[triple-space] input-read reason=helper-error')
     return null
   }
 }

@@ -759,12 +759,12 @@ ipcMain.on('selection:language-picker:change', (event, value: unknown) => {
   if (targetLang !== 'auto' && !LANGUAGES.some((language) => language.code === targetLang)) return
   void whenApplicationServicesReady(() => externalInputTranslation.changeTarget(targetLang))
 })
-/** 打开原生语言菜单前保护后台设置页，避免首次点击将其置前；参数为 IPC 事件，无返回值。@author zhenghq */
-ipcMain.on('selection:language-picker:open', (event) => {
-  if (!isSelectionButtonWebContents(event.sender)) return
+/** 打开语言或模型菜单前保护后台设置页；参数为 IPC 事件及菜单类型，无返回值。@author zhenghq */
+ipcMain.on('selection:language-picker:open', (event, kind: unknown) => {
+  if (!isSelectionButtonWebContents(event.sender) || (kind !== undefined && kind !== 'model')) return
   suppressSelectionActivationWindowGap()
   suspendSettingsWindowForExternalSelection()
-  openSelectionLanguageMenu((targetLang) => { void externalInputTranslation.changeTarget(targetLang) })
+  openSelectionLanguageMenu((value) => { void (kind === 'model' ? externalInputTranslation.changeProvider(value) : externalInputTranslation.changeTarget(value)) }, kind === 'model' ? getSettings() : undefined)
 })
 /** 辅助功能授权完成恢复的超时时间（毫秒）；超时后停止轮询，避免永久占用定时器。 */
 const ACCESSIBILITY_AUTHORIZATION_RECOVERY_TIMEOUT_MS = 5 * 60_000

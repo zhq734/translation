@@ -44,8 +44,27 @@ test('三击取词兼容钉钉的应用级焦点并校验前台进程', () => {
   assert.match(body, /focusedPid != pid/u)
   assert.match(body, /frontmostApplication\.processIdentifier != pid/u)
   assert.doesNotMatch(body, /CopyElementAtMousePosition|kAXChildrenAttribute|AXUIElementPerformAction/u)
-  assert.match(extractFunction(source, 'static void WriteFocusedInput('), /CopyFocusedInputElement\(\)/u)
+  assert.match(extractFunction(source, 'static void WriteFocusedInput('), /CopyFocusedInputElement\(result\)/u)
   assert.match(readFileSync('scripts/build-macos-ax-reader.mjs', 'utf8'), /'-framework', 'AppKit'/u)
+})
+
+/** 验证应用焦点缺失时可安全回退窗口焦点，并输出脱敏原因；无参数，无返回值。@author zhenghq */
+test('三击输入识别回退窗口焦点并区分微信无焦点、权限和非编辑区域', () => {
+  const source = readHelperSource()
+  const focus = extractFunction(source, 'static AXUIElementRef CopyFocusedInputElement(')
+  assert.match(focus, /application, kAXFocusedWindowAttribute/u)
+  assert.match(focus, /window, kAXFocusedUIElementAttribute/u)
+  assert.match(focus, /CopyUniqueFocusedEditableDescendant/u)
+  assert.match(focus, /CFGetTypeID\(window\) == AXUIElementGetTypeID\(\)/u)
+  for (const field of ['systemError', 'applicationError', 'windowError', 'focus-unavailable', 'focus-changed']) {
+    assert.ok(focus.includes(field), `必须输出 ${field}`)
+  }
+  const output = extractFunction(source, 'static void WriteFocusedInput(')
+  for (const reason of ['non-editable', 'secure-input', 'bounds-unavailable']) {
+    assert.ok(output.includes(reason), `必须区分 ${reason}`)
+  }
+  assert.match(source, /puts\("\{\\"reason\\":\\"permission\\"\}"\)/u)
+  assert.doesNotMatch(focus, /kAXChildrenAttribute|CopyElementAtMousePosition|AXUIElementPerformAction/u)
 })
 
 /**

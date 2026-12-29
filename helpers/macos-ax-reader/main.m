@@ -1148,14 +1148,62 @@ static MacosAxReadResult ReadMacosAxSelection(MacosAxReadOptions options) {
 
 #ifndef MACOS_AX_READER_NO_MAIN
 
-/** 只读获取当前前台应用的焦点控件；无参数，返回需释放的控件，焦点变化时返回 NULL。@author zhenghq */
-static AXUIElementRef CopyFocusedInputElement(void) {
+/** 仅搜索窗口内唯一显式聚焦的编辑控件；参数为窗口，返回需释放的控件，歧义或超限返回 NULL。@author zhenghq */
+static AXUIElementRef CopyUniqueFocusedEditableDescendant(AXUIElementRef window) {
+  NSMutableArray *pending = [NSMutableArray arrayWithObject:@{ @"element": (__bridge id)window, @"depth": @0 }];
+  AXUIElementRef match = NULL;
+  NSInteger visited = 0;
+  while (pending.count > 0) {
+    NSDictionary *entry = pending.lastObject;
+    [pending removeLastObject];
+    AXUIElementRef element = (__bridge AXUIElementRef)entry[@"element"];
+    NSInteger depth = [entry[@"depth"] integerValue];
+    AXUIElementSetMessagingTimeout(element, 0.1);
+    if (++visited > 512) goto unavailable;
+    NSString *role = CopyStringAttribute(element, kAXRoleAttribute);
+    BOOL editable = [role isEqualToString:(__bridge NSString *)kAXTextFieldRole] ||
+      [role isEqualToString:(__bridge NSString *)kAXTextAreaRole] || [role isEqualToString:@"AXComboBox"];
+    if (editable && CopyBooleanAttribute(element, kAXFocusedAttribute)) {
+      if (match || [CopyStringAttribute(element, kAXSubroleAttribute) isEqualToString:@"AXSecureTextField"]) goto unavailable;
+      match = (AXUIElementRef)CFRetain(element);
+    }
+    CFTypeRef children = NULL;
+    AXError error = AXUIElementCopyAttributeValue(element, kAXChildrenAttribute, &children);
+    if (error == kAXErrorSuccess && children && CFGetTypeID(children) == CFArrayGetTypeID()) {
+      CFIndex count = CFArrayGetCount(children);
+      // 未搜索完整时无法证明唯一性，不能返回前半棵树碰巧找到的控件。
+      if ((depth >= 24 && count > 0) || visited + pending.count + count > 512) {
+        CFRelease(children);
+        goto unavailable;
+      }
+      for (CFIndex index = 0; index < count; index++) {
+        CFTypeRef child = CFArrayGetValueAtIndex(children, index);
+        if (child && CFGetTypeID(child) == AXUIElementGetTypeID()) {
+          [pending addObject:@{ @"element": (__bridge id)child, @"depth": @(depth + 1) }];
+        }
+      }
+    } else if (error != kAXErrorSuccess && error != kAXErrorAttributeUnsupported && error != kAXErrorNoValue) {
+      if (children) CFRelease(children);
+      goto unavailable;
+    }
+    if (children) CFRelease(children);
+  }
+  return match;
+unavailable:
+  if (match) CFRelease(match);
+  return NULL;
+}
+
+/** 只读获取前台应用焦点；参数接收脱敏诊断，返回需释放的控件，焦点变化时返回 NULL。@author zhenghq */
+static AXUIElementRef CopyFocusedInputElement(NSMutableDictionary *result) {
   pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+  result[@"reason"] = @"focus-unavailable";
   if (pid <= 0 || pid == getpid()) return NULL;
+  result[@"pid"] = @(pid);
   AXUIElementRef system = AXUIElementCreateSystemWide();
   AXUIElementSetMessagingTimeout(system, 0.3);
   CFTypeRef focused = NULL;
-  AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute, &focused);
+  result[@"systemError"] = @(AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute, &focused));
   CFRelease(system);
   pid_t focusedPid = 0;
   if (focused && CFGetTypeID(focused) == AXUIElementGetTypeID()) {
@@ -1167,7 +1215,18 @@ static AXUIElementRef CopyFocusedInputElement(void) {
     focused = NULL;
     AXUIElementRef application = AXUIElementCreateApplication(pid);
     AXUIElementSetMessagingTimeout(application, 0.3);
-    AXUIElementCopyAttributeValue(application, kAXFocusedUIElementAttribute, &focused);
+    result[@"applicationError"] = @(AXUIElementCopyAttributeValue(application, kAXFocusedUIElementAttribute, &focused));
+    if (!focused) {
+      CFTypeRef window = NULL;
+      AXError windowError = AXUIElementCopyAttributeValue(application, kAXFocusedWindowAttribute, &window);
+      if (window && CFGetTypeID(window) == AXUIElementGetTypeID()) {
+        AXUIElementSetMessagingTimeout((AXUIElementRef)window, 0.3);
+        windowError = AXUIElementCopyAttributeValue((AXUIElementRef)window, kAXFocusedUIElementAttribute, &focused);
+        if (!focused) focused = CopyUniqueFocusedEditableDescendant((AXUIElementRef)window);
+      }
+      result[@"windowError"] = @(windowError);
+      if (window) CFRelease(window);
+    }
     CFRelease(application);
   }
   focusedPid = 0;
@@ -1175,16 +1234,18 @@ static AXUIElementRef CopyFocusedInputElement(void) {
     AXUIElementGetPid((AXUIElementRef)focused, &focusedPid);
   }
   if (focusedPid != pid || NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != pid) {
+    if (focusedPid > 0) result[@"reason"] = @"focus-changed";
     if (focused) CFRelease(focused);
     return NULL;
   }
+  [result removeObjectForKey:@"reason"];
   return (AXUIElementRef)focused;
 }
 
 /** 只读获取焦点输入控件边界与原文；无参数，输出 JSON，无返回值。@author zhenghq */
 static void WriteFocusedInput(void) {
-  AXUIElementRef focused = CopyFocusedInputElement();
   NSMutableDictionary *result = [NSMutableDictionary dictionary];
+  AXUIElementRef focused = CopyFocusedInputElement(result);
   if (focused) {
     AXUIElementRef element = (AXUIElementRef)focused;
     AXUIElementSetMessagingTimeout(element, 0.3);
@@ -1195,13 +1256,18 @@ static void WriteFocusedInput(void) {
     AXUIElementCopyAttributeValue(element, kAXRoleAttribute, &role);
     BOOL editable = role && (CFEqual(role, kAXTextFieldRole) || CFEqual(role, kAXTextAreaRole) ||
                              CFEqual(role, CFSTR("AXComboBox")));
+    result[@"reason"] = editable ? @"bounds-unavailable" : @"non-editable";
     if (role) CFRelease(role);
     CFTypeRef subrole = NULL;
     AXUIElementCopyAttributeValue(element, kAXSubroleAttribute, &subrole);
-    if (subrole && CFEqual(subrole, CFSTR("AXSecureTextField"))) editable = NO;
+    if (subrole && CFEqual(subrole, CFSTR("AXSecureTextField"))) {
+      editable = NO;
+      result[@"reason"] = @"secure-input";
+    }
     if (subrole) CFRelease(subrole);
     CGRect bounds;
     if (editable && CopyAXWindowBounds(element, &bounds) && bounds.size.width > 0 && bounds.size.height > 0) {
+      [result removeObjectForKey:@"reason"];
       result[@"bounds"] = @{ @"x": @(bounds.origin.x), @"y": @(bounds.origin.y),
                              @"width": @(bounds.size.width), @"height": @(bounds.size.height) };
       CFTypeRef value = NULL;
@@ -1227,7 +1293,7 @@ int main(int argc, const char *argv[]) {
   @autoreleasepool {
     if (argc > 1 && strcmp(argv[1], "--focused-input") == 0) {
       if (AXIsProcessTrusted()) WriteFocusedInput();
-      else puts("{}");
+      else puts("{\"reason\":\"permission\"}");
       return 0;
     }
     if (!AXIsProcessTrusted()) {

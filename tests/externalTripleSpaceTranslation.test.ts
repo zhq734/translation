@@ -9,7 +9,7 @@ import { resolveLanguagePair } from '../src/shared/selectionBehavior'
 function translationHarness() {
   const replacements: string[] = []
   const shown: unknown[] = []
-  const requests: Array<{ target: string; finish: (value: { translation: string }) => void }> = []
+  const requests: Array<{ target: string; text: string; settings: typeof DEFAULT_SETTINGS; finish: (value: { translation: string }) => void }> = []
   const bounds = { x: 120, y: 360, width: 800, height: 240 }
   const deps: ExternalInputTranslationDependencies = {
     capture: async () => ({ text: '原文', bounds }),
@@ -18,13 +18,60 @@ function translationHarness() {
     resolveLanguagePair,
     getDingTalkCredentials: () => null,
     getAiApiKey: () => null,
-    translate: async (_text, settings) => new Promise((finish) => { requests.push({ target: settings.targetLang, finish }) }),
+    translate: async (text, settings) => new Promise((finish) => { requests.push({ target: settings.targetLang, text, settings, finish }) }),
     showPicker: (anchor, target) => { shown.push({ anchor, target }) },
     updatePicker: () => {},
     warn: () => {}
   }
   return { service: createExternalInputTranslation(deps), deps, bounds, replacements, shown, requests }
 }
+
+/** 验证切换独立模型保留语言与原文且不改全局偏好；无参数，返回测试完成信号。@author zhenghq */
+test('模型胶囊切换使用选中的独立模型重译原文，后续语言切换继续使用该模型', async () => {
+  const h = translationHarness()
+  const settings = { ...DEFAULT_SETTINGS, aiEnabled: true, aiBaseUrl: 'http://localhost:11434',
+    aiTranslationModels: [{ id: 'one', name: '模型一', model: 'model-one' }, { id: 'two', name: '模型二', model: 'model-two' }],
+    preferredTranslationProvider: 'ai:two' as const }
+  h.deps.getSettings = () => settings
+  const initial = h.service.run()
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.equal(h.requests[0].settings.aiTranslationModels[0].id, 'two')
+  h.requests[0].finish({ translation: 'English' })
+  await initial
+  const changed = h.service.changeProvider('ai:one')
+  assert.equal(h.requests[1].text, '原文')
+  assert.equal(h.requests[1].target, 'EN')
+  assert.equal(h.requests[1].settings.preferredTranslationProvider, 'ai:one')
+  assert.equal(h.requests[1].settings.aiTranslationModels[0].model, 'model-one')
+  assert.deepEqual(h.replacements, ['English'])
+  h.requests[1].finish({ translation: 'New English' })
+  await changed
+  const language = h.service.changeTarget('JA')
+  assert.equal(h.requests[2].settings.preferredTranslationProvider, 'ai:one')
+  assert.equal(h.requests[2].target, 'JA')
+  h.requests[2].finish({ translation: '日本語' })
+  await language
+  assert.equal(settings.preferredTranslationProvider, 'ai:two')
+})
+
+/** 验证模型边界和并发会话取消；无参数，返回测试完成信号。@author zhenghq */
+test('模型切换拒绝未知及未启用通道，丢弃旧请求，关闭胶囊后不再重译', async () => {
+  const h = translationHarness()
+  h.deps.getSettings = () => ({ ...DEFAULT_SETTINGS, microsoftEnabled: false })
+  const initial = h.service.run()
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  await h.service.changeProvider('ai:missing')
+  await h.service.changeProvider('microsoft')
+  assert.equal(h.requests.length, 1)
+  const changed = h.service.changeProvider('auto')
+  h.requests[0].finish({ translation: '过期译文' })
+  h.requests[1].finish({ translation: '最新译文' })
+  await Promise.all([initial, changed])
+  assert.deepEqual(h.replacements, ['最新译文'])
+  h.service.dismiss()
+  await h.service.changeProvider('auto')
+  assert.equal(h.requests.length, 2)
+})
 
 /** 验证锚定输入框且翻译完成前不写入输入框；无参数，无返回值。@author zhenghq */
 test('浮层使用整块输入框边界，完整译文返回前保留原文', async () => {

@@ -6,6 +6,8 @@ import { resolve } from 'node:path'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { extractIpcRegistration } from './helpers/mainSource.ts'
+import { DEFAULT_SETTINGS } from '../src/shared/settingsDefaults'
+import * as translationProviders from '../src/shared/translationProviders'
 
 const ts: typeof import('typescript') = createRequire(resolve('package.json'))('typescript')
 
@@ -18,8 +20,8 @@ function menuFocusHarness(platform = 'darwin') {
   const translation = ast.statements.find((node) => ts.isVariableStatement(node) &&
     node.declarationList.declarations.some((item) => item.name.getText(ast) === 'externalInputTranslation'))!
   const state = { visible: true, focused: false, minimized: false, destroyed: false, trusted: true,
-    frontmost: 'source', events: [] as string[], targets: [] as string[] }
-  let open: (event: { sender: object }) => void = () => {}
+    frontmost: 'source', events: [] as string[], targets: [] as string[], providers: [] as string[] }
+  let open: (event: { sender: object }, kind?: unknown) => void = () => {}
   const context = {
     isMac: platform === 'darwin', settingsWindowHiddenForSelection: false, settingsBringToFrontEpoch: 0,
     selectionActivationSuppressUntil: 0, SELECTION_ACTIVATION_SUPPRESS_MS: 800,
@@ -29,18 +31,19 @@ function menuFocusHarness(platform = 'darwin') {
       hide: () => { state.visible = false; state.events.push('hide-settings') }
     },
     logCandidateProbe: () => {}, isSelectionButtonWebContents: () => state.trusted,
-    captureFocusedInput: () => {}, replaceFocusedInput: () => {}, getSettings: () => {},
+    captureFocusedInput: () => {}, replaceFocusedInput: () => {}, getSettings: () => DEFAULT_SETTINGS,
     resolveLanguagePair: () => {}, translate: () => {}, updateSelectionLanguagePicker: () => {},
     createExternalInputTranslation: (deps: { showPicker: (...args: unknown[]) => void }) => ({
-      showPicker: deps.showPicker, changeTarget: (target: string) => { state.targets.push(target) }
+      showPicker: deps.showPicker, changeTarget: (target: string) => { state.targets.push(target) },
+      changeProvider: (provider: string) => { state.providers.push(provider) }
     }),
     showSelectionLanguagePicker: () => { state.events.push('show-picker') },
     ipcMain: { on: (_channel: string, handler: typeof open) => { open = handler } },
-    openSelectionLanguageMenu: (changeTarget: (target: string) => void) => {
+    openSelectionLanguageMenu: (changeTarget: (target: string) => void, settings?: unknown) => {
       state.events.push('menu')
       // 模拟原生菜单重选同应用内仍可见设置页的窗口行为。
       if (platform === 'darwin' && state.visible) state.frontmost = 'settings'
-      changeTarget('JA')
+      changeTarget(settings ? 'ai:two' : 'JA')
     }
   }
   const code = ts.transpileModule([
@@ -50,7 +53,7 @@ function menuFocusHarness(platform = 'darwin') {
     extractIpcRegistration(source, 'selection:language-picker:open', 'on')
   ].join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   runInNewContext(code, context)
-  return { state, context, open: () => open({ sender: {} }),
+  return { state, context, open: (kind?: unknown) => open({ sender: {} }, kind),
     show: () => (context as typeof context & { showPicker: () => void }).showPicker(),
     click: () => {
       // 原生鼠标事件早于 renderer IPC，已被提升的设置页会让隐藏门禁跳过。
@@ -125,19 +128,38 @@ test('语言菜单焦点保护保留发送方校验及设置窗口状态门禁',
   }
 })
 
+/** 验证模型菜单路由与信任边界沿用语言菜单保护；无参数，无返回值。@author zhenghq */
+test('模型菜单入口先保护设置页，仅将合法模型操作路由到本轮重译', () => {
+  const h = menuFocusHarness()
+  h.open('model')
+  assert.deepEqual(h.state.events, ['hide-settings', 'menu'])
+  assert.deepEqual(h.state.providers, ['ai:two'])
+  assert.deepEqual(h.state.targets, [])
+  assert.equal(h.state.frontmost, 'source')
+  for (const kind of ['invalid', null, {}, 1]) {
+    const invalid = menuFocusHarness()
+    invalid.open(kind)
+    assert.deepEqual(invalid.state.events, [])
+  }
+  const untrusted = menuFocusHarness()
+  untrusted.state.trusted = false
+  untrusted.open('model')
+  assert.deepEqual(untrusted.state.events, [])
+})
+
 /** 验证示意图中的译至提示与紧凑胶囊外观；无参数，无返回值。@author zhenghq */
 test('输入框语言提示包含译至前缀并使用主题胶囊样式', () => {
   const html = readFileSync('src/renderer/selection.html', 'utf8')
   const css = readFileSync('src/renderer/src/selection.css', 'utf8')
   assert.match(html, /<label[^>]*for="triple-space-target-language"[^>]*data-i18n="selection.translateTo"/u)
-  assert.match(css, /\.triple-space-language-picker\s*\{[^}]*border-radius:\s*999px/u)
+  assert.match(css, /\.triple-space-capsule\s*\{[^}]*border-radius:\s*999px/u)
   assert.match(css, /\.triple-space-language-picker label\s*\{[^}]*var\(--text-secondary\)/u)
 })
 
 /** 加载真实浮层模块并替换系统窗口和菜单；无参数，返回模块与交互记录。@author zhenghq */
 function pickerHarness() {
   const sent: Array<{ channel: string; payload: any }> = []
-  let menuItems: Array<{ label: string; click: () => void }> = []
+  let menuItems: Array<{ label: string; enabled?: boolean; click: () => void }> = []
   let closeMenu: () => void = () => {}
   class Window extends EventEmitter {
     bounds = { x: 0, y: 0, width: 36, height: 36 }
@@ -183,6 +205,7 @@ function pickerHarness() {
     '../shared/activateDiagnostics': { logCandidateProbe: () => {} },
     './platformCompatibility': { isWindows7CompatibilityRuntime: () => false },
     '../shared/langs': { LANGUAGES: [{ code: 'EN' }, { code: 'JA' }], langLabel: (code: string) => code },
+    '../shared/translationProviders': translationProviders,
     './messages': { getMainMessageTranslator: () => {}, translateMain: (key: string) => key }
   }
   const module = { exports: {} as typeof import('../src/main/selectionButton') }
@@ -204,9 +227,37 @@ test('语言浮层沿输入框左边缘定位，顶部不足时放在输入框�
   h.win.webContents.emit('did-finish-load')
   h.api.showSelectionLanguagePicker({ x: 120, y: 360, width: 800, height: 240 }, 'EN')
   assert.equal(h.win.bounds.x, 120)
-  assert.equal(h.win.bounds.y, 318)
+  assert.equal(h.win.bounds.y, 360 - h.win.bounds.height - 8)
   h.api.showSelectionLanguagePicker({ x: 120, y: 15, width: 800, height: 240 }, 'EN')
   assert.equal(h.win.bounds.y, 263)
+})
+
+/** 验证模型菜单复用模型列表与禁用规则且不关闭胶囊；无参数，无返回值。@author zhenghq */
+test('模型胶囊菜单列出独立模型和翻译通道，未启用项不可选', () => {
+  const h = pickerHarness()
+  h.win.webContents.emit('did-finish-load')
+  h.api.showSelectionLanguagePicker({ x: 120, y: 360, width: 800, height: 240 }, 'EN')
+  const targets: string[] = []
+  h.api.openSelectionLanguageMenu((target) => targets.push(target), { ...DEFAULT_SETTINGS,
+    aiEnabled: true, aiBaseUrl: 'http://localhost:11434', microsoftEnabled: false,
+    aiTranslationModels: [{ id: 'one', name: '模型一', model: 'm1' }, { id: 'two', name: '模型二', model: 'm2' }] })
+  assert.equal(h.menuItems.find((item) => item.label === '模型二')?.enabled, true)
+  assert.equal(h.menuItems.find((item) => /Microsoft/u.test(item.label))?.enabled, false)
+  h.menuItems.find((item) => item.label === '模型二')!.click()
+  h.closeMenu()
+  assert.deepEqual(targets, ['ai:two'])
+  assert.equal(h.api.isSelectionLanguagePickerVisible(), true)
+  assert.ok(h.win.bounds.height <= 28)
+})
+
+/** 验证两个紧凑胶囊都存在且样式使用主题和省略保护；无参数，无返回值。@author zhenghq */
+test('语言与模型胶囊并排显示，长模型名省略且保留可访问名称', () => {
+  const html = readFileSync('src/renderer/selection.html', 'utf8')
+  const css = readFileSync('src/renderer/src/selection.css', 'utf8')
+  assert.match(html, /id="triple-space-model"[^>]*aria-label/u)
+  assert.match(html, /class="triple-space-capsule"/u)
+  assert.match(css, /\.triple-space-capsule\s*\{[^}]*border-radius:\s*999px/u)
+  assert.match(css, /#triple-space-model[^}]*text-overflow:\s*ellipsis/u)
 })
 
 /** 验证首次加载不丢失浮层和动画，翻译结束后不隐藏；无参数，无返回值。@author zhenghq */
@@ -251,4 +302,52 @@ test('原生语言菜单切换后保持浮层，重新划词恢复普通译按�
   assert.equal(h.sent.at(-1)?.channel, 'selection:button:show')
   assert.equal(h.win.bounds.width, 36)
   assert.equal(h.win.bounds.height, 36)
+})
+
+/** 隔离执行真实模型胶囊事件，验证鼠标键盘与状态更新；无参数，无返回值。@author zhenghq */
+test('模型胶囊响应鼠标与键盘，更新名称并在翻译后保持显示', () => {
+  const source = readFileSync('src/renderer/src/selection.ts', 'utf8')
+  const ast = ts.createSourceFile('selection.ts', source, ts.ScriptTarget.Latest, true)
+  const statements = ast.statements.filter((node) =>
+    /^(window\.api\.onTripleSpaceLanguagePicker(?:Show|Update)|tripleSpaceModel\.addEventListener)\(/u.test(node.getText(ast)))
+  assert.equal(statements.length, 4)
+  const listeners: Record<string, (event: { key?: string; preventDefault: () => void }) => void> = {}
+  let show: (target: string) => void = () => {}
+  let update: (payload: Record<string, unknown>) => void = () => {}
+  const opened: string[] = []
+  const picker = { hidden: true }
+  const name = { textContent: '' }
+  const model = { title: '', addEventListener: (type: string, listener: typeof listeners[string]) => { listeners[type] = listener } }
+  const loading = new Set<string>()
+  const status = { textContent: '', title: '', classList: {
+    remove: (value: string) => loading.delete(value),
+    toggle: (value: string, enabled: boolean) => enabled ? loading.add(value) : loading.delete(value)
+  } }
+  runInNewContext(ts.transpileModule(statements.map((node) => node.getText(ast)).join('\n'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  }).outputText, {
+    tripleSpaceModel: model, tripleSpaceModelName: name, tripleSpaceLanguagePicker: picker,
+    tripleSpaceTargetLanguage: { value: '' }, tripleSpaceTranslationStatus: status,
+    translateButton: { hidden: false }, t: (key: string) => key,
+    window: { api: {
+      onTripleSpaceLanguagePickerShow: (callback: typeof show) => { show = callback },
+      onTripleSpaceLanguagePickerUpdate: (callback: typeof update) => { update = callback },
+      openTripleSpaceLanguageMenu: (kind: string) => opened.push(kind)
+    } }
+  })
+  show('EN')
+  update({ targetLang: 'EN', providerLabel: '模型二', loading: true })
+  assert.equal(name.textContent, '模型二')
+  assert.equal(model.title, '模型二')
+  assert.equal(loading.has('loading'), true)
+  update({ targetLang: 'EN', translation: 'Hello' })
+  assert.equal(picker.hidden, false)
+  assert.equal(name.textContent, '模型二')
+  assert.equal(loading.has('loading'), false)
+  let prevented = 0
+  const event = { preventDefault: () => { prevented += 1 } }
+  listeners.pointerdown(event)
+  for (const key of ['Enter', ' ', 'ArrowDown', 'ArrowUp', 'Escape']) listeners.keydown({ ...event, key })
+  assert.deepEqual(opened, Array(5).fill('model'))
+  assert.equal(prevented, 5)
 })

@@ -56,6 +56,8 @@ function t(key: string, params?: Record<string, string | number>): string {
 const translateButton = document.getElementById('translate') as HTMLButtonElement
 const tripleSpaceLanguagePicker = document.getElementById('triple-space-language-picker') as HTMLElement
 const tripleSpaceTargetLanguage = document.getElementById('triple-space-target-language') as HTMLSelectElement
+const tripleSpaceModel = document.getElementById('triple-space-model') as HTMLButtonElement
+const tripleSpaceModelName = document.getElementById('triple-space-model-name') as HTMLElement
 const tripleSpaceTranslationStatus = document.getElementById('triple-space-translation-status') as HTMLElement
 const ocrOverlay = document.getElementById('ocr-overlay') as HTMLElement
 const ocrSnapshot = document.getElementById('ocr-snapshot') as HTMLCanvasElement
@@ -231,12 +233,18 @@ window.api.onTripleSpaceLanguagePickerShow((targetLang) => {
   tripleSpaceLanguagePicker.hidden = false
   translateButton.hidden = true
   tripleSpaceTargetLanguage.value = targetLang
+  tripleSpaceModelName.textContent = t('popup.autoSelect')
+  tripleSpaceModel.title = t('popup.autoSelect')
   tripleSpaceTranslationStatus.textContent = ''
   tripleSpaceTranslationStatus.classList.remove('loading')
   tripleSpaceTranslationStatus.title = ''
 })
 window.api.onTripleSpaceLanguagePickerUpdate((payload) => {
   tripleSpaceTargetLanguage.value = payload.targetLang
+  if (payload.providerLabel) {
+    tripleSpaceModelName.textContent = payload.providerLabel
+    tripleSpaceModel.title = payload.providerLabel
+  }
   tripleSpaceTranslationStatus.textContent = payload.loading ? '…' : payload.error ? '!' : ''
   tripleSpaceTranslationStatus.classList.toggle('loading', Boolean(payload.loading))
   tripleSpaceTranslationStatus.title = payload.error || ''
@@ -253,6 +261,16 @@ tripleSpaceTargetLanguage.addEventListener('keydown', (event) => {
 })
 tripleSpaceTargetLanguage.addEventListener('change', () => {
   window.api.changeTripleSpaceTargetLanguage(tripleSpaceTargetLanguage.value)
+})
+// 与语言菜单共用非激活窗口入口，避免原生控件将设置页带到前台。@author zhenghq
+tripleSpaceModel.addEventListener('pointerdown', (event) => {
+  event.preventDefault()
+  window.api.openTripleSpaceLanguageMenu('model')
+})
+tripleSpaceModel.addEventListener('keydown', (event) => {
+  if (!['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) return
+  event.preventDefault()
+  window.api.openTripleSpaceLanguageMenu('model')
 })
 
 /**

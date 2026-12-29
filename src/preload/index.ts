@@ -917,8 +917,8 @@ const api: Api = {
     return () => ipcRenderer.removeListener('selection:language-picker:show', listener)
   },
   /** 订阅外部输入框翻译状态；参数为回调，返回取消订阅方法。@author zhenghq */
-  onTripleSpaceLanguagePickerUpdate(callback: (payload: { targetLang: string; loading?: boolean; translation?: string; error?: string }) => void) {
-    const listener = (_event: unknown, payload: { targetLang: string; loading?: boolean; translation?: string; error?: string }): void => callback(payload)
+  onTripleSpaceLanguagePickerUpdate(callback: (payload: { targetLang: string; loading?: boolean; translation?: string; error?: string; providerLabel?: string }) => void) {
+    const listener = (_event: unknown, payload: { targetLang: string; loading?: boolean; translation?: string; error?: string; providerLabel?: string }): void => callback(payload)
     ipcRenderer.on('selection:language-picker:update', listener)
     return () => ipcRenderer.removeListener('selection:language-picker:update', listener)
   },
@@ -926,9 +926,9 @@ const api: Api = {
   changeTripleSpaceTargetLanguage(targetLang: string) {
     ipcRenderer.send('selection:language-picker:change', targetLang)
   },
-  /** 打开三击空格原生语言菜单；无参数，无返回值。@author zhenghq */
-  openTripleSpaceLanguageMenu() {
-    ipcRenderer.send('selection:language-picker:open')
+  /** 打开三击空格原生菜单；参数为可选模型菜单类型，无返回值。@author zhenghq */
+  openTripleSpaceLanguageMenu(kind?: 'model') {
+    ipcRenderer.send('selection:language-picker:open', kind)
   },
   /**
    * 请求主进程打开 OCR 框选窗口。
