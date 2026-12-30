@@ -1,16 +1,19 @@
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
-import { DEFAULT_SETTINGS, SETTINGS_SCHEMA_VERSION, normalizeSettings } from '../src/shared/settingsDefaults.ts'
-import { collectShortcutRegistrationStates } from '../src/main/globalShortcutRegistry.ts'
+import { DEFAULT_SETTINGS, SETTINGS_SCHEMA_VERSION, normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
+import { collectShortcutRegistrationStates } from '../src/main/contexts/platform/application/globalShortcutRegistry.ts'
+import { readSelectionSource } from './helpers/selectionSource.ts'
 
 const main = readMainSource()
-const selection = readFileSync('src/renderer/src/selection.ts', 'utf8')
+const selection = readSelectionSource()
 const selectionCss = readFileSync('src/renderer/src/selection.css', 'utf8')
 const settingsHtml = readFileSync('src/renderer/settings.html', 'utf8')
-const settingsSource = readFileSync('src/renderer/src/settings.ts', 'utf8')
-const types = readFileSync('src/shared/types.ts', 'utf8')
+const settingsSource = readSettingsSource()
+const types = readSharedTypesSource()
 const zhCatalog = readFileSync('src/shared/i18n/catalog.zh-CN.base.ts', 'utf8')
 const enCatalog = readFileSync('src/shared/i18n/catalog.en-US.base.ts', 'utf8')
 
@@ -87,7 +90,7 @@ test('快捷 OCR 应仅在一次有效的新框选松开后自动提交', () => 
   const enterSource = sliceFunction(selection, 'function enterOcrSelectionMode(')
   const applySource = sliceFunction(selection, 'function applyOcrSnapshot(')
 
-  assert.match(enterSource, /quickOcrAutoTranslate\s*=\s*payload\.autoTranslate\s*===\s*true/u)
+  assert.match(enterSource, /selectionState\.quickOcrAutoTranslate\s*=\s*payload\.autoTranslate\s*===\s*true/u)
   assert.match(mouseUpSource, /dragState\.type === 'draw'/u)
   assert.match(mouseUpSource, /dragState\.activated === true/u)
   assert.match(mouseUpSource, /pendingQuickOcrSubmit\s*=\s*true/u)
@@ -101,7 +104,7 @@ test('快捷 OCR 应仅在一次有效的新框选松开后自动提交', () => 
   assert.match(applySource, /flushPendingQuickOcrSelection\(\)/u)
   assert.match(
     applySource,
-    /if \(quickOcrAutoTranslate\) \{\s*flushPendingQuickOcrSelection\(\)\s*return\s*\}/u,
+    /if \(selectionState\.quickOcrAutoTranslate\) \{\s*flushPendingQuickOcrSelection\(\)\s*return\s*\}/u,
     '快捷模式提交后应立即返回，不能继续解码即将被清空的整屏预览'
   )
 })
@@ -111,7 +114,7 @@ test('快捷 OCR 模式应只保留选框并隐藏截图工作台辅助界面', 
   const leaveSource = sliceFunction(selection, 'function leaveOcrSelectionMode(')
   const resetSource = sliceFunction(selection, 'function resetOcrSessionUi(')
 
-  assert.match(enterSource, /document\.documentElement\.setAttribute\('data-ocr-quick-mode', String\(quickOcrAutoTranslate\)\)/u)
+  assert.match(enterSource, /document\.documentElement\.setAttribute\('data-ocr-quick-mode', String\(selectionState\.quickOcrAutoTranslate\)\)/u)
   assert.match(leaveSource, /document\.documentElement\.removeAttribute\('data-ocr-quick-mode'\)/u)
   assert.match(resetSource, /document\.documentElement\.removeAttribute\('data-ocr-quick-mode'\)/u)
   assert.match(
@@ -128,12 +131,12 @@ test('快捷 OCR 模式应禁用选区移动缩放和标注交互', () => {
 
   assert.match(
     mouseDownSource,
-    /if \(quickOcrAutoTranslate\) \{[\s\S]*?type: 'draw'[\s\S]*?event\.preventDefault\(\)[\s\S]*?return/u
+    /if \(selectionState\.quickOcrAutoTranslate\) \{[\s\S]*?type: 'draw'[\s\S]*?event\.preventDefault\(\)[\s\S]*?return/u
   )
-  assert.match(annotationDownSource, /if \(quickOcrAutoTranslate \|\| !ocrMode[\s\S]*?return/u)
-  assert.match(toolbarSource, /if \(quickOcrAutoTranslate\)[\s\S]*?ocrToolbar\.hidden = true[\s\S]*?return/u)
-  assert.match(selectionRectSource, /ocrSelectionBox\.style\.pointerEvents = quickOcrAutoTranslate \? 'none' : 'auto'/u)
-  assert.match(selectionRectSource, /if \(quickOcrAutoTranslate\) return/u)
+  assert.match(annotationDownSource, /if \(selectionState\.quickOcrAutoTranslate \|\| !selectionState\.ocrMode[\s\S]*?return/u)
+  assert.match(toolbarSource, /if \(selectionState\.quickOcrAutoTranslate\)[\s\S]*?ocrToolbar\.hidden = true[\s\S]*?return/u)
+  assert.match(selectionRectSource, /ocrSelectionBox\.style\.pointerEvents = selectionState\.quickOcrAutoTranslate \? 'none' : 'auto'/u)
+  assert.match(selectionRectSource, /if \(selectionState\.quickOcrAutoTranslate\) return/u)
 })
 
 test('快捷 OCR 设置页应提供快捷键录入、清除与注册失败标签', () => {

@@ -5,8 +5,8 @@ import {
   joinOcrFragments,
   PaddleOcrEngine,
   type PaddleDetectItem
-} from '../src/main/paddleOcr.ts'
-import { setMainMessageTranslator } from '../src/main/messages.ts'
+} from '../src/main/contexts/ocr/infrastructure/paddleOcr.ts'
+import { setMainMessageTranslator } from '../src/main/contexts/core/application/messages.ts'
 import { createTranslator } from '../src/shared/i18n/index.ts'
 import { tForTest } from './helpers/i18n.ts'
 

@@ -1,14 +1,17 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
-import { PopupLanguageInteractionGuard } from '../src/main/popupLanguageInteractionGuard'
+import { PopupLanguageInteractionGuard } from '../src/main/contexts/translation/application/popupLanguageInteractionGuard'
 
-const popupSource = readFileSync('src/main/popup.ts', 'utf8')
+const popupSource = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
 const mainSource = readMainSource()
-const preloadSource = readFileSync('src/preload/index.ts', 'utf8')
-const sharedTypesSource = readFileSync('src/shared/types.ts', 'utf8')
-const rendererSource = readFileSync('src/renderer/src/popup.ts', 'utf8')
+const preloadSource = readPreloadSource()
+const sharedTypesSource = readSharedTypesSource()
+const rendererSource = readPopupSource()
 
 /**
  * 截取源码中指定顶层函数的完整片段。

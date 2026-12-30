@@ -4,8 +4,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { createManualMacUpdateService } from '../src/main/manualMacUpdate.ts'
-import { setMainMessageTranslator } from '../src/main/messages.ts'
+import { createManualMacUpdateService } from '../src/main/contexts/update/application/manualMacUpdate.ts'
+import { setMainMessageTranslator } from '../src/main/contexts/core/application/messages.ts'
 import { translatorForTest } from './helpers/i18n.ts'
 
 // 更新下载错误文案默认跟随主进程界面语言；这里固定为中文以覆盖原有断言。

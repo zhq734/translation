@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createDocumentTranslationDomCache } from '../src/renderer/src/documentTranslationDomCache.ts'
+import { createDocumentTranslationDomCache } from '../src/renderer/src/contexts/documentWorkspace/infrastructure/documentTranslationDomCache.ts'
 
 /**
  * 创建带标记的伪译文内容节点。

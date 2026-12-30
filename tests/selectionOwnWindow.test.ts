@@ -7,7 +7,7 @@ import {
   resolveAppFrontmostForExclusion,
   resolveOwnWindowExclusion,
   type OwnWindowCandidate
-} from '../src/shared/selectionOwnWindow.ts'
+} from '../src/shared/contexts/selection/domain/selectionOwnWindow.ts'
 
 /**
  * 构造一个自有窗口候选，便于逐项覆盖过滤条件。

@@ -11,7 +11,7 @@ import {
   resolveWindowLocateOutcome,
   type FrontmostWindowSnapshot,
   type MacosWindowInfo
-} from '../src/shared/macosWindowSnapshot.ts'
+} from '../src/shared/contexts/platform/domain/macosWindowSnapshot.ts'
 
 /** 构造测试用窗口信息。 */
 function makeWindow(overrides: Partial<MacosWindowInfo> = {}): MacosWindowInfo {

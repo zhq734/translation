@@ -5,6 +5,8 @@ import { resolve } from 'node:path'
 import test from 'node:test'
 import vm from 'node:vm'
 import { createElectronBridge } from '../src/tauri/electron'
+import { readPopupSource } from './helpers/popupSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 
 const require = createRequire(resolve('package.json'))
 const ts: typeof import('typescript') = require('typescript')
@@ -12,10 +14,13 @@ const { build }: typeof import('esbuild') = require('esbuild')
 
 /** 提取真实复制函数供失败注入；参数为路径和函数名，返回可执行代码。@author zhenghq */
 function copyFunction(path: string, name: string): string {
-  const tree = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true)
+  const content = path === 'src/renderer/src/popup.ts'
+    ? readPopupSource()
+    : path === 'src/renderer/src/settings.ts' ? readSettingsSource() : readFileSync(path, 'utf8')
+  const tree = ts.createSourceFile(path, content, ts.ScriptTarget.Latest, true)
   const fn = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name)
   assert.ok(fn, `${path}/${name}`)
-  return ts.transpileModule(fn.getText(tree), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  return ts.transpileModule(fn.getText(tree).replace(/^export\s+/u, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 }
 
 /** 验证真实 preload 等待宿主写入，失败向调用方传播；无参数，返回测试完成状态。@author zhenghq */
@@ -62,7 +67,7 @@ for (const [path, name, statusName] of [
   ['src/renderer/src/popup.ts', 'copyTranslation', 'popup'],
   ['src/renderer/src/popup.ts', 'copyCurrentOriginal', 'popup'],
   ['src/renderer/src/ocr-result.ts', 'copyText', 'ocr'],
-  ['src/renderer/src/selection.ts', 'copyOcrPanelText', 'selection'],
+  ['src/renderer/src/contexts/selection/application/ocrPanel.ts', 'copyOcrPanelText', 'selection'],
   ['src/renderer/src/settings.ts', 'copyDockerCommand', 'settings']
 ]) {
   /** 验证成功提示在系统确认之后，失败不伪成功；无参数，返回测试完成状态。@author zhenghq */

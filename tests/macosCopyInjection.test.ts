@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 
 /**
@@ -11,7 +12,7 @@ import { readMainSource } from './helpers/mainSource.ts'
  * @author zhenghq
  */
 test('macOS 模拟复制脚本不应调用可能无限阻塞的 CGEventSourceKeyState', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   assert.equal(source.includes('CGEventSourceKeyState'), false)
 })
 
@@ -21,7 +22,7 @@ test('macOS 模拟复制脚本不应调用可能无限阻塞的 CGEventSourceKey
  * @author zhenghq
  */
 test('macOS 模拟复制应带脚本超时并从快捷键入口接收 Command 键状态', () => {
-  const captureSource = readFileSync('src/main/capture.ts', 'utf8')
+  const captureSource = readCaptureSourceText()
   const mainSource = readMainSource()
 
   assert.equal(captureSource.includes('MACOS_COPY_SCRIPT_TIMEOUT_MS'), true)
@@ -40,7 +41,7 @@ test('macOS 模拟复制应带脚本超时并从快捷键入口接收 Command �
  * @author zhenghq
  */
 test('macOS 模拟复制应在按键事件之间留出短间隔', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const start = source.indexOf('const JXA_COPY =')
   const end = source.indexOf('\n\n/**', start)
   const jxaSource = source.slice(start, end)
@@ -58,7 +59,7 @@ test('macOS 模拟复制应在按键事件之间留出短间隔', () => {
  * @author zhenghq
  */
 test('macOS 模拟复制重试应支持按源进程定向注入', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const copyStart = source.indexOf('export async function simulateCopy')
   const copyEnd = source.indexOf('/**\n * 通过模拟复制快捷键', copyStart)
   const copySource = source.slice(copyStart, copyEnd)
@@ -85,7 +86,7 @@ test('macOS 模拟复制重试应支持按源进程定向注入', () => {
  * @author zhenghq
  */
 test('未启用复制事件观测时不得输出未观测诊断', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const captureStart = source.indexOf('async function captureByCopy(')
   const captureEnd = source.indexOf('/**\n * 捕获当前选中文字', captureStart)
   const captureSource = source.slice(captureStart, captureEnd)
@@ -122,7 +123,7 @@ test('未启用复制事件观测时不得输出未观测诊断', () => {
  * @author zhenghq
  */
 test('同一轮多次复制注入的观测状态必须累计保留', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const captureStart = source.indexOf('async function captureByCopy(')
   const captureEnd = source.indexOf('/**\n * 捕获当前选中文字', captureStart)
   const captureSource = source.slice(captureStart, captureEnd)
@@ -145,7 +146,7 @@ test('同一轮多次复制注入的观测状态必须累计保留', () => {
  * @author zhenghq
  */
 test('AX 接口禁用应在复制兜底失败时保留 api-disabled 原因', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const captureStart = source.indexOf('async function captureByCopy(')
   const captureEnd = source.indexOf('/**\n * 捕获当前选中文字', captureStart)
   const captureSource = source.slice(captureStart, captureEnd)
@@ -163,7 +164,7 @@ test('AX 接口禁用应在复制兜底失败时保留 api-disabled 原因', () 
  * @author zhenghq
  */
 test('macOS 首次复制超时后应优先尝试 AX 菜单复制兜底', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const captureStart = source.indexOf('async function captureByCopy(')
   const captureEnd = source.indexOf('/**\n * 捕获当前选中文字', captureStart)
   const captureSource = source.slice(captureStart, captureEnd)
@@ -191,7 +192,7 @@ test('macOS 首次复制超时后应优先尝试 AX 菜单复制兜底', () => {
  * @author zhenghq
  */
 test('AX 菜单复制兜底应受平台、进程号与中止信号约束', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const copyStart = source.indexOf('async function performMacosAxCopy(')
   const copyEnd = source.indexOf('/**\n * 通过模拟复制快捷键', copyStart)
   const copySource = source.slice(copyStart, copyEnd)

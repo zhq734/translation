@@ -12,7 +12,7 @@ function loadFunction(path: string, name: string, context: Record<string, any>) 
   const parsed = ts.createSourceFile(path, source, ts.ScriptTarget.ES2022, true)
   const fn = parsed.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === name)
   assert.ok(fn, `缺少函数 ${name}`)
-  const code = ts.transpileModule(`${fn.getText(parsed)}\nglobalThis.loaded = ${name}`, {
+  const code = ts.transpileModule(`${fn.getText(parsed).replace(/^export\s+/u, '')}\nglobalThis.loaded = ${name}`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
   }).outputText
   runInNewContext(code, context)
@@ -31,8 +31,10 @@ function deferredTranslation() {
 function selectionHarness() {
   const request = deferredTranslation()
   const context: Record<string, any> = {
-    ocrPanelTranslationPending: false, ocrPanelShowingTranslation: false,
-    ocrPanelTranslationVersion: 0, currentOcrSessionId: 1,
+    selectionState: {
+      ocrPanelTranslationPending: false, ocrPanelShowingTranslation: false,
+      ocrPanelTranslationVersion: 0, currentOcrSessionId: 1, ocrPanelState: 'hidden'
+    },
     ocrPanelText: { value: '原文', hidden: false },
     ocrPanelTranslation: { value: '旧译文', hidden: true },
     ocrPanelTranslateButton: { disabled: false }, ocrPanelPinButton: { disabled: false },
@@ -42,7 +44,7 @@ function selectionHarness() {
       return request.promise
     } } }
   }
-  return { context, request, translate: loadFunction('src/renderer/src/selection.ts', 'translateOcrPanelText', context) }
+  return { context, request, translate: loadFunction('src/renderer/src/contexts/selection/application/ocrPanel.ts', 'translateOcrPanelText', context) }
 }
 
 test('截图 OCR 面板在请求完成前逐段显示译文，完成后使用最终结果', async () => {
@@ -74,7 +76,7 @@ test('截图 OCR 面板兼容没有增量的缓存与非流式结果', async () 
 test('截图面板重置后丢弃旧翻译增量、最终结果及状态更新', async () => {
   const { context, request, translate } = selectionHarness()
   const pending = translate()
-  context.ocrPanelTranslationVersion += 1
+  context.selectionState.ocrPanelTranslationVersion += 1
   context.ocrPanelTranslation.value = '新面板'
   context.ocrPanelStatus.textContent = '新状态'
   request.onDelta('过期增量')
@@ -123,7 +125,7 @@ test('预加载桥按请求隔离增量并在成功或失败后释放监听', as
       }
     }
   }
-  const invoke = loadFunction('src/preload/index.ts', 'invokeOcrPanelTranslation', context)
+  const invoke = loadFunction('src/preload/contexts/ocr/ocrPanelTranslation.ts', 'invokeOcrPanelTranslation', context)
   const first: string[] = []
   const second: string[] = []
   const a = invoke('ocr-selection:panel-translate', { text: 'A', sessionId: 1 }, (delta: string) => first.push(delta))
@@ -142,14 +144,14 @@ test('预加载桥按请求隔离增量并在成功或失败后释放监听', as
 
 test('面板重置应释放翻译处理中状态并使旧请求失效', () => {
   const { context } = selectionHarness()
-  context.ocrPanelTranslationPending = true
-  context.ocrPanelTranslationVersion = 5
+  context.selectionState.ocrPanelTranslationPending = true
+  context.selectionState.ocrPanelTranslationVersion = 5
   context.ocrPanel = { hidden: false }
   context.ocrPanelCopyButton = { disabled: false }
-  const render = loadFunction('src/renderer/src/selection.ts', 'renderOcrPanel', context)
+  const render = loadFunction('src/renderer/src/contexts/selection/application/ocrPanel.ts', 'renderOcrPanel', context)
   render('hidden')
-  assert.equal(context.ocrPanelTranslationVersion, 6)
-  assert.equal(context.ocrPanelTranslationPending, false)
+  assert.equal(context.selectionState.ocrPanelTranslationVersion, 6)
+  assert.equal(context.selectionState.ocrPanelTranslationPending, false)
   assert.equal(context.ocrPanelTranslation.value, '')
   render('ready', '新原文', '已识别')
   assert.equal(context.ocrPanelTranslateButton.disabled, false)
@@ -185,8 +187,8 @@ test('OCR 流式 IPC 只投递到请求窗口，拒绝伪造请求并跳过过�
           on: (name: string, fn: any) => handlers.set(name, fn)
         }
       }
-      if (id === '../ocrResultWindow') return { createOcrResultWindowManager: () => ({ ownsWindow: () => ownsPinned }) }
-      if (id === '../screenshotExportPayload') return {}
+      if (id === '../contexts/ocr/application/ocrResultWindow') return { createOcrResultWindowManager: () => ({ ownsWindow: () => ownsPinned }) }
+      if (id === '../contexts/capture/application/screenshotExportPayload') return {}
       throw new Error(`未批准依赖：${id}`)
     }
   })

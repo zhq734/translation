@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { applyProxyToSessions, type ProxyCapableSession } from '../src/main/proxySessionApply.ts'
+import { applyProxyToSessions, type ProxyCapableSession } from '../src/main/contexts/core/infrastructure/proxySessionApply.ts'
 
 /**
  * 创建记录代理调用顺序的假网络会话。
@@ -76,7 +76,7 @@ test('某个会话应用代理失败时不应阻止其余会话完成配置', as
 })
 
 test('网络模块应把翻译会话与 electron-updater 会话一起交给代理应用逻辑', () => {
-  const source = readFileSync('src/main/network.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/core/infrastructure/network.ts', 'utf8')
 
   assert.match(source, /session\.fromPartition\('translation-network'\)/u)
   assert.match(source, /session\.fromPartition\('electron-updater'\)/u)
@@ -88,9 +88,9 @@ test('网络模块应把翻译会话与 electron-updater 会话一起交给代�
 })
 
 test('手动 macOS 更新服务应注入统一代理会话的 fetch', () => {
-  const source = readFileSync('src/main/updater.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/update/application/updater.ts', 'utf8')
 
-  assert.match(source, /import \{ translationFetch, updateDownloadFetch \} from '\.\/network'/u)
+  assert.match(source, /import \{ translationFetch, updateDownloadFetch \} from '(?:\.\.\/)+core\/infrastructure\/network'/u)
   assert.match(
     source,
     /createManualMacUpdateService\(\{[\s\S]*?fetch:\s*translationFetch/u,
@@ -99,7 +99,7 @@ test('手动 macOS 更新服务应注入统一代理会话的 fetch', () => {
 })
 
 test('Windows 与 Linux 并行更新下载应使用 electron-updater 代理会话的 fetch', () => {
-  const source = readFileSync('src/main/updater.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/update/application/updater.ts', 'utf8')
 
   assert.match(
     source,
@@ -109,7 +109,7 @@ test('Windows 与 Linux 并行更新下载应使用 electron-updater 代理会�
 })
 
 test('手动 macOS 更新服务必须显式注入 fetch 依赖，不再隐式回退全局 fetch', () => {
-  const source = readFileSync('src/main/manualMacUpdate.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/update/application/manualMacUpdate.ts', 'utf8')
 
   assert.doesNotMatch(
     source,

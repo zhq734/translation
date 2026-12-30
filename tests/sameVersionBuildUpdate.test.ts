@@ -1,3 +1,6 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -7,8 +10,8 @@ import {
   type UpdateDriver,
   type UpdateDriverListeners
 } from '../src/main/updateManager.ts'
-import { createBuildMetadata } from '../src/shared/buildMetadata.ts'
-import type { BuildMetadata } from '../src/shared/buildMetadata.ts'
+import { createBuildMetadata } from '../src/shared/contexts/core/domain/buildMetadata.ts'
+import type { BuildMetadata } from '../src/shared/contexts/core/domain/buildMetadata.ts'
 import type { UpdateProgress, UpdateStatus } from '../src/shared/types.ts'
 
 const DMG_URL = 'https://github.com/zhq734/translation/releases/download/V1.1.2/SelectionTranslator-1.1.2-mac-arm64.dmg'
@@ -395,7 +398,7 @@ test('构建元数据不可用不得把正常检查转为错误状态', () => {
 })
 
 test('共享类型与 Preload 应暴露区分更新原因的脱敏字段', () => {
-  const typesSource = readFileSync('src/shared/types.ts', 'utf8')
+  const typesSource = readSharedTypesSource()
 
   assert.match(typesSource, /export type UpdateReason = 'higher-version' \| 'same-version-new-build'/u)
   assert.match(
@@ -411,7 +414,7 @@ test('共享类型与 Preload 应暴露区分更新原因的脱敏字段', () =>
 })
 
 test('更新驱动应读取本地资源元数据并校验远程 Release 资产', () => {
-  const source = readFileSync('src/main/updater.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/update/application/updater.ts', 'utf8')
 
   assert.match(source, /readLocalBuildMetadata/u)
   assert.match(source, /fetchRemoteBuildMetadata/u)
@@ -421,7 +424,7 @@ test('更新驱动应读取本地资源元数据并校验远程 Release 资产',
 
 test('设置页应区分更高版本与同版本新构建并提供手动入口', () => {
   const html = readFileSync('src/renderer/settings.html', 'utf8')
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
   const css = readFileSync('src/renderer/src/settings.css', 'utf8')
 
   assert.match(html, /id="build-identity-row"/u)
@@ -439,7 +442,7 @@ test('设置页应区分更高版本与同版本新构建并提供手动入口',
 })
 
 test('Preload 应原样转发包含更新原因的状态且不新增未受控通道', () => {
-  const preload = readFileSync('src/preload/index.ts', 'utf8')
+  const preload = readPreloadSource()
 
   assert.match(preload, /getUpdateStatus: \(\): Promise<UpdateStatus> => ipcRenderer\.invoke\('updater:get-status'\)/u)
   assert.match(preload, /downloadUpdate: \(\): Promise<UpdateStatus> => ipcRenderer\.invoke\('updater:download'\)/u)
@@ -448,9 +451,9 @@ test('Preload 应原样转发包含更新原因的状态且不新增未受控通
 })
 
 test('主进程日志与状态不得输出远程响应原文或本地资源路径', () => {
-  const updaterSource = readFileSync('src/main/updater.ts', 'utf8')
-  const remoteSource = readFileSync('src/main/remoteBuildMetadata.ts', 'utf8')
-  const localSource = readFileSync('src/main/localBuildMetadata.ts', 'utf8')
+  const updaterSource = readFileSync('src/main/contexts/update/application/updater.ts', 'utf8')
+  const remoteSource = readFileSync('src/main/contexts/core/infrastructure/remoteBuildMetadata.ts', 'utf8')
+  const localSource = readFileSync('src/main/contexts/core/infrastructure/localBuildMetadata.ts', 'utf8')
 
   for (const source of [updaterSource, remoteSource, localSource]) {
     assert.doesNotMatch(source, /console\.(log|info|warn|error)/u)

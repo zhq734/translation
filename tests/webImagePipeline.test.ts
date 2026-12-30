@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { processWebImageCandidates, type WebImagePipelineDeps } from '../src/main/webImagePipeline.ts'
-import type { WebImageCandidate } from '../src/shared/webPageTranslation.ts'
-import type { WebImageSource } from '../src/main/webImageSource.ts'
+import { processWebImageCandidates, type WebImagePipelineDeps } from '../src/main/contexts/webReader/application/webImagePipeline.ts'
+import type { WebImageCandidate } from '../src/shared/contexts/webReader/domain/webPageTranslation.ts'
+import type { WebImageSource } from '../src/main/contexts/webReader/application/webImageSource.ts'
 
 /**
  * 创建图片候选。

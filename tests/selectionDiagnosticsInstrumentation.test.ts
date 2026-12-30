@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
-import { SelectionListenerController } from '../src/main/selectionListenerController.ts'
+import { SelectionListenerController } from '../src/main/contexts/selection/application/selectionListenerController.ts'
 
 /**
  * 截取指定函数（从函数声明到下一个顶层注释块）的源码片段。
@@ -30,7 +30,7 @@ test('划词起点分类收敛：非 track 分类不再逐条写盘', () => {
 })
 
 test('鼠标松开不再记录未触发划词的静默原因', () => {
-  const source = readFileSync('src/main/autoTrigger.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/translation/application/autoTrigger.ts', 'utf8')
   const upSource = readFunctionSource(source, 'onMouseUp')
 
   assert.notEqual(upSource, '')

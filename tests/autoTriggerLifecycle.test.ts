@@ -5,7 +5,7 @@ import {
   type AutoTriggerHook,
   type AutoTriggerHookEvent,
   type AutoTriggerHookListener
-} from '../src/main/autoTriggerLifecycle.ts'
+} from '../src/main/contexts/translation/application/autoTriggerLifecycle.ts'
 
 interface HookHarness {
   hook: AutoTriggerHook

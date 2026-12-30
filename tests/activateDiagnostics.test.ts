@@ -6,7 +6,7 @@ import {
   createCandidateProbeRecord,
   formatActivateDiagnosticLog,
   parseActivateDiagnosticLogLine
-} from '../src/shared/activateDiagnostics.ts'
+} from '../src/shared/contexts/core/application/activateDiagnostics.ts'
 
 /**
  * 校验放行 activate 记录包含时间戳、判定、调用栈与白名单事件字段。

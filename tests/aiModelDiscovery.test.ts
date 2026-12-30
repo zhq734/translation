@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { AiModelDiscoveryService, type AiModelFetch } from '../src/main/aiModelDiscovery.ts'
+import { AiModelDiscoveryService, type AiModelFetch } from '../src/main/contexts/ai/application/aiModelDiscovery.ts'
 import type { AiProtocol } from '../src/shared/types.ts'
 import { tForTest } from './helpers/i18n.ts'
 

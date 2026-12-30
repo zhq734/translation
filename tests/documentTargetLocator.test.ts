@@ -5,8 +5,8 @@ import {
   parseDocumentTargetId,
   resolveDocumentElementTargetId,
   serializeDocumentBlockPath
-} from '../src/shared/documentTargetLocator.ts'
-import type { DocumentModel } from '../src/shared/documentTypes.ts'
+} from '../src/shared/contexts/document/domain/documentTargetLocator.ts'
+import type { DocumentModel } from '../src/shared/contexts/document/domain/documentTypes.ts'
 
 /**
  * 构造包含顶层文本、表格嵌套文本与 OCR 区域的文档夹具。

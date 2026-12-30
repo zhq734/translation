@@ -5,10 +5,10 @@ import { readMainSource } from './helpers/mainSource.ts'
 import {
   POPUP_FOREGROUND_RESTORE_SETTLE_MS,
   shouldRestoreForegroundBeforeCapture
-} from '../src/shared/popupForeground.ts'
-import { shouldDismissPopupOnBlur } from '../src/shared/popupBehavior.ts'
+} from '../src/shared/contexts/popup/domain/popupForeground.ts'
+import { shouldDismissPopupOnBlur } from '../src/shared/contexts/popup/domain/popupBehavior.ts'
 
-const popupSource = readFileSync('src/main/popup.ts', 'utf8')
+const popupSource = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
 const indexSource = readMainSource()
 
 /**

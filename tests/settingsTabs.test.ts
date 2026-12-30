@@ -1,3 +1,4 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -77,7 +78,7 @@ test('翻译服务应合并钉钉、微软和 DeepLX 并提供二级入口', () 
 })
 
 test('分组导航应支持旧标识映射、hash 回退和纵向键盘导航', () => {
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
   assert.match(source, /dingtalk:\s*'translation-services'/u)
   assert.match(source, /microsoft:\s*'translation-services'/u)
   assert.match(source, /deeplx:\s*'translation-services'/u)
@@ -91,7 +92,7 @@ test('分组导航应支持旧标识映射、hash 回退和纵向键盘导航', 
 })
 
 test('切换分组应保留 DOM、表单值、加载数据和每组滚动位置', () => {
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
   assert.match(source, /panel\.hidden/u)
   assert.doesNotMatch(source, /replaceChildren\([^)]*settingsTab/u)
   assert.match(source, /settingsGroupScrollPositions/u)
@@ -199,7 +200,7 @@ test('关于页项目卡片应在右下角对齐展示作者与邮箱', () => {
 
 test('设置操作反馈应使用脱离内容布局的主题气泡提示', () => {
   const html = readFileSync('src/renderer/settings.html', 'utf8')
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
   const css = readFileSync('src/renderer/src/settings.css', 'utf8')
   const mainEnd = html.indexOf('</main>')
   const toastIndex = html.indexOf('id="saved"')

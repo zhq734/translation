@@ -1,4 +1,4 @@
-import { LANGUAGES, langLabel } from '../../shared/langs'
+import { LANGUAGES, langLabel } from '../../shared/contexts/core/domain/langs'
 import type {
   Settings,
   WebReaderState,
@@ -6,9 +6,9 @@ import type {
   WebTranslationProgressPayload,
   WebTranslationRunPayload
 } from '../../shared/types'
-import { normalizeWebTranslationError } from '../../shared/webTranslationErrors'
-import { startThemeRuntime } from './theme'
-import { startLocaleRuntime } from './locale'
+import { normalizeWebTranslationError } from '../../shared/contexts/webReader/domain/webTranslationErrors'
+import { startThemeRuntime } from './contexts/core/infrastructure/theme'
+import { startLocaleRuntime } from './contexts/core/infrastructure/locale'
 
 startThemeRuntime(window.api)
 const localeRuntime = startLocaleRuntime(window.api)

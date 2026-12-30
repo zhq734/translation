@@ -148,7 +148,7 @@ test('无校验值的手动更新应在状态中明确标注未经完整性校�
 })
 
 test('更新驱动应从清单解析携带校验值的 DMG 下载目标', () => {
-  const source = readFileSync('src/main/updater.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/update/application/updater.ts', 'utf8')
 
   assert.match(source, /resolveManualMacDmgTarget\(info\.files, process\.arch, RELEASE_DOWNLOAD_BASE_URL\)/u)
   assert.match(source, /manualDownloadSha512/u)

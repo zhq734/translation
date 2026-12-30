@@ -6,8 +6,8 @@ import {
   type DocumentWorkerCacheRpcClientPort,
   type DocumentWorkerCacheRpcHostPort,
   type DocumentWorkerCacheRpcReadRequest
-} from '../src/main/documentWorkerCacheRpc.ts'
-import type { DocumentTranslationCacheEntry } from '../src/shared/documentTranslation.ts'
+} from '../src/main/contexts/document/application/worker/documentWorkerCacheRpc.ts'
+import type { DocumentTranslationCacheEntry } from '../src/shared/contexts/document/domain/documentTranslation.ts'
 
 /**
  * 创建可双向发送消息的缓存 RPC 测试端口。

@@ -1,10 +1,10 @@
-import { setMainMessageTranslator } from '../src/main/messages'
+import { setMainMessageTranslator } from '../src/main/contexts/core/application/messages'
 import { createTranslator } from '../src/shared/i18n'
 import assert from 'node:assert/strict'
 setMainMessageTranslator(createTranslator('zh-CN'))
 import test from 'node:test'
 import { configureInputCompatibilityActivity, injectInputCompatibilityKey, inputCompatibilityActivity,
-  inputCompatibilityHookState, observeInputCompatibilityActivity } from '../src/main/inputCompatibilityActivity'
+  inputCompatibilityHookState, observeInputCompatibilityActivity } from '../src/main/contexts/capture/application/inputCompatibilityActivity'
 
 /** 验证键鼠失效和胶囊豁免，不记录输入内容。@author zhenghq */
 test('真实键鼠失效，胶囊与原生菜单消费的交互保留会话', () => {

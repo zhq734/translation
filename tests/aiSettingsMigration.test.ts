@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { normalizeSettings, SETTINGS_SCHEMA_VERSION, DEFAULT_SETTINGS } from '../src/shared/settingsDefaults.ts'
+import { normalizeSettings, SETTINGS_SCHEMA_VERSION, DEFAULT_SETTINGS } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 import { DEFAULT_AI_BASE_URL } from '../src/shared/types.ts'
 
 /**

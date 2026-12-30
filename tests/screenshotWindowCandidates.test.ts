@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { collectScreenshotWindowCandidates } from '../src/main/screenshotWindowCandidates.ts'
+import { collectScreenshotWindowCandidates } from '../src/main/contexts/capture/infrastructure/screenshotWindowCandidates.ts'
 
 const bounds = { x: -1200, y: 0, width: 1200, height: 800 }
 const candidate = { id: '1', appName: '应用', bounds: { x: -1250, y: 10, width: 600, height: 300 }, zOrder: 0 }

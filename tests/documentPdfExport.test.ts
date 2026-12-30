@@ -11,14 +11,14 @@ import {
 } from 'pdf-lib'
 import * as pdfjsModule from 'pdfjs-dist/legacy/build/pdf.js'
 import * as pdfjsWorkerModule from 'pdfjs-dist/legacy/build/pdf.worker.js'
-import type { DocumentModel } from '../src/shared/documentTypes.ts'
+import type { DocumentModel } from '../src/shared/contexts/document/domain/documentTypes.ts'
 import {
   DocumentPdfExportError,
   exportDocumentToPdf
 } from '../src/main/documentPdfExport.ts'
-import { encodePng } from '../src/main/pngCodec.ts'
-import { DOCUMENT_OCR_UNIFORM_FONT_SIZE } from '../src/shared/documentOcrLayout.ts'
-import type { RgbaImage } from '../src/shared/imagePreprocess.ts'
+import { encodePng } from '../src/main/contexts/core/infrastructure/pngCodec.ts'
+import { DOCUMENT_OCR_UNIFORM_FONT_SIZE } from '../src/shared/contexts/document/domain/documentOcrLayout.ts'
+import type { RgbaImage } from '../src/shared/contexts/ocr/domain/imagePreprocess.ts'
 
 // PDF.js 以 CommonJS 发布；esbuild 打包测试时可能不生成 default，而 Node 原生加载会生成 default。
 const pdfjs = ('default' in pdfjsModule ? pdfjsModule.default : pdfjsModule) as typeof pdfjsModule
@@ -1630,7 +1630,7 @@ test('PDF 同一原文行的多个图片覆盖组必须共用首个覆盖组实�
 })
 
 test('PDF 图片覆盖组必须先铺完全部底图再统一绘制 OCR 译文', () => {
-  const source = readFileSync('src/main/documentPdfExport.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/document/infrastructure/pdf-export/image.ts', 'utf8')
   const start = source.indexOf('async function drawImageOverlayGroup(')
   const end = source.indexOf('/**', start + 1)
   const overlaySource = source.slice(start, end)
@@ -2485,7 +2485,7 @@ test('OCR 译文超出原区域时必须扩展绘制且保留完整可检索文�
 })
 
 test('PDF OCR 白底必须按每行译文宽度绘制，不能沿用原文识别框宽度', async () => {
-  const source = readFileSync('src/main/documentPdfExport.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/document/infrastructure/pdf-export/ocr.ts', 'utf8')
 
   assert.match(
     source,

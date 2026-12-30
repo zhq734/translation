@@ -5,7 +5,7 @@ import {
   resolveRestoredDocumentWindowBounds,
   type DocumentWindowBounds,
   type DocumentWindowDisplay
-} from '../src/shared/documentWindowBounds.ts'
+} from '../src/shared/contexts/document/domain/documentWindowBounds.ts'
 
 /**
  * 构造窗口边界。

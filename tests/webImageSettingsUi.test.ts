@@ -1,9 +1,10 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 const settingsHtml = readFileSync('src/renderer/settings.html', 'utf8')
-const settingsTs = readFileSync('src/renderer/src/settings.ts', 'utf8')
+const settingsTs = readSettingsSource()
 const readerTs = readFileSync('src/renderer/src/webReader.ts', 'utf8')
 const readerCss = readFileSync('src/renderer/src/webReader.css', 'utf8')
 

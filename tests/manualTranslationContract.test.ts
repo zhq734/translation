@@ -1,3 +1,6 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -10,12 +13,12 @@ import {
 } from './helpers/i18n.ts'
 
 const html = readFileSync('src/renderer/index.html', 'utf8')
-const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+const renderer = readPopupSource()
 const styles = readFileSync('src/renderer/src/style.css', 'utf8')
-const preload = readFileSync('src/preload/index.ts', 'utf8')
+const preload = readPreloadSource()
 const main = readMainSource()
-const popup = readFileSync('src/main/popup.ts', 'utf8')
-const types = readFileSync('src/shared/types.ts', 'utf8')
+const popup = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
+const types = readSharedTypesSource()
 
 /** 验证手动翻译保留输入相关控件，并共享唯一的译文复制控件；无参数、无返回值。@author zhenghq */
 test('悬浮窗应包含手动翻译入口、输入区、计数、提交和共享复制控件', () => {

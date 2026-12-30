@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { normalizeSettings } from '../src/shared/settingsDefaults.ts'
-import { getTranslationChannels, normalizeTranslationChannelOrder } from '../src/shared/translationProviders.ts'
-import { isTranslationChannelAvailable } from '../src/shared/translationProviders.ts'
+import { normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
+import { getTranslationChannels, normalizeTranslationChannelOrder } from '../src/shared/contexts/translation/domain/translationProviders.ts'
+import { isTranslationChannelAvailable } from '../src/shared/contexts/translation/domain/translationProviders.ts'
 
 test('通道排序过滤未知与重复 ID 并补齐全部通道', () => {
   const settings = normalizeSettings({ aiTranslationModels: [{ id: 'one', name: 'A', model: 'm1' }, { id: 'two', name: 'B', model: 'm2' }] } as never)

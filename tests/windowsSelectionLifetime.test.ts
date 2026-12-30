@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
 import type * as TypeScript from 'typescript'
 import { EventEmitter } from 'node:events'
-import { NativeReaderHost } from '../src/main/nativeReaderHost.ts'
-import { SelectionCaptureCoordinator } from '../src/shared/selectionCaptureCoordinator.ts'
+import { NativeReaderHost } from '../src/main/contexts/capture/infrastructure/nativeReaderHost.ts'
+import { SelectionCaptureCoordinator } from '../src/shared/contexts/selection/domain/selectionCaptureCoordinator.ts'
 
 const ts = createRequire(`${process.cwd()}/package.json`)('typescript') as typeof TypeScript
-const source = readFileSync('src/main/capture.ts', 'utf8')
+const source = readCaptureSourceText()
 
 /**
  * 执行实际取词函数源码，以依赖桩替代 Electron 和 Windows 系统 API。

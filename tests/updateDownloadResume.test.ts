@@ -8,7 +8,7 @@ import {
   loadDownloadResumeState,
   saveDownloadResumeState,
   type DownloadResumeRecord
-} from '../src/main/updateDownloadResume.ts'
+} from '../src/main/contexts/update/application/updateDownloadResume.ts'
 
 /**
  * 创建临时下载目录及其中的目标文件路径。

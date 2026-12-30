@@ -1,11 +1,12 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
 import { runInNewContext } from 'node:vm'
-import { startLocaleRuntime, type LocaleRuntime } from '../src/renderer/src/locale.ts'
+import { startLocaleRuntime, type LocaleRuntime } from '../src/renderer/src/contexts/core/infrastructure/locale.ts'
 import type { Api, Settings } from '../src/shared/types.ts'
-import { DEFAULT_SETTINGS } from '../src/shared/settingsDefaults.ts'
+import { DEFAULT_SETTINGS } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 /** 首屏语言预应用脚本源码。 */
 const BOOTSTRAP_SOURCE = readFileSync('src/renderer/public/localeBootstrap.js', 'utf8')
@@ -108,7 +109,7 @@ test('首屏 bootstrap 在语言未确认前不得先放行英文兜底', () => 
 })
 
 test('preload 应通过同步 IPC 暴露主进程已解析语言', () => {
-  const preload = readFileSync('src/preload/index.ts', 'utf8')
+  const preload = readPreloadSource()
   assert.match(preload, /ipcRenderer\.sendSync\('i18n:get-current-locale'\)/u)
   assert.match(preload, /exposeInMainWorld\('getSelectionTranslatorLocale'/u)
 })
@@ -116,9 +117,9 @@ test('preload 应通过同步 IPC 暴露主进程已解析语言', () => {
 test('主进程应在创建任何窗口前注册同步语言 IPC，并在运行时未就绪时回退英文', () => {
   const source = readMainSource()
   assert.match(source, /ipcMain\.on\('i18n:get-current-locale'/u)
-  assert.match(source, /event\.returnValue\s*=\s*mainI18n\?\.locale\s*\?\?\s*'en-US'/u)
+  assert.match(source, /event\.returnValue\s*=\s*dependencies\.getLocale\(\)\s*\?\?\s*'en-US'/u)
   const runtimeIndex = source.indexOf('mainI18n = createMainI18nRuntime(')
-  const ipcIndex = source.indexOf('\n  registerLocaleIpc()')
+  const ipcIndex = source.indexOf('registerStartupIpc({')
   const popupIndex = source.indexOf('configurePopup({\n    preloadPath: PRELOAD_PATH,')
   assert.ok(runtimeIndex >= 0 && ipcIndex > runtimeIndex && popupIndex > ipcIndex,
     '同步语言 IPC 必须在运行时创建后、窗口创建前注册')

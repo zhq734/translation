@@ -10,7 +10,7 @@ import {
   formatLogMessage,
   parseLogFileDate,
   LOG_BUFFER_CAPACITY
-} from '../src/main/logging'
+} from '../src/main/contexts/core/infrastructure/logging'
 
 /**
  * 创建临时日志目录，测试结束后自动清理。

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
-import { resolveMacosAxReaderPath } from '../src/main/nativeReaderHost.ts'
-import { parseNativeSelectionReadOutput } from '../src/shared/selectionBehavior.ts'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
+import { resolveMacosAxReaderPath } from '../src/main/contexts/capture/infrastructure/nativeReaderHost.ts'
+import { parseNativeSelectionReadOutput } from '../src/shared/contexts/selection/domain/selectionBehavior.ts'
 import {
   parseMacosAxCopyOutput,
   parseMacosAxReaderWindowDiagnostic
-} from '../src/shared/platformCapture.ts'
+} from '../src/shared/contexts/platform/domain/platformCapture.ts'
 
 const HELPER_PATH = 'helpers/macos-ax-reader/main.m'
 
@@ -487,7 +488,7 @@ test('AX helper 不存在时应返回 null 以触发降级', () => {
  * @author zhenghq
  */
 test('capture.ts macOS 直读应使用解析后的 helper 路径', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   assert.match(source, /resolveMacosAxReaderPath/u)
   assert.ok(
     !/execFileP\(\s*'build\/macos-ax-reader'/u.test(source),
@@ -840,7 +841,7 @@ test('窗口级读取后不得用 unknown 覆盖已记录的焦点状态', () =>
  * @author zhenghq
  */
 test('capture.ts macOS helper 调用应可选传入窗口编号', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const start = source.indexOf('async function readSelectionViaMacosHelper')
   const end = source.indexOf('async function readSelectionViaWindowsHelper', start)
   const fnSource = source.slice(start, end)
@@ -855,7 +856,7 @@ test('capture.ts macOS helper 调用应可选传入窗口编号', () => {
  * @author zhenghq
  */
 test('capture.ts macOS helper 调用应可选传入 bounds 与标题指纹', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const fnSource = extractFunction(source, 'async function readSelectionViaMacosHelper')
 
   assert.match(fnSource, /bounds/u, 'helper 调用参数应包含可选窗口边界')
@@ -909,7 +910,7 @@ test('AX helper 应支持可选 pid 并定向读取目标应用窗口', () => {
  * @author zhenghq
  */
 test('capture.ts macOS helper 调用应解析 stderr 窗口诊断', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const start = source.indexOf('async function readSelectionViaMacosHelper')
   const end = source.indexOf('async function readSelectionViaWindowsHelper', start)
   const fnSource = source.slice(start, end)

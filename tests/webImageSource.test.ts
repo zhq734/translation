@@ -3,8 +3,8 @@ import test from 'node:test'
 import {
   createWebImageSource,
   type WebImageSourceDeps
-} from '../src/main/webImageSource.ts'
-import type { WebImageCandidate } from '../src/shared/webPageTranslation.ts'
+} from '../src/main/contexts/webReader/application/webImageSource.ts'
+import type { WebImageCandidate } from '../src/shared/contexts/webReader/domain/webPageTranslation.ts'
 
 /**
  * 创建图片候选。

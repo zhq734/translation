@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { OpenAIRealtimeConfigurationService } from '../src/main/openAIRealtimeConfig.ts'
+import { OpenAIRealtimeConfigurationService } from '../src/main/contexts/ai/infrastructure/openAIRealtimeConfig.ts'
 import type { Settings } from '../src/shared/types.ts'
-import { normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 /**
  * 构造内存态 OpenAI Realtime 配置依赖。

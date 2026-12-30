@@ -3,13 +3,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { SETTINGS_SCHEMA_VERSION, normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { SETTINGS_SCHEMA_VERSION, normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 import {
   DingTalkCredentialStore,
   type SafeStorageAdapter
-} from '../src/main/dingtalkCredentials.ts'
-import { DingTalkConfigurationService } from '../src/main/dingtalkConfig.ts'
-import { setMainMessageTranslator } from '../src/main/messages.ts'
+} from '../src/main/contexts/ai/infrastructure/dingtalkCredentials.ts'
+import { DingTalkConfigurationService } from '../src/main/contexts/ai/infrastructure/dingtalkConfig.ts'
+import { setMainMessageTranslator } from '../src/main/contexts/core/application/messages.ts'
 import { createTranslator } from '../src/shared/i18n/index.ts'
 import type { Settings } from '../src/shared/types.ts'
 import { tForTest } from './helpers/i18n.ts'

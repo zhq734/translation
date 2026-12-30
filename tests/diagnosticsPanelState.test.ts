@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { nextDiagnosticsExpandedState } from '../src/shared/diagnosticsPanelState'
+import { nextDiagnosticsExpandedState } from '../src/shared/contexts/core/domain/diagnosticsPanelState'
 
 /**
  * 校验点击收起/展开按钮时状态正确翻转：展开->收起、收起->展开。

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { StabilizedTextController } from '../src/shared/subtitleTextStabilizer.ts'
+import { StabilizedTextController } from '../src/shared/contexts/subtitle/domain/subtitleTextStabilizer.ts'
 
 /** 字幕稳定器测试使用的手动计时器。 */
 interface ManualTimer {

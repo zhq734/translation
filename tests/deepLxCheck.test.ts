@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DeepLxCheckService } from '../src/main/deepLxCheck.ts'
+import { DeepLxCheckService } from '../src/main/contexts/ai/infrastructure/deepLxCheck.ts'
 import { tForTest } from './helpers/i18n.ts'
 
 /**

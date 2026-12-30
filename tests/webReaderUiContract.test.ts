@@ -1,4 +1,8 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import test from 'node:test'
+import { readWebReaderSource } from './helpers/webReaderSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -59,9 +63,9 @@ test('网页阅读器应提供原位翻译工具栏、原生 View 占位和自�
 
 test('网页翻译 IPC、preload 与托盘入口应完整且受限', () => {
   const main = readMainSource()
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
-  const preload = readFileSync('src/preload/index.ts', 'utf8')
-  const types = readFileSync('src/shared/types.ts', 'utf8')
+  const manager = readWebReaderSource()
+  const preload = readPreloadSource()
+  const types = readSharedTypesSource()
   const popup = readFileSync('src/renderer/index.html', 'utf8')
   for (const channel of [
     'webview:open', 'webview:close', 'webview:back', 'webview:forward', 'webview:reload',
@@ -79,7 +83,7 @@ test('网页翻译 IPC、preload 与托盘入口应完整且受限', () => {
 })
 
 test('网页阅读器应支持恢复并聚焦尚未关闭的窗口', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const focusMethod = manager.slice(
     manager.indexOf('focusExistingWindow(): boolean'),
     manager.indexOf('/** 关闭阅读器并取消任务。')
@@ -93,9 +97,9 @@ test('网页阅读器应支持恢复并聚焦尚未关闭的窗口', () => {
 })
 
 test('macOS 网页阅读器必须保持普通窗口并留在当前桌面', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const ensureSource = manager.slice(
-    manager.indexOf('private async ensureWindow()'),
+    manager.indexOf('protected async ensureWindow()'),
     manager.indexOf('/** 返回或创建隔离的阅读器 Session。')
   )
 
@@ -120,7 +124,7 @@ test('macOS 网页阅读器必须保持普通窗口并留在当前桌面', () =>
 })
 
 test('网页提取应等待主文档可交互，而不是被全局 loading 状态误拦截', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const extractMethod = manager.slice(manager.indexOf('async extract('), manager.indexOf('/** 按语言方向翻译'))
   assert.match(extractMethod, /waitForWebDocumentReady/u)
   assert.ok(extractMethod.indexOf('waitForWebDocumentReady') < extractMethod.indexOf('restoreSource'))
@@ -128,7 +132,7 @@ test('网页提取应等待主文档可交互，而不是被全局 loading 状�
 })
 
 test('网页翻译语言切换应先失效旧任务并拒绝自动目标语言', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const runMethod = manager.slice(manager.indexOf('async run('), manager.indexOf('/** 取消当前任务'))
   assert.ok(runMethod.indexOf('this.invalidateActiveJob()') < runMethod.indexOf('await this.restoreSource()'))
   assert.match(runMethod, /configuredTarget/u)
@@ -136,7 +140,7 @@ test('网页翻译语言切换应先失效旧任务并拒绝自动目标语言',
 })
 
 test('网页翻译增量写回应串行执行，并基于最新结果快照聚合', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const runMethod = manager.slice(manager.indexOf('async run('), manager.indexOf('/** 取消当前任务'))
   assert.match(runMethod, /let applyQueue = Promise\.resolve\(\)/u)
   assert.match(runMethod, /applyQueue = applyQueue\.then\(/u)
@@ -148,8 +152,8 @@ test('网页翻译增量写回应串行执行，并基于最新结果快照聚�
 })
 
 test('网页翻译应按段落合并请求，单请求不超过 5000 字并按整块写回译文', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
-  const splitter = readFileSync('src/shared/webBlockSplitter.ts', 'utf8')
+  const manager = readWebReaderSource()
+  const splitter = readFileSync('src/shared/contexts/webReader/domain/webBlockSplitter.ts', 'utf8')
   const runMethod = manager.slice(manager.indexOf('async run('), manager.indexOf('/** 取消当前任务'))
 
   assert.match(splitter, /WEB_TRANSLATION_MAX_CHARS_PER_SEGMENT = 5000/u)
@@ -161,14 +165,14 @@ test('网页翻译应按段落合并请求，单请求不超过 5000 字并按�
 })
 
 test('网页翻译应管理有限增量窗口并允许首批文本为空', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const runMethod = manager.slice(manager.indexOf('async run('), manager.indexOf('/** 取消当前任务'))
   const drainMethod = manager.slice(
-    manager.indexOf('private drainIncrementalUnits('),
+    manager.indexOf('protected drainIncrementalUnits('),
     manager.indexOf('/**\n   * 页面停止加载后安排静默期结束增量窗口。')
   )
   const quietStopMethod = manager.slice(
-    manager.indexOf('private scheduleIncrementalQuietStop('),
+    manager.indexOf('protected scheduleIncrementalQuietStop('),
     manager.indexOf('/**\n   * 结束增量收集器并关闭翻译流输入')
   )
   assert.match(manager, /WEB_INCREMENTAL_STOP_QUIET_MS\s*=\s*1500/u)
@@ -238,7 +242,7 @@ test('网页阅读器导出 PDF 应复用译文状态并反馈导出结果', () 
 })
 
 test('网页 PDF 导出应先确认保存位置，打印译文后恢复原显示模式', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const exportMethod = manager.slice(
     manager.indexOf('async exportPdf(): Promise<WebPagePdfExportResult>'),
     manager.indexOf('/** 生成网页 PDF 的默认文件名')
@@ -259,21 +263,21 @@ test('网页 PDF 导出应先确认保存位置，打印译文后恢复原显示
 })
 
 test('远程 frame 导航销毁时增量写回应安全跳过', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
-  const applyMethod = manager.slice(manager.indexOf('private async applyUnits('), manager.indexOf('/**\n   * 恢复当前快照原文'))
+  const manager = readWebReaderSource()
+  const applyMethod = manager.slice(manager.indexOf('protected async applyUnits('), manager.indexOf('/**\n   * 恢复当前快照原文'))
   assert.match(applyMethod, /isDisposedWebFrameError/u)
   assert.match(applyMethod, /catch \(error\)/u)
   assert.match(applyMethod, /skipped: operations\.length/u)
 })
 
 test('关闭网页阅读器时所有壳窗口消息都应安全跳过已销毁的 WebContents', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const emitStateMethod = manager.slice(
-    manager.indexOf('private emitState()'),
+    manager.indexOf('protected emitState()'),
     manager.indexOf('/**\n   * 广播网页翻译进度。')
   )
   const emitProgressMethod = manager.slice(
-    manager.indexOf('private emitProgress('),
+    manager.indexOf('protected emitProgress('),
     manager.indexOf('/**\n   * 清理已关闭窗口的引用与任务。')
   )
   const sendToRendererMethod = manager.slice(
@@ -282,7 +286,7 @@ test('关闭网页阅读器时所有壳窗口消息都应安全跳过已销毁�
   )
   const disposeMethod = manager.slice(
     manager.indexOf('private disposeWindow('),
-    manager.indexOf('/**\n   * 要求远程网页已经加载。')
+    manager.indexOf('/**\n   * 创建初始状态。')
   )
 
   assert.match(manager, /private sendToRenderer\(/u)
@@ -298,9 +302,9 @@ test('关闭网页阅读器时所有壳窗口消息都应安全跳过已销毁�
 
 test('单个文本节点失配不应中断整页翻译或显示全部重译提示', () => {
   const renderer = readFileSync('src/renderer/src/webReader.ts', 'utf8')
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const translateMethod = renderer.slice(renderer.indexOf('async function translatePage('), renderer.indexOf('/**\n * 切换远程网页原文或译文'))
-  const applyMethod = manager.slice(manager.indexOf('private async applyUnits('), manager.indexOf('/**\n   * 恢复当前快照原文'))
+  const applyMethod = manager.slice(manager.indexOf('protected async applyUnits('), manager.indexOf('/**\n   * 恢复当前快照原文'))
 
   assert.match(translateMethod, /t\('webReader\.continuedWithMismatch'/u)
   assert.match(translateMethod, /result\.apply\.mismatched > 0/u)
@@ -310,7 +314,7 @@ test('单个文本节点失配不应中断整页翻译或显示全部重译提�
 
 test('设置页应提供网页翻译分组并明确显式提取的隐私边界', () => {
   const html = readFileSync('src/renderer/settings.html', 'utf8')
-  const renderer = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const renderer = readSettingsSource()
   for (const id of [
     'web-translation-enabled',
     'web-translation-scope',
@@ -330,7 +334,7 @@ test('设置页应提供网页翻译分组并明确显式提取的隐私边界',
 })
 
 test('网页对照模式应保持先还原再注入的往返不变量', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const setMode = manager.slice(manager.indexOf('async setMode('), manager.indexOf('/** 将代理配置应用到独立阅读器 Session'))
   assert.match(setMode, /if \(this\.bilingualInjected && mode !== 'bilingual'\) await this\.clearBilingualInjection\(\)/u)
   assert.ok(
@@ -341,10 +345,10 @@ test('网页对照模式应保持先还原再注入的往返不变量', () => {
 })
 
 test('网页对照模式应按块聚合渲染并保持增量分组', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const runMethod = manager.slice(manager.indexOf('async run('), manager.indexOf('/** 取消当前任务'))
-  const applyBilingual = manager.slice(manager.indexOf('private async applyBilingual('), manager.indexOf('private async ensureBilingualStyles'))
-  const drainMethod = manager.slice(manager.indexOf('private drainIncrementalUnits('), manager.indexOf('private scheduleIncrementalQuietStop'))
+  const applyBilingual = manager.slice(manager.indexOf('protected async applyBilingual('), manager.indexOf('private async ensureBilingualStyles'))
+  const drainMethod = manager.slice(manager.indexOf('protected drainIncrementalUnits('), manager.indexOf('private scheduleIncrementalQuietStop'))
 
   assert.match(runMethod, /applyBilingual\(new Set\(\[completedUnit\.blockId\]\), \{ typewriter: true \}\)/u)
   assert.match(applyBilingual, /buildWebBilingualOperations/u)
@@ -356,11 +360,11 @@ test('网页对照模式应按块聚合渲染并保持增量分组', () => {
 })
 
 test('网页对照模式应在取消、导航与窗口关闭时清理注入与样式', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
-  const clearMethod = manager.slice(manager.indexOf('private async clearBilingualInjection('), manager.indexOf('/**\n   * 将保存的文本单元按指定模式写回远程页面。'))
-  const cancelMethod = manager.slice(manager.indexOf('cancel(): void'), manager.indexOf('/** 在原文和当前译文之间切换'))
+  const manager = readWebReaderSource()
+  const clearMethod = manager.slice(manager.indexOf('protected async clearBilingualInjection('), manager.indexOf('/**\n   * 将保存的文本单元按指定模式写回远程页面。'))
+  const cancelMethod = manager.slice(manager.indexOf('cancel(): void'), manager.indexOf('/** 将代理配置应用到独立阅读器 Session'))
   const advanceMethod = manager.slice(manager.indexOf('private advancePage('), manager.indexOf('/**\n   * 使当前任务失效'))
-  const disposeMethod = manager.slice(manager.indexOf('private disposeWindow('), manager.indexOf('/**\n   * 要求远程网页已经加载。'))
+  const disposeMethod = manager.slice(manager.indexOf('private disposeWindow('), manager.indexOf('/**\n   * 创建初始状态。'))
 
   assert.match(clearMethod, /removeInsertedCSS\(cssKey\)/u)
   assert.match(clearMethod, /buildWebBilingualClearScript/u)
@@ -372,10 +376,10 @@ test('网页对照模式应在取消、导航与窗口关闭时清理注入与�
 })
 
 test('网页对照模式应记录提取块与块到单元映射并在代次推进时重置', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
-  assert.match(manager, /private extractedBlocks: ExtractedWebTextBlock\[\] = \[\]/u)
-  assert.match(manager, /private blockUnitIds = new Map<string, string\[\]>\(\)/u)
-  assert.match(manager, /private createBlockUnitIds\(/u)
+  const manager = readWebReaderSource()
+  assert.match(manager, /protected extractedBlocks: ExtractedWebTextBlock\[\] = \[\]/u)
+  assert.match(manager, /protected blockUnitIds = new Map<string, string\[\]>\(\)/u)
+  assert.match(manager, /protected createBlockUnitIds\(/u)
   const extractMethod = manager.slice(manager.indexOf('async extract('), manager.indexOf('/** 按语言方向翻译'))
   assert.match(extractMethod, /this\.extractedBlocks = result\.blocks/u)
   assert.match(extractMethod, /this\.blockUnitIds = this\.createBlockUnitIds\(result\.units\)/u)
@@ -419,7 +423,7 @@ test('设置页默认显示应提供对照选项', () => {
 })
 
 test('增量对照渲染应在块内全部单元完成后才注入且不虚增未对照', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const runMethod = manager.slice(manager.indexOf('async run('), manager.indexOf('/** 取消当前任务'))
   assert.match(runMethod, /if \(this\.isBlockComplete\(completedUnit\.blockId, units\)\)/u)
   assert.match(manager, /private isBlockComplete\(/u)

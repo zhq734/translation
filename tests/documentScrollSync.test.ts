@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { shouldSyncDocumentScroll } from '../src/renderer/src/documentScrollSync.ts'
+import { shouldSyncDocumentScroll } from '../src/renderer/src/contexts/documentWorkspace/presentation/documentScrollSync.ts'
 
 test('程序性滚动不能触发双栏反向联动', () => {
   assert.equal(shouldSyncDocumentScroll('translation', {

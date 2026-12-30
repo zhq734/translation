@@ -4,7 +4,7 @@ import {
   isWebImageKind,
   isWebImageOverlayPlacement,
   type WebImageCandidate
-} from '../src/shared/webPageTranslation.ts'
+} from '../src/shared/contexts/webReader/domain/webPageTranslation.ts'
 import {
   buildWebImageId,
   createWebImageAnchor,
@@ -13,7 +13,7 @@ import {
   resolveWebImageRenderDecision,
   selectWebImageSourceStrategy,
   summarizeWebImageProgress
-} from '../src/shared/webImageOcr.ts'
+} from '../src/shared/contexts/ocr/domain/webImageOcr.ts'
 
 /**
  * 创建可复用的图片候选。

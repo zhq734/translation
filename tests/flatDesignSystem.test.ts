@@ -102,7 +102,7 @@ test('组件样式不得硬编码主题颜色', () => {
  * @author zhenghq
  */
 test('sky 应作为默认 Quiet Studio 蓝色基线', () => {
-  const themeSource = readFileSync('src/renderer/src/theme.ts', 'utf8')
+  const themeSource = readFileSync('src/renderer/src/contexts/core/infrastructure/theme.ts', 'utf8')
   const css = readFileSync('src/renderer/src/theme.css', 'utf8')
   assert.match(themeSource, /DEFAULT_THEME(?:\s*:\s*ThemePreset)?\s*=\s*['"]sky['"]/u)
   assert.match(css, /:root,\s*:root\[data-theme-mode='light'\]\s*\{[^}]*--button-bg:\s*#315da8/u)

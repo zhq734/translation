@@ -1,8 +1,11 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 import test from 'node:test'
+import { readSelectionSource } from './helpers/selectionSource.ts'
 
 const ts = createRequire(`${process.cwd()}/package.json`)('typescript')
 
@@ -54,7 +57,7 @@ function harness(autoReady = true) {
     close() { this.destroyed = true; this.listeners.get('closed')?.() }
   }
   const module = { exports: {} as any }
-  const code = ts.transpileModule(readFileSync('src/main/ocrResultWindow.ts', 'utf8'), {
+  const code = ts.transpileModule(readFileSync('src/main/contexts/ocr/application/ocrResultWindow.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText
   runInNewContext(code, {
@@ -64,7 +67,7 @@ function harness(autoReady = true) {
         BrowserWindow: Window,
         screen: { getDisplayMatching: () => ({ workArea: { x: -1440, y: 0, width: 1440, height: 900 } }) }
       }
-      if (id === './windowWorkspaceVisibility') return { ALL_WORKSPACES_VISIBILITY_OPTIONS: {} }
+      if (id === '../../platform/infrastructure/windowWorkspaceVisibility') return { ALL_WORKSPACES_VISIBILITY_OPTIONS: {} }
       throw new Error(`未批准依赖：${id}`)
     }
   })
@@ -148,8 +151,8 @@ test('钉住 IPC 校验截图会话，独立结果在关闭截图和开启新会
           on: (name: string, cb: (...args: any[]) => any) => handlers.set(name, cb)
         }
       }
-      if (id === '../ocrResultWindow') return { createOcrResultWindowManager: () => manager }
-      if (id === '../screenshotExportPayload') return {}
+      if (id === '../contexts/ocr/application/ocrResultWindow') return { createOcrResultWindowManager: () => manager }
+      if (id === '../contexts/capture/application/screenshotExportPayload') return {}
       throw new Error(`未批准依赖：${id}`)
     }
   })
@@ -189,16 +192,16 @@ test('OCR 面板翻译应等待服务就绪并沿用语言和凭证配置', asyn
   const module = { exports: {} as any }
   const calls: any[] = []
   const usage: unknown[][] = []
-  const code = ts.transpileModule(readFileSync('src/main/ocrPanelTranslation.ts', 'utf8'), {
+  const code = ts.transpileModule(readFileSync('src/main/contexts/ocr/application/ocrPanelTranslation.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText
   runInNewContext(code, {
     module, exports: module.exports,
     require: (id: string) => {
-      if (id === './messages') return { translateMain: () => '无可翻译文本' }
-      if (id === './usageReporter') return { recordTranslationUsage: (...args: unknown[]) => usage.push(args) }
-      if (id === '../shared/selectionBehavior') return { resolveLanguagePair: () => ({ sourceLang: 'auto', targetLang: 'EN' }) }
-      if (id === './translate') return { translateStream: async (...args: any[]) => {
+      if (id === '../../core/application/messages') return { translateMain: () => '无可翻译文本' }
+      if (id === '../../core/application/usageReporter') return { recordTranslationUsage: (...args: unknown[]) => usage.push(args) }
+      if (id === '../../../../shared/contexts/selection/domain/selectionBehavior') return { resolveLanguagePair: () => ({ sourceLang: 'auto', targetLang: 'EN' }) }
+      if (id === '../../../translate') return { translateStream: async (...args: any[]) => {
         calls.push(args)
         args[4].onDelta('Trans')
         args[4].onDelta('lation')
@@ -227,7 +230,7 @@ test('OCR 面板翻译应等待服务就绪并沿用语言和凭证配置', asyn
 })
 
 test('OCR 结果复制入口始终复制原文，钉住通过独立窗口 IPC 脱离截图', () => {
-  const selection = readFileSync('src/renderer/src/selection.ts', 'utf8')
+  const selection = readSelectionSource()
   const html = readFileSync('src/renderer/selection.html', 'utf8')
   assert.match(html, /id="ocr-panel-copy"/u)
   const parsed = ts.createSourceFile('selection.ts', selection, ts.ScriptTarget.ES2022, true)
@@ -235,7 +238,7 @@ test('OCR 结果复制入口始终复制原文，钉住通过独立窗口 IPC �
   assert.ok(fn, '需要 OCR 原文复制方法')
   const copied: string[] = []
   const status = { textContent: '' }
-  runInNewContext(ts.transpileModule(`${fn.getText(parsed)}\ncopyOcrPanelText()`, {
+  runInNewContext(ts.transpileModule(`${fn.getText(parsed).replace(/^export\s+/u, '')}\ncopyOcrPanelText()`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 }
   }).outputText, {
     ocrPanelText: { value: '原文\n  保留空格' }, ocrPanelStatus: status,
@@ -405,8 +408,8 @@ test('独立 OCR 三角手柄支持屏幕坐标拖拽、连续缩放及指针释
   context.stopResize(event())
   context.moveResize(event({ screenX: 1000 }))
   assert.equal(sizes.length, 0)
-  for (const path of ['src/preload/index.ts', 'src/shared/types.ts']) {
-    assert.match(readFileSync(path, 'utf8'), /resizePinnedOcrPanel/u)
+  for (const source of [readPreloadSource(), readSharedTypesSource()]) {
+    assert.match(source, /resizePinnedOcrPanel/u)
   }
 })
 
@@ -448,9 +451,9 @@ test('结果渲染器必须等待原文、主题、语言及绘制帧完成后�
     },
     requestAnimationFrame: (callback: () => void) => frames.push(callback),
     require: (id: string) => {
-      if (id === './runtimeCompatibility') return { applyWin7CompatibilityAttribute() {} }
-      if (id === './theme') return { startThemeRuntime() {} }
-      if (id === './locale') return { startLocaleRuntime: () => ({ translator: { t: (key: string) => key }, onLocaleChanged() {} }) }
+      if (id === './contexts/core/infrastructure/runtimeCompatibility') return { applyWin7CompatibilityAttribute() {} }
+      if (id === './contexts/core/infrastructure/theme') return { startThemeRuntime() {} }
+      if (id === './contexts/core/infrastructure/locale') return { startLocaleRuntime: () => ({ translator: { t: (key: string) => key }, onLocaleChanged() {} }) }
       throw new Error(`未批准依赖：${id}`)
     }
   })

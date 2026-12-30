@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile, rename, symlink } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
-import { OptionalComponents, parsePaddleRuntimeCatalog } from '../src/main/optionalComponents.ts'
+import { OptionalComponents, parsePaddleRuntimeCatalog } from '../src/main/contexts/core/application/optionalComponents.ts'
 
 /** 构造只用于校验边界的运行时清单；无参数，返回平台清单。@author zhenghq */
 function fixture() {

@@ -18,11 +18,11 @@ function harness() {
     bounds: { x: 0, y: 0, width: 800, height: 600 }, titleFingerprint: '' }
   const dependencies: Record<string, any> = {
     'electron': { Notification: class { static isSupported() { return true }; show() { state.notify++ } } },
-    './capture': { captureFocusedInput: async () => {
+    '../../../capture': { captureFocusedInput: async () => {
       state.strictCaptures++; if (state.strictFails) throw new Error(state.strictError)
       return { text: 'strict', bounds: context.bounds }
     }, replaceFocusedInput: async (text: string) => { state.strictWrites.push(text) } },
-    './messages': { translateMain: (key: string) => key },
+    '../../core/application/messages': { translateMain: (key: string) => key },
     './inputCompatibilitySession': { createInputCompatibilitySession: (deps: any) => ({
       capture: async () => { state.compatCaptures++; return await deps.readContext() ? state.result : null },
       replace: async (text: string) => {
@@ -33,12 +33,12 @@ function harness() {
     }) },
     './inputCompatibilityActivity': { inputCompatibilityActivity: () => ({ pointer: { x: 150, y: 450 } }),
       configureInputCompatibilityActivity: (_h: any, _m: any, cancel: any) => { state.callback = cancel } },
-    './selectionButton': { isPointInsideSelectionLanguagePicker: () => false, isSelectionLanguageMenuOpen: () => false },
+    '../../selection/application/selectionButton': { isPointInsideSelectionLanguagePicker: () => false, isSelectionLanguageMenuOpen: () => false },
     'node:child_process': { execFile: (_p: string, args: string[], _o: any, callback: any) => {
       state.commands.push(args[0]); callback(null, { stdout: JSON.stringify({ context: state.applicationActive ? state.context : null }) })
     } },
     'node:util': { promisify: (fn: any) => (...args: any[]) => new Promise((resolve, reject) => fn(...args, (e: any, v: any) => e ? reject(e) : resolve(v))) },
-    './macosWindowActivation': {
+    '../../platform/infrastructure/macosWindowActivation': {
       activateMacosWindowSnapshot: async () => ({ confirmed: true, outcome: 'exact' }),
       activateMacosApplication: async () => {
         state.activations++; state.applicationActive = true; state.onActivate(); return !state.activationFails
@@ -47,15 +47,15 @@ function harness() {
       activateMacosApplicationAndConfirmWindow: async (_snapshot: any, deps: any) => ({
         confirmed: await deps.activateApplication(context.pid), outcome: 'exact'
       })
-    }, './uiohookRuntime': {}, './copyShortcutState': {},
-    './nativeReaderHost': { resolveMacosAxReaderPath: () => '/helper' }
+    }, '../infrastructure/uiohookRuntime': {}, './copyShortcutState': {},
+    '../infrastructure/nativeReaderHost': { resolveMacosAxReaderPath: () => '/helper' }
   }
   const exports = {}
-  runInNewContext(ts.transpileModule(readFileSync('src/main/inputCompatibility.ts', 'utf8'), {
+  runInNewContext(ts.transpileModule(readFileSync('src/main/contexts/capture/application/inputCompatibility.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText, { exports, require: (id: string) => dependencies[id] ?? require(id),
     process: { platform: state.platform, pid: 100, resourcesPath: '' }, console, setTimeout, clearTimeout, Buffer, Error })
-  return { state, context, api: exports as typeof import('../src/main/inputCompatibility') }
+  return { state, context, api: exports as typeof import('../src/main/contexts/capture/application/inputCompatibility') }
 }
 
 /** 菜单可使应用失活但不改变窗口前后顺序；无参数，验证回填前确实激活应用。@author zhenghq */
@@ -147,7 +147,7 @@ test('失效回调只取消活动兼容会话', async () => {
 
 /** 运行真实剪贴板保护，检查多格式恢复与用户新复制优先级。@author zhenghq */
 test('剪贴板多格式一次恢复，未知格式拒绝操作，用户新复制不被覆盖', async () => {
-  const ast = ts.createSourceFile('input.ts', readFileSync('src/main/inputCompatibility.ts', 'utf8'), ts.ScriptTarget.Latest, true)
+  const ast = ts.createSourceFile('input.ts', readFileSync('src/main/contexts/capture/application/inputCompatibility.ts', 'utf8'), ts.ScriptTarget.Latest, true)
   const method = ast.statements.find((n: any) => ts.isFunctionDeclaration(n) && n.name?.text === 'withClipboard')!
   let text = '原剪贴板'; let html = '<b>原剪贴板</b>'; let writes = 0; let external = false; let unknown = false
   const clipboard = {

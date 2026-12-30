@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMacForegroundSource } from './helpers/macForegroundSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 
 /**
@@ -19,7 +20,7 @@ function extractFunction(source: string, signature: string): string {
 }
 
 const mainSource = readMainSource()
-const macForegroundSource = readFileSync('src/main/macForeground.ts', 'utf8')
+const macForegroundSource = readMacForegroundSource()
 
 test('截图前必须记录应用是否已在前台，供收尾决定是否归还', () => {
   const openSource = extractFunction(mainSource, 'async function openOcrSelection(): Promise<void> {')

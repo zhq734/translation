@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { createElectronMemoryBudget } from '../src/main/electronMemoryBudget.ts'
+import { createElectronMemoryBudget } from '../src/main/contexts/core/infrastructure/electronMemoryBudget.ts'
+import { readSelectionSource } from './helpers/selectionSource.ts'
+import { readMainSource } from './helpers/mainSource.ts'
 
 /**
  * 校验开发模式限制构建工具的旧生代堆，不改应用进程的启动参数。
@@ -44,7 +46,7 @@ function body(source: string, name: string): string {
 }
 
 test('截图结束释放画布，未标注不分配图层，采样不复制整个选区', () => {
-  const renderer = readFileSync('src/renderer/src/selection.ts', 'utf8')
+  const renderer = readSelectionSource()
   assert.match(body(renderer, 'resetAnnotationSession'), /releaseAnnotationCanvas\(ocrAnnotationCanvas\)/u)
   assert.match(body(renderer, 'resetAnnotationSession'), /releaseAnnotationCanvas\(ocrAnnotationPreview\)/u)
   assert.match(body(renderer, 'redrawAnnotations'), /visibleAnnotations\.length/u)
@@ -56,7 +58,7 @@ test('截图结束释放画布，未标注不分配图层，采样不复制整�
 })
 
 test('两种启动模式共用实际内存监测，压力回收不销毁活跃截图', () => {
-  const main = readFileSync('src/main/index.ts', 'utf8')
+  const main = readMainSource()
   assert.match(body(main, 'onReady'), /monitorElectronMemory\(\(\) => app\.getAppMetrics\(\), releaseIdleOcrSelectionWindow\)/u)
   assert.match(body(main, 'canReleaseOcrSelectionWindow'), /latestOcrSnapshot === null/u)
   assert.match(body(main, 'canReleaseOcrSelectionWindow'), /ocrInteractionToken === null/u)

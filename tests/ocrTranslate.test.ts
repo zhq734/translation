@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { translateOcrResult, type OcrTranslateDeps } from '../src/main/ocrTranslate.ts'
-import type { OcrRecognizeResult } from '../src/shared/ocrEngine.ts'
+import { translateOcrResult, type OcrTranslateDeps } from '../src/main/contexts/ocr/application/ocrTranslate.ts'
+import type { OcrRecognizeResult } from '../src/shared/contexts/ocr/domain/ocrEngine.ts'
 import type { Settings } from '../src/shared/types.ts'
-import { DEFAULT_SETTINGS } from '../src/shared/settingsDefaults.ts'
+import { DEFAULT_SETTINGS } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 /**
  * 构造最小 Settings 快照。

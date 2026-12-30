@@ -7,7 +7,7 @@ import {
   type OcrEngine,
   type OcrRecognizeInput,
   type OcrRecognizeResult
-} from '../src/shared/ocrEngine.ts'
+} from '../src/shared/contexts/ocr/domain/ocrEngine.ts'
 import type { OcrTextLine } from '../src/shared/types.ts'
 import { createTranslator } from '../src/shared/i18n/index.ts'
 

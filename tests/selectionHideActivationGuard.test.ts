@@ -4,8 +4,8 @@ import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
 
 const indexSource = readMainSource()
-const popupSource = readFileSync('src/main/popup.ts', 'utf8')
-const selectionButtonSource = readFileSync('src/main/selectionButton.ts', 'utf8')
+const popupSource = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
+const selectionButtonSource = readFileSync('src/main/contexts/selection/application/selectionButton.ts', 'utf8')
 
 /**
  * 截取源码中指定函数的完整片段。

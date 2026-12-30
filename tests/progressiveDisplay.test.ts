@@ -1,3 +1,6 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -8,7 +11,7 @@ import {
   settleProgressiveText,
   shouldPreservePartialReveal,
   resolveRevealStepMs
-} from '../src/shared/progressiveReveal.ts'
+} from '../src/shared/contexts/popup/domain/progressiveReveal.ts'
 
 test('渐进展示状态应累积流式片段并保留完整最终译文', () => {
   let state = createProgressiveRevealState()
@@ -35,9 +38,9 @@ test('缓存命中与长文本应使用更短的揭示步进间隔', () => {
 })
 
 test('翻译结果应提供流式增量事件契约并接入主进程与 preload', () => {
-  const types = readFileSync('src/shared/types.ts', 'utf8')
-  const preload = readFileSync('src/preload/index.ts', 'utf8')
-  const popupMain = readFileSync('src/main/popup.ts', 'utf8')
+  const types = readSharedTypesSource()
+  const preload = readPreloadSource()
+  const popupMain = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
 
   assert.match(types, /interface TranslateDeltaPayload/u)
   assert.match(types, /onTranslateDelta\(cb: \(p: TranslateDeltaPayload\) => void\)/u)
@@ -47,7 +50,7 @@ test('翻译结果应提供流式增量事件契约并接入主进程与 preload
 })
 
 test('划词与手动翻译界面应订阅增量事件并使用打字机揭示', () => {
-  const popup = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const popup = readPopupSource()
   const css = readFileSync('src/renderer/src/style.css', 'utf8')
 
   assert.match(popup, /onTranslateDelta/u)
@@ -59,7 +62,7 @@ test('划词与手动翻译界面应订阅增量事件并使用打字机揭示',
 
 /** 验证复制和朗读从同一个最终译文入口取值；无参数、无返回值。@author zhenghq */
 test('复制与朗读必须使用完整最终译文而不是动画中间态', () => {
-  const popup = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const popup = readPopupSource()
   const source = popup.match(/function getCurrentTranslation\(\)[\s\S]*?\n\}/u)?.[0] ?? ''
   assert.match(source, /return manualState\.translation/u)
   assert.match(source, /return lastTranslation/u)
@@ -72,7 +75,7 @@ test('复制与朗读必须使用完整最终译文而不是动画中间态', ()
 })
 
 test('手动翻译最终结果到达后应继续揭示剩余流式文本而不是停在中间态', () => {
-  const popup = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const popup = readPopupSource()
   const manualSuccess = popup.slice(popup.indexOf("payload.origin === 'manual'"), popup.indexOf("payload.origin === 'selection'"))
   assert.doesNotMatch(
     manualSuccess.slice(
@@ -84,19 +87,19 @@ test('手动翻译最终结果到达后应继续揭示剩余流式文本而不�
 })
 
 test('关闭 AI 流式开关时弹窗负载应标记为一次性展示', () => {
-  const types = readFileSync('src/shared/types.ts', 'utf8')
+  const types = readSharedTypesSource()
   const payloadSection = types.slice(
     types.indexOf('export interface TranslatePayload'),
     types.indexOf('export interface TranslateDeltaPayload')
   )
   assert.match(payloadSection, /progressive\?:\s*boolean/u)
 
-  const popupMain = readFileSync('src/main/popup.ts', 'utf8')
+  const popupMain = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
   assert.match(popupMain, /aiStreamEnabled !== false/u)
 })
 
 test('一次性展示时划词结果应跳过逐字动画直接完整显示', () => {
-  const popup = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const popup = readPopupSource()
   const renderSelection = popup.slice(
     popup.indexOf('function renderSelection('),
     popup.indexOf('function startProgressiveReveal(')
@@ -110,7 +113,7 @@ test('一次性展示时划词结果应跳过逐字动画直接完整显示', ()
 })
 
 test('一次性展示时手动翻译结果应跳过逐字动画直接完整显示', () => {
-  const popup = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const popup = readPopupSource()
   const manualBranch = popup.slice(popup.indexOf("if (payload.origin === 'manual') {"))
   const manualEnd = manualBranch.indexOf("if (payload.origin === 'selection'")
   const manual = manualBranch.slice(0, manualEnd)
@@ -136,14 +139,14 @@ test('失败时已收到的安全片段应保留并可立即完整揭示', () =>
 })
 
 test('划词失败渲染应保留已展示片段并提示重试', () => {
-  const popup = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const popup = readPopupSource()
   assert.match(popup, /shouldPreservePartialReveal\(selectionReveal\)/u)
   assert.match(popup, /settleProgressiveText\(selectionReveal\)/u)
   assert.match(popup, /renderRevealText\('selection'\)/u)
 })
 
 test('手动翻译失败渲染应保留已展示片段并提示重试', () => {
-  const popup = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const popup = readPopupSource()
   const errorBranch = popup.slice(popup.indexOf('} else if (manualState.error) {'))
   const branchEnd = errorBranch.indexOf('} else if (manualState.translation)')
   const branch = errorBranch.slice(0, branchEnd)
@@ -153,7 +156,7 @@ test('手动翻译失败渲染应保留已展示片段并提示重试', () => {
 })
 
 test('手动翻译重新提交时应重置旧的渐进展示状态', () => {
-  const popup = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const popup = readPopupSource()
   const submitStart = popup.indexOf('async function submitManualTranslation(): Promise<void> {')
   const submitEnd = popup.indexOf('async function retranslateWithCurrentLanguages', submitStart)
   const submit = popup.slice(submitStart, submitEnd)
@@ -162,7 +165,7 @@ test('手动翻译重新提交时应重置旧的渐进展示状态', () => {
 })
 
 test('失败保留分支应按已展示片段所属请求序号校验', () => {
-  const popup = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const popup = readPopupSource()
   assert.match(popup, /selectionRevealRequestId/u)
   const errorBranch = popup.slice(popup.indexOf("if (!payload.ok) {"))
   const branch = errorBranch.slice(0, errorBranch.indexOf("stopProgressiveReveal()"))
@@ -171,7 +174,7 @@ test('失败保留分支应按已展示片段所属请求序号校验', () => {
 
 /** 验证失败提示与清空入口，并确保只停止手动译文动画；无参数、无返回值。@author zhenghq */
 test('手动翻译失败与清空原文时应同步状态并停止旧动画', () => {
-  const popup = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const popup = readPopupSource()
   const manualBranch = popup.slice(popup.indexOf("if (payload.origin === 'manual') {"))
   const manualEnd = manualBranch.indexOf("if (payload.origin === 'selection'")
   const manual = manualBranch.slice(0, manualEnd)
@@ -184,7 +187,7 @@ test('手动翻译失败与清空原文时应同步状态并停止旧动画', ()
 })
 
 test('切换模式与关闭窗口时应停止打字机动画', () => {
-  const popup = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const popup = readPopupSource()
   const enter = popup.slice(
     popup.indexOf('function enterManualMode(): void {'),
     popup.indexOf('function leaveManualMode(): void {')
@@ -201,7 +204,7 @@ test('切换模式与关闭窗口时应停止打字机动画', () => {
 })
 
 test('切换模式停止动画前应收束当前展示，避免切回后停在中间态', () => {
-  const popup = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const popup = readPopupSource()
   assert.match(popup, /function settleActiveReveal\(\): void/u)
   const enter = popup.slice(
     popup.indexOf('function enterManualMode(): void {'),

@@ -4,9 +4,9 @@ import test from 'node:test'
 import {
   Win7UpdateDriver,
   type Win7UpdateFetch
-} from '../src/main/win7UpdateDriver.ts'
+} from '../src/main/contexts/update/infrastructure/win7UpdateDriver.ts'
 import { UpdateManager } from '../src/main/updateManager.ts'
-import { setMainMessageTranslator } from '../src/main/messages.ts'
+import { setMainMessageTranslator } from '../src/main/contexts/core/application/messages.ts'
 import { createTranslator } from '../src/shared/i18n/index.ts'
 import type {
   UpdateDriverInfo,
@@ -192,7 +192,7 @@ test('Win7 更新驱动在 GitHub API 失败时应抛出可读错误', async () 
 })
 
 test('Win7 更新驱动不得导入 electron-updater 或现代更新适配器', () => {
-  const source = readFileSync('src/main/win7UpdateDriver.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/update/infrastructure/win7UpdateDriver.ts', 'utf8')
   assert.doesNotMatch(source, /from ['"]electron-updater['"]/u)
   assert.doesNotMatch(source, /from ['"]\.\/updater['"]/u)
 })

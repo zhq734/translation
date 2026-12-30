@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import type { PrintToPDFOptions } from 'electron'
-import type { DocumentModel } from '../src/shared/documentTypes.ts'
+import type { DocumentModel } from '../src/shared/contexts/document/domain/documentTypes.ts'
 import {
   buildDocumentPrintCss,
   DocumentPdfPrintError,
   printDocumentPreviewToPdf,
   type DocumentPrintWebContents
-} from '../src/main/documentPdfPrint.ts'
+} from '../src/main/contexts/document/infrastructure/pdf/documentPdfPrint.ts'
 
 /**
  * 读取项目内文本文件。

@@ -7,7 +7,7 @@ import {
   getDocumentPlatformUnsupportedMessageKey,
   getDocumentPlatformCapability,
   type DocumentPlatformInput
-} from '../src/shared/documentPlatformCapability.ts'
+} from '../src/shared/contexts/document/domain/documentPlatformCapability.ts'
 
 /**
  * 构造平台能力探测输入。

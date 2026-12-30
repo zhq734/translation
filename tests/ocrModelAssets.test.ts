@@ -8,7 +8,7 @@ import {
   resolveBundledOcrModelAssets,
   resolveBundledPpOcrV6ModelAssets,
   resolveOcrAssetRoot
-} from '../src/main/ocrModelAssets.ts'
+} from '../src/main/contexts/ocr/infrastructure/ocrModelAssets.ts'
 
 const assetDir = 'assets/ocr/ppocrv6_tiny'
 

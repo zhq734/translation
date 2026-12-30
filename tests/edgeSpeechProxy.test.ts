@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { edgeSpeechProxyUrl } from '../src/main/networkProxy.ts'
+import { edgeSpeechProxyUrl } from '../src/main/contexts/core/infrastructure/networkProxy.ts'
 
 test('Edge 语音应复用 Electron 翻译会话解析出的 HTTP 或 HTTPS 代理', () => {
   assert.equal(edgeSpeechProxyUrl('PROXY 127.0.0.1:7890; DIRECT'), 'http://127.0.0.1:7890')

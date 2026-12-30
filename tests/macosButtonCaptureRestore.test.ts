@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMacForegroundSource } from './helpers/macForegroundSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 
 const indexSource = readMainSource()
-const popupSource = readFileSync('src/main/popup.ts', 'utf8')
-const selectionButtonSource = readFileSync('src/main/selectionButton.ts', 'utf8')
-const macForegroundSource = readFileSync('src/main/macForeground.ts', 'utf8')
+const popupSource = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
+const selectionButtonSource = readFileSync('src/main/contexts/selection/application/selectionButton.ts', 'utf8')
+const macForegroundSource = readMacForegroundSource()
 
 /**
  * 从源码中截取指定函数的函数体。

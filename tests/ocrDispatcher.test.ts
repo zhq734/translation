@@ -5,13 +5,13 @@ import {
   OcrDispatcher,
   type OcrDispatcherDeps,
   type OcrEnginePreferenceState
-} from '../src/main/ocrDispatcher.ts'
+} from '../src/main/contexts/ocr/application/ocrDispatcher.ts'
 import {
   OcrEngineError,
   type OcrEngine,
   type OcrRecognizeInput,
   type OcrRecognizeResult
-} from '../src/shared/ocrEngine.ts'
+} from '../src/shared/contexts/ocr/domain/ocrEngine.ts'
 import type { OcrEngineId } from '../src/shared/types.ts'
 
 /**

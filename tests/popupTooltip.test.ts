@@ -1,7 +1,8 @@
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { bindPopupTooltips } from '../src/renderer/src/popupTooltip'
+import { bindPopupTooltips } from '../src/renderer/src/contexts/translation/presentation/popupTooltip'
 
 /** 提供带属性和边界的事件节点；参数由测试赋值，无返回值。@author zhenghq */
 class Control extends EventTarget {
@@ -114,6 +115,6 @@ test('弹窗 Tooltip：所有顶部操作使用自定义提示并保留无障碍
   assert.match(rule, /pointer-events: none/u)
   assert.match(rule, /background: var\(--overlay-bg\)/u)
   assert.doesNotMatch(rule, /#[0-9a-f]{3,8}\b|rgba?\(/iu)
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
   assert.doesNotMatch(renderer, /(?:manualModeBtn|pinBtn|documentTranslationBtn)\.title\s*=/u, '动态状态刷新不得恢复原生 title')
 })

@@ -11,7 +11,7 @@ import {
   runDocumentWorkerRuntime,
   type DocumentWorkerRuntimeDependencies,
   type DocumentWorkerRuntimePort
-} from '../src/main/documentWorkerRuntime.ts'
+} from '../src/main/contexts/document/application/worker/documentWorkerRuntime.ts'
 
 /**
  * 创建可注入的 utility process 父端口替身。
@@ -111,7 +111,7 @@ test('worker 运行时缺少父端口时应抛出稳定错误', () => {
 })
 
 test('worker 运行时模块被普通导入时不得自动启动', async () => {
-  const source = await readFile('src/main/documentWorkerRuntime.ts', 'utf8')
+  const source = await readFile('src/main/contexts/document/application/worker/documentWorkerRuntime.ts', 'utf8')
 
   assert.doesNotMatch(source, /^runDocumentWorkerRuntime\(\)/mu)
   assert.match(source, /export function runDocumentWorkerRuntime\(/u)

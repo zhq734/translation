@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readWebReaderSource } from './helpers/webReaderSource.ts'
 import {
   buildWebBilingualInjectScript,
   buildWebTextApplyScript
-} from '../src/main/webTextExtractionScript.ts'
+} from '../src/main/contexts/webReader/infrastructure/webTextExtractionScript.ts'
 import {
   buildWebTypewriterCancelScript,
   resolveWebTypewriterTuning
-} from '../src/main/webTypewriterScript.ts'
+} from '../src/main/contexts/webReader/infrastructure/webTypewriterScript.ts'
 
 test('页面打字机缓存命中应使用更短的间隔且步长始终为正', () => {
   const normal = resolveWebTypewriterTuning(200, false)
@@ -54,7 +55,7 @@ test('取消脚本应清空计时器并递增代次以阻止迟到写回', () =>
 })
 
 test('阅读器运行时应在单元完成和缓存命中时启用打字机并串行写回', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const runMethod = manager.slice(manager.indexOf('async run('), manager.indexOf('/** 取消当前任务'))
 
   assert.match(runMethod, /applyUnits\('target', new Set\(blockUnitIds\), \{ typewriter: true \}\)/u)
@@ -64,8 +65,8 @@ test('阅读器运行时应在单元完成和缓存命中时启用打字机并�
 })
 
 test('取消、导航与任务失效应停止未完成的页面打字机', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
-  const invalidate = manager.slice(manager.indexOf('private invalidateActiveJob'), manager.indexOf('private startPageChangePolling'))
+  const manager = readWebReaderSource()
+  const invalidate = manager.slice(manager.indexOf('protected invalidateActiveJob'), manager.indexOf('private startPageChangePolling'))
   const advance = manager.slice(manager.indexOf('private advancePage'), manager.indexOf('private installPageChangeMonitoring'))
 
   assert.match(invalidate, /cancelTypewriter\(\)/u)

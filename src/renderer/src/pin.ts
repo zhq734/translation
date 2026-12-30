@@ -1,7 +1,7 @@
 import type { ScreenshotPinInitPayload } from '../../shared/types'
-import { startLocaleRuntime } from './locale'
-import { applyWin7CompatibilityAttribute } from './runtimeCompatibility'
-import { startThemeRuntime } from './theme'
+import { startLocaleRuntime } from './contexts/core/infrastructure/locale'
+import { applyWin7CompatibilityAttribute } from './contexts/core/infrastructure/runtimeCompatibility'
+import { startThemeRuntime } from './contexts/core/infrastructure/theme'
 
 applyWin7CompatibilityAttribute()
 startThemeRuntime(window.api)

@@ -3,8 +3,8 @@ import test from 'node:test'
 import {
   parseIscorevocWords,
   parseIscorevocWord
-} from '../src/shared/pronunciationIscorevoc.ts'
-import { PronunciationService } from '../src/main/pronunciationService.ts'
+} from '../src/shared/contexts/pronunciation/domain/pronunciationIscorevoc.ts'
+import { PronunciationService } from '../src/main/contexts/pronunciation/application/pronunciationService.ts'
 
 test('iscorevoc 词条应解析 IPA、中文释义与来源', () => {
   const entries = parseIscorevocWords(JSON.stringify([

@@ -1,7 +1,10 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
+import { readSelectionSource } from './helpers/selectionSource.ts'
 import {
   SCREENSHOT_ANNOTATION_LIMITS,
   computeExportCanvasSize,
@@ -21,12 +24,12 @@ import {
 import {
   SCREENSHOT_EXPORT_LIMITS,
   validateAnnotatedExportPayload
-} from '../src/main/screenshotExportPayload.ts'
+} from '../src/main/contexts/capture/application/screenshotExportPayload.ts'
 
 const main = readMainSource()
-const preload = readFileSync('src/preload/index.ts', 'utf8')
-const types = readFileSync('src/shared/types.ts', 'utf8')
-const selectionRenderer = readFileSync('src/renderer/src/selection.ts', 'utf8')
+const preload = readPreloadSource()
+const types = readSharedTypesSource()
+const selectionRenderer = readSelectionSource()
 
 /** PNG 文件签名。 */
 const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]

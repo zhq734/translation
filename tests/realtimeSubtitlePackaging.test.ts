@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
-import { resolveMacosSubtitleAudioPath } from '../src/main/subtitleSession.ts'
+import { resolveMacosSubtitleAudioPath } from '../src/main/contexts/subtitle/application/subtitleSession.ts'
 
 /**
  * 读取文本文件，缺失时返回空串，便于断言给出明确失败信息。

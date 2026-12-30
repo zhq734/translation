@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readWebReaderSource } from './helpers/webReaderSource.ts'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 import {
   createObservedPointerSample,
@@ -14,19 +16,20 @@ import {
   shouldTriggerSelectionGesture,
   isPointInsideBounds,
   isSelectionGestureInsideOwnWindows
-} from '../src/shared/selectionBehavior.ts'
-import { SETTINGS_SCHEMA_VERSION, normalizeSettings } from '../src/shared/settingsDefaults.ts'
-import { buildProxyConfig } from '../src/shared/proxySettings.ts'
-import { SelectionCaptureCoordinator } from '../src/shared/selectionCaptureCoordinator.ts'
-import { shouldDismissPopupOnBlur } from '../src/shared/popupBehavior.ts'
+} from '../src/shared/contexts/selection/domain/selectionBehavior.ts'
+import { SETTINGS_SCHEMA_VERSION, normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
+import { buildProxyConfig } from '../src/shared/contexts/settings/domain/proxySettings.ts'
+import { SelectionCaptureCoordinator } from '../src/shared/contexts/selection/domain/selectionCaptureCoordinator.ts'
+import { shouldDismissPopupOnBlur } from '../src/shared/contexts/popup/domain/popupBehavior.ts'
 import { tForTest } from './helpers/i18n.ts'
+import { readSelectionSource } from './helpers/selectionSource.ts'
 import {
   CopyShortcutGuard,
   hasClipboardCaptureCompleted,
   isCopyShortcut,
   shouldRestoreClipboardAfterAbort,
   shouldRestoreClipboard
-} from '../src/shared/copyShortcutBehavior.ts'
+} from '../src/shared/contexts/capture/domain/copyShortcutBehavior.ts'
 import {
   CLICK_MAX_SELF_TRAVEL_PX,
   DOUBLE_CLICK_MAX_DRIFT_PX,
@@ -34,7 +37,7 @@ import {
   isPrimaryMouseButton,
   normalizeReportedClicks,
   resolveDoubleClickSequence
-} from '../src/shared/selectionInteraction.ts'
+} from '../src/shared/contexts/selection/domain/selectionInteraction.ts'
 
 test('全局鼠标事件应使用本机观测时间，避免 macOS 原生时间单位导致划词被过滤', () => {
   assert.deepEqual(
@@ -135,7 +138,7 @@ test('双击选区状态辅助解析应区分空选区与已选文字', () => {
  * @author zhenghq
  */
 test('双击严格只读确认链路应已从 shared 层移除', () => {
-  const source = readFileSync('src/shared/selectionBehavior.ts', 'utf8')
+  const source = readFileSync('src/shared/contexts/selection/domain/selectionBehavior.ts', 'utf8')
 
   assert.doesNotMatch(source, /resolveDoubleClickConfirmOutcome/u)
   assert.doesNotMatch(source, /DoubleClickConfirmOutcome/u)
@@ -370,7 +373,7 @@ test('用户复制导致内部取词中止时不得把旧剪贴板写回', () =>
   assert.equal(shouldRestoreClipboardAfterAbort(true), false)
   assert.equal(shouldRestoreClipboardAfterAbort(false), true)
 
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   assert.match(
     source,
     /const handleAbort = \(\): void => \{\s*if \(shouldRestoreClipboardAfterAbort\(\s*copyShortcutGuard\.hasExternalCopySince\(externalCopyVersion\)\s*\)\) \{\s*restoreOriginalClipboard\(\)/u
@@ -751,7 +754,7 @@ test('显示“译”按钮期间只允许只读预取，不得启动完整选�
  */
 test('按钮模式双击应与拖拽走同一条取词路径', () => {
   const mainSource = readMainSource()
-  const captureSource = readFileSync('src/main/capture.ts', 'utf8')
+  const captureSource = readCaptureSourceText()
   const handlerStart = mainSource.indexOf('function handleSelectionGesture')
   const handlerEnd = mainSource.indexOf('/**', handlerStart)
   const handlerSource = mainSource.slice(handlerStart, handlerEnd)
@@ -791,7 +794,7 @@ test('按钮模式双击应与拖拽走同一条取词路径', () => {
  */
 test('点击“译”按钮应在全局鼠标按下阶段直接激活并阻止鼠标事件继续进入划词判定', () => {
   const mainSource = readMainSource()
-  const autoTriggerSource = readFileSync('src/main/autoTrigger.ts', 'utf8')
+  const autoTriggerSource = readFileSync('src/main/contexts/translation/application/autoTrigger.ts', 'utf8')
   const pointerDownStart = mainSource.indexOf('function handleSelectionPointerDown')
   const pointerDownEnd = mainSource.indexOf('/**', pointerDownStart)
   const pointerDownSource = mainSource.slice(pointerDownStart, pointerDownEnd)
@@ -823,7 +826,7 @@ test('点击“译”按钮应在全局鼠标按下阶段直接激活并阻止�
 })
 
 test('全局监听应自维护左键双击判定，并监听用户复制和粘贴快捷键', () => {
-  const source = readFileSync('src/main/autoTrigger.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/translation/application/autoTrigger.ts', 'utf8')
 
   // 不再直接透传 hook 上报的 clicks：连续点击次数必须由 JS 侧左键松开序列判定后传入。
   assert.doesNotMatch(source, /shouldTriggerSelectionGesture\(gesture,\s*e\.clicks/u)
@@ -843,7 +846,7 @@ test('全局监听应自维护左键双击判定，并监听用户复制和粘�
 })
 
 test('全局监听不应监听 Ctrl+A 或 Command+A 全选快捷键', () => {
-  const autoTriggerSource = readFileSync('src/main/autoTrigger.ts', 'utf8')
+  const autoTriggerSource = readFileSync('src/main/contexts/translation/application/autoTrigger.ts', 'utf8')
   const mainSource = readMainSource()
 
   assert.doesNotMatch(
@@ -855,8 +858,8 @@ test('全局监听不应监听 Ctrl+A 或 Command+A 全选快捷键', () => {
 
 test('主进程不得注册系统复制快捷键，选区按钮也不得抢占输入焦点', () => {
   const mainSource = readMainSource()
-  const registrySource = readFileSync('src/main/globalShortcutRegistry.ts', 'utf8')
-  const buttonSource = readFileSync('src/main/selectionButton.ts', 'utf8')
+  const registrySource = readFileSync('src/main/contexts/platform/application/globalShortcutRegistry.ts', 'utf8')
+  const buttonSource = readFileSync('src/main/contexts/selection/application/selectionButton.ts', 'utf8')
 
   assert.match(registrySource, /if\s*\(isCopyShortcut\(accelerator\)\)\s*\{/u)
   assert.match(mainSource, /registerGlobalShortcuts\(settings\)/u)
@@ -866,7 +869,7 @@ test('主进程不得注册系统复制快捷键，选区按钮也不得抢占�
 })
 
 test('内部取词应同时等待文字或图片写入，并避免恢复旧图片', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
 
   assert.match(source, /copyShortcutGuard\.hasExternalCopySince/u)
   assert.match(source, /hasClipboardCaptureCompleted/u)
@@ -1132,13 +1135,13 @@ test('划词手势处理只应排除持有焦点的应用自有窗口，后台�
 })
 
 test('网页阅读器窗口应暴露焦点状态，供划词监听区分前台与后台窗口', () => {
-  const source = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const source = readWebReaderSource()
   assert.match(source, /isWindowFocused\(\):\s*boolean/u)
   assert.match(source, /getVisibleBounds\(\):\s*Rectangle \| null/u)
 })
 
 test('设置窗口焦点切换应清理窗口内遗留状态但保留先到达的外部鼠标按下', () => {
-  const autoTriggerSource = readFileSync('src/main/autoTrigger.ts', 'utf8')
+  const autoTriggerSource = readFileSync('src/main/contexts/translation/application/autoTrigger.ts', 'utf8')
   const mainSource = readMainSource()
 
   // macOS 可能先派发外部 mousedown，再派发设置窗口 blur；失焦清理必须限定窗口边界，
@@ -1158,7 +1161,7 @@ test('设置窗口焦点切换应清理窗口内遗留状态但保留先到达�
  * @author zhenghq
  */
 test('焦点切换清理应同一同清空自维护双击序列', () => {
-  const autoTriggerSource = readFileSync('src/main/autoTrigger.ts', 'utf8')
+  const autoTriggerSource = readFileSync('src/main/contexts/translation/application/autoTrigger.ts', 'utf8')
   const resetStart = autoTriggerSource.indexOf('export function resetAutoTriggerPointerState')
   const resetEnd = autoTriggerSource.indexOf('\n}', resetStart)
   const resetSource = autoTriggerSource.slice(resetStart, resetEnd)
@@ -1226,12 +1229,12 @@ test('OCR 框选收尾必须无条件恢复划词监听，避免全局钩子被�
 })
 
 test('OCR 取消应始终通知主进程，即使 Renderer 已退出框选模式', () => {
-  const source = readFileSync('src/renderer/src/selection.ts', 'utf8')
+  const source = readSelectionSource()
   const cancelStart = source.indexOf('function cancelOcrSelection')
   const cancelSource = source.slice(cancelStart, source.indexOf('\n}', cancelStart))
 
   // 提前返回会让主进程收不到取消通知，全局钩子将无法恢复
-  assert.doesNotMatch(cancelSource, /if\s*\(!ocrMode\)\s*return/u)
+  assert.doesNotMatch(cancelSource, /if\s*\(!selectionState\.ocrMode\)\s*return/u)
   assert.match(cancelSource, /window\.api\.cancelOcrSelection\(\)/u)
 })
 
@@ -1241,7 +1244,7 @@ test('OCR 取消应始终通知主进程，即使 Renderer 已退出框选模式
  * @author zhenghq
  */
 test('Windows “译”浮动图标应去除底部半透明阴影', () => {
-  const buttonSource = readFileSync('src/main/selectionButton.ts', 'utf8')
+  const buttonSource = readFileSync('src/main/contexts/selection/application/selectionButton.ts', 'utf8')
   const styles = readFileSync('src/renderer/src/selection.css', 'utf8')
   const buttonRule = styles.match(/#translate\s*\{([^}]*)\}/u)?.[1] ?? ''
   const hoverRule = styles.match(/#translate:hover\s*\{([^}]*)\}/u)?.[1] ?? ''
@@ -1252,8 +1255,8 @@ test('Windows “译”浮动图标应去除底部半透明阴影', () => {
 })
 
 test('全局钩子启动失败时应清理监听器状态并允许后续重试', () => {
-  const source = readFileSync('src/main/autoTrigger.ts', 'utf8')
-  const lifecycleSource = readFileSync('src/main/autoTriggerLifecycle.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/translation/application/autoTrigger.ts', 'utf8')
+  const lifecycleSource = readFileSync('src/main/contexts/translation/application/autoTriggerLifecycle.ts', 'utf8')
   const startStart = source.indexOf('export function startAutoTrigger')
   const startSource = source.slice(startStart, source.indexOf('\n}', startStart))
 
@@ -1391,7 +1394,7 @@ test('只有左键参与划词与双击判定', () => {
 
 test('划词监听启动失败应记录可诊断日志，避免手势失效时无迹可查', () => {
   const source = readMainSource()
-  const controllerSource = readFileSync('src/main/selectionListenerController.ts', 'utf8')
+  const controllerSource = readFileSync('src/main/contexts/selection/application/selectionListenerController.ts', 'utf8')
   const applyStart = source.indexOf('function applySelectionListener')
   const applySource = source.slice(applyStart, source.indexOf('\n}', applyStart))
 

@@ -8,7 +8,7 @@ import {
   prewarmWindowsCaptureHelper,
   resetHelperExeVerificationCacheForTests,
   type WindowsScreenCaptureDeps
-} from '../src/main/windowsScreenCapture.ts'
+} from '../src/main/contexts/capture/infrastructure/windowsScreenCapture.ts'
 
 /** 默认 DPI helper DLL 缓存路径（由 tmpDir() 派生）。 */
 const HELPER_DLL = 'C:\\Temp\\selection-translator-ocr-cache\\ScreenCaptureDpiHelper.dll'

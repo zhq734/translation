@@ -1,12 +1,30 @@
+import { dirname, resolve } from 'node:path'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 import test from 'node:test'
-import { createTranslationRequestLifecycle } from '../src/main/translationRequestLifecycle.ts'
-import { SelectionInteractionController } from '../src/shared/selectionInteraction'
+import { createTranslationRequestLifecycle } from '../src/main/contexts/translation/application/translationRequestLifecycle.ts'
+import { SelectionInteractionController } from '../src/shared/contexts/selection/domain/selectionInteraction'
+import { readMainSource } from './helpers/mainSource.ts'
 
 const ts = createRequire(`${process.cwd()}/package.json`)('typescript')
+
+/**
+ * 从指定源码文件提取顶层函数声明源码。
+ * @param path 源码文件路径。
+ * @param name 函数名。
+ * @returns 去掉导出修饰符的函数声明文本。
+ * @author zhenghq
+ */
+function extractFunctionSource(path: string, name: string): string {
+  const source = readFileSync(path, 'utf8')
+  const ast = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true)
+  const declaration = ast.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === name)
+  assert.ok(declaration, `需要真实 ${name}`)
+  return declaration.getText(ast).replace(/^export\s+/u, '')
+}
 
 /**
  * 执行真实取词队列、按钮及翻译入口，用真实交互控制器控制清空前后的取词返回。
@@ -15,16 +33,16 @@ const ts = createRequire(`${process.cwd()}/package.json`)('typescript')
  * @author zhenghq
  */
 function createCaptureHarness(waitSnapshot = false) {
-  const source = readFileSync('src/main/index.ts', 'utf8')
-  const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
-  const names = ['queueSelectionTranslation', 'clearSelectionTranslation', 'translateText',
-    'handleSelectionCaptureResult', 'invalidateSelectionFlowWithFocusCleanup',
-    'translateSelectionButton', 'showSelectionReadingPopup']
-  const declarations = names.map((name) => {
-    const node = ast.statements.find((item: any) => ts.isFunctionDeclaration(item) && item.name?.text === name)
-    assert.ok(node, `需要真实 ${name}`)
-    return node.getText(ast)
-  }).join('\n')
+  const selectionFlowPath = 'src/main/contexts/selection/application/selectionActionFlow.ts'
+  const declarations = [
+    extractFunctionSource(selectionFlowPath, 'queueSelectionTranslation'),
+    extractFunctionSource(selectionFlowPath, 'clearSelectionTranslation'),
+    extractFunctionSource('src/main/contexts/translation/application/translationFlow.ts', 'translateText'),
+    extractFunctionSource(selectionFlowPath, 'handleSelectionCaptureResult'),
+    extractFunctionSource('src/main/contexts/settings/application/settingsWindowLifecycle.ts', 'invalidateSelectionFlowWithFocusCleanup'),
+    extractFunctionSource(selectionFlowPath, 'translateSelectionButton'),
+    extractFunctionSource(selectionFlowPath, 'showSelectionReadingPopup')
+  ].join('\n')
   const code = ts.transpileModule(declarations, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 }
   }).outputText
@@ -102,12 +120,29 @@ function createCaptureHarness(waitSnapshot = false) {
  * @author zhenghq
  */
 function loadModule(path: string, electron: object): any {
-  const exports = {}
-  const code = ts.transpileModule(readFileSync(path, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
-  }).outputText
-  runInNewContext(code, { exports, require: () => electron })
-  return exports
+  const cache = new Map<string, any>()
+  /** 递归加载 TypeScript 模块并以 electron 替身替换外部依赖；参数为模块路径，返回导出对象。@author zhenghq */
+  function load(filePath: string): any {
+    const resolved = resolve(filePath)
+    if (cache.has(resolved)) return cache.get(resolved)
+    const exports = {}
+    cache.set(resolved, exports)
+    const code = ts.transpileModule(readFileSync(filePath, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+    }).outputText
+    /** 解析当前模块依赖；参数为依赖标识，返回依赖导出。@author zhenghq */
+    const localRequire = (id: string): any => {
+      if (id === 'electron') return electron
+      if (id.startsWith('.')) {
+        const target = resolve(dirname(resolved), id)
+        return load(target.endsWith('.ts') ? target : `${target}.ts`)
+      }
+      throw new Error(`不支持依赖 ${id}`)
+    }
+    runInNewContext(code, { exports, require: localRequire })
+    return exports
+  }
+  return load(path)
 }
 
 test('清空 IPC 仅信任弹窗 sender，返回 barrier 且不触及历史或窗口', () => {
@@ -143,7 +178,7 @@ test('preload 将 clearSelectionTranslation 原样转发为 invoke 并返回 bar
   assert.equal(typeof api?.clearSelectionTranslation, 'function')
   assert.equal(await api.clearSelectionTranslation(), 17)
   assert.deepEqual(calls, [['popup:clear-selection']])
-  const types = readFileSync('src/shared/types.ts', 'utf8')
+  const types = readSharedTypesSource()
   assert.match(types, /clearSelectionTranslation\(\): Promise<number>/u)
   assert.match(types, /historyId\?: string/u)
 })
@@ -182,13 +217,11 @@ test('Edge IPC 仅转发合法的播放目标与片段序号，不影响旧调�
 })
 
 test('主进程清空使划词请求失效、清原文和锚点，不隐藏窗口或删除历史', () => {
-  const source = readFileSync('src/main/index.ts', 'utf8')
-  const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
-  const declaration = ast.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === 'clearSelectionTranslation')
-  assert.ok(declaration, '需要主进程清空方法')
-  const code = ts.transpileModule(declaration.getText(ast), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 }
-  }).outputText
+  const source = readMainSource()
+  const code = ts.transpileModule(
+    extractFunctionSource('src/main/contexts/selection/application/selectionActionFlow.ts', 'clearSelectionTranslation'),
+    { compilerOptions: { target: ts.ScriptTarget.ES2022 } }
+  ).outputText
   let cancellations = 0
   const clearDependencies = {
     translationRequestLifecycle: { cancel() { cancellations += 1 } },

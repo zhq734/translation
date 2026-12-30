@@ -2,11 +2,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
+import { readPopupSource } from './helpers/popupSource.ts'
+import { readSelectionSource } from './helpers/selectionSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import vm from 'node:vm'
 import { tForTest } from './helpers/i18n.ts'
 
 test('主题运行时应支持五套主题、三种模式和本地缓存', () => {
-  const source = readFileSync('src/renderer/src/theme.ts', 'utf8')
+  const source = readFileSync('src/renderer/src/contexts/core/infrastructure/theme.ts', 'utf8')
   assert.match(source, /sakura/u)
   assert.match(source, /emerald/u)
   assert.match(source, /sky/u)
@@ -21,7 +24,13 @@ test('主题运行时应支持五套主题、三种模式和本地缓存', () =>
 
 test('所有 Renderer 入口都应初始化并监听主题设置', () => {
   for (const file of ['popup.ts', 'settings.ts', 'selection.ts', 'toast.ts', 'webReader.ts', 'document.ts', 'pin.ts']) {
-    const source = readFileSync(`src/renderer/src/${file}`, 'utf8')
+    const source = file === 'selection.ts'
+      ? readSelectionSource()
+      : file === 'popup.ts'
+        ? readPopupSource()
+        : file === 'settings.ts'
+          ? readSettingsSource()
+          : readFileSync(`src/renderer/src/${file}`, 'utf8')
     assert.match(source, /startThemeRuntime\(window\.api\)/u, `${file} 未初始化主题运行时`)
   }
 })
@@ -148,7 +157,7 @@ test('所有 Renderer 入口必须在样式表前同步预应用缓存主题', (
   assert.match(bootstrap, /data-theme-mode/u)
   assert.match(bootstrap, /selection-translator\.theme/u, '缓存键必须与 theme.ts 一致')
 
-  const themeSource = readFileSync('src/renderer/src/theme.ts', 'utf8')
+  const themeSource = readFileSync('src/renderer/src/contexts/core/infrastructure/theme.ts', 'utf8')
   const cacheKey = themeSource.match(/THEME_CACHE_KEY = '([^']+)'/u)
   assert.ok(cacheKey)
   assert.ok(bootstrap.includes(cacheKey[1]!), '预应用脚本缓存键与 theme.ts 漂移')

@@ -1,10 +1,11 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
 
 const mainSource = readMainSource()
-const settingsSource = readFileSync('src/renderer/src/settings.ts', 'utf8')
+const settingsSource = readSettingsSource()
 
 /**
  * 截取顶层函数的完整源码片段，直到顶格右花括号为止。

@@ -1,3 +1,4 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -7,13 +8,13 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_SCHEMA_VERSION,
   normalizeSettings
-} from '../src/shared/settingsDefaults.ts'
+} from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 import {
   buildLinuxAutostartEntry,
   buildLoginItemSettings,
   resolveAutoLaunchStrategy,
   resolveLinuxAutostartEntryPath
-} from '../src/main/autoLaunch.ts'
+} from '../src/main/contexts/platform/application/autoLaunch.ts'
 
 test('开机自启动设置默认关闭并能从旧配置安全迁移', () => {
   assert.equal(DEFAULT_SETTINGS.autoLaunch, false)
@@ -67,7 +68,7 @@ test('Linux 自启动应写入 XDG autostart 目录下的桌面入口', () => {
 
 test('设置页应提供开机自启动开关并通过普通设置接口保存', () => {
   const html = readFileSync('src/renderer/settings.html', 'utf8')
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
 
   assert.match(html, /id="auto-launch"[^>]+type="checkbox"/u)
   assert.match(html, /for="auto-launch"/u)

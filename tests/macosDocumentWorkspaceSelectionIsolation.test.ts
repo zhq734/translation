@@ -4,7 +4,7 @@ import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
 
 const mainSource = readMainSource()
-const managerSource = readFileSync('src/main/documentWorkspaceWindow.ts', 'utf8')
+const managerSource = readFileSync('src/main/contexts/document/application/documentWorkspaceWindow.ts', 'utf8')
 
 /**
  * 截取源码中指定函数的完整片段。

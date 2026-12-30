@@ -1,9 +1,10 @@
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 const css = readFileSync('src/renderer/src/style.css', 'utf8')
-const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+const renderer = readPopupSource()
 
 /** 提取独立选择器规则（含媒体查询内规则）；参数为选择器，返回规则体列表。@author zhenghq */
 function rules(selector: string): string[] {

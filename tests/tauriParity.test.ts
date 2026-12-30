@@ -3,6 +3,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
+import { listPreloadSourcePaths } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
 
 const ts: typeof import('typescript') = createRequire(resolve('package.json'))('typescript')
 const platforms = ['mac', 'windows', 'linux']
@@ -50,16 +52,49 @@ function same(actual: string[], expected: string[], label: string): void {
   assert.deepEqual([...actual].sort(), [...expected].sort(), `${label} 遗漏或过期`)
 }
 
-const preload = parse('src/preload/index.ts')
-const helpers = new Map(preload.statements.filter(ts.isFunctionDeclaration).map((node) => [node.name!.text, node]))
+const preloadPath = 'src/preload/index.ts'
+const preload = parse(preloadPath)
+const preloadFiles = listPreloadSourcePaths().map((path) => path === preloadPath ? preload : parse(path))
+const helpers = new Map<string, import('typescript').FunctionDeclaration>()
+for (const file of preloadFiles) {
+  for (const node of file.statements) {
+    if (ts.isFunctionDeclaration(node) && node.name) helpers.set(node.name.text, node)
+  }
+}
+
+/** 去掉 satisfies/as 包装并返回真实表达式；参数为待解包表达式，返回内部表达式。@author zhenghq */
+function unwrapExpression(expression: import('typescript').Expression): import('typescript').Expression {
+  let current = expression
+  while (ts.isSatisfiesExpression(current) || ts.isAsExpression(current)) current = current.expression
+  return current
+}
+
+/** 收集各 preload 领域模块导出的 API 对象字面量；无参数，返回模块名到对象节点的映射。@author zhenghq */
+function collectApiObjects(): Map<string, import('typescript').ObjectLiteralExpression> {
+  const result = new Map<string, import('typescript').ObjectLiteralExpression>()
+  for (const file of preloadFiles) {
+    if (file === preload) continue
+    for (const statement of file.statements) {
+      if (!ts.isVariableStatement(statement)) continue
+      for (const declaration of statement.declarationList.declarations) {
+        if (!ts.isIdentifier(declaration.name) || !declaration.name.text.endsWith('Api') || !declaration.initializer) continue
+        const initializer = unwrapExpression(declaration.initializer)
+        assert.ok(ts.isObjectLiteralExpression(initializer), `${declaration.name.text} 必须显式声明对象`)
+        result.set(declaration.name.text, initializer)
+      }
+    }
+  }
+  return result
+}
 
 /** 收集桥接操作并展开本地函数及其通道实参；参数为节点和形参绑定，返回去重操作，未知动态通道直接失败。@author zhenghq */
 function bindings(root: import('typescript').Node, argumentsByName: Record<string, string[]> = {}): string[] {
   const result: string[] = []
   for (const node of collect(root, ts.isCallExpression) as import('typescript').CallExpression[]) {
     const call = node.expression
-    if (ts.isPropertyAccessExpression(call) && ['ipcRenderer', 'webUtils'].includes(call.expression.getText(preload))) {
-      const owner = call.expression.getText(preload)
+    const sourceFile = node.getSourceFile()
+    if (ts.isPropertyAccessExpression(call) && ['ipcRenderer', 'webUtils'].includes(call.expression.getText(sourceFile))) {
+      const owner = call.expression.getText(sourceFile)
       if (owner === 'webUtils') {
         result.push(`local:${call.name.text}`)
         continue
@@ -70,8 +105,9 @@ function bindings(root: import('typescript').Node, argumentsByName: Record<strin
       if (!channels && argument && ts.isIdentifier(argument)) {
         let parent: import('typescript').Node | undefined = node.parent
         while (parent && !ts.isFunctionDeclaration(parent)) parent = parent.parent
-        const parameter = parent && ts.isFunctionDeclaration(parent)
-          ? parent.parameters.find((item) => item.name.getText(preload) === argument.text) : undefined
+        const parentFile = parent?.getSourceFile()
+        const parameter = parent && ts.isFunctionDeclaration(parent) && parentFile
+          ? parent.parameters.find((item) => item.name.getText(parentFile) === argument.text) : undefined
         if (parameter?.type && ts.isUnionTypeNode(parameter.type)) {
           channels = parameter.type.types.map((type) => {
             assert.ok(ts.isLiteralTypeNode(type) && ts.isStringLiteral(type.literal), '动态通道必须使用固定字符串联合类型')
@@ -79,14 +115,15 @@ function bindings(root: import('typescript').Node, argumentsByName: Record<strin
           })
         }
       }
-      assert.ok(channels?.length, `未审计的动态桥接：${node.getText(preload)}`)
+      assert.ok(channels?.length, `未审计的动态桥接：${node.getText(sourceFile)}`)
       result.push(...channels.map((channel) => `${call.name.text}:${channel}`))
     } else if (ts.isIdentifier(call) && helpers.has(call.text)) {
       const helper = helpers.get(call.text)!
+      const helperFile = helper.getSourceFile()
       const parameters = { ...argumentsByName }
       helper.parameters.forEach((parameter, index) => {
         const argument = node.arguments[index]
-        if (argument && ts.isStringLiteral(argument)) parameters[parameter.name.getText(preload)] = [argument.text]
+        if (argument && ts.isStringLiteral(argument)) parameters[parameter.name.getText(helperFile)] = [argument.text]
       })
       result.push(...bindings(helper, parameters))
     }
@@ -104,12 +141,24 @@ function property(node: import('typescript').Node, name: string): import('typesc
 
 /** 读取源码契约快照；无参数，返回 API、桥接与页面入口的完整清单。@author zhenghq */
 function inventory() {
-  const types = parse('src/shared/types.ts')
+  const types = ts.createSourceFile('src/shared/types.ts', readSharedTypesSource(), ts.ScriptTarget.Latest, true)
   const apiInterface = types.statements.find((node) => ts.isInterfaceDeclaration(node) && node.name.text === 'Api')
   assert.ok(apiInterface && ts.isInterfaceDeclaration(apiInterface), '缺少 Api 接口')
-  const apiObject = (collect(preload, (node) => ts.isVariableDeclaration(node) && node.name.getText(preload) === 'api')[0] as import('typescript').VariableDeclaration).initializer!
+  const apiDeclaration = (collect(preload, (node) => ts.isVariableDeclaration(node) && node.name.getText(preload) === 'api')[0] as import('typescript').VariableDeclaration | undefined)
+  assert.ok(apiDeclaration, '缺少 api 装配声明')
+  const apiObject = apiDeclaration.initializer!
   assert.ok(ts.isObjectLiteralExpression(apiObject), 'api 必须显式声明供审计')
-  const api = apiObject.properties.map((member) => ({ name: member.name!.getText(preload), bindings: bindings(member) }))
+  const apiObjects = collectApiObjects()
+  const spreadNames = apiObject.properties.map((member) => {
+    assert.ok(ts.isSpreadAssignment(member) && ts.isIdentifier(member.expression), 'api 必须由领域 API 对象装配')
+    return member.expression.text
+  })
+  same(spreadNames, [...apiObjects.keys()], 'preload API 领域模块')
+  const api = spreadNames.flatMap((name) => apiObjects.get(name)!.properties).map((member) => {
+    const sourceFile = member.getSourceFile()
+    assert.ok(member.name, 'API 属性必须具名')
+    return { name: member.name.getText(sourceFile), bindings: bindings(member) }
+  })
   same(api.map((item) => item.name), apiInterface.members.map((member) => member.name!.getText(types)), 'Api 与 preload')
   const exports = (collect(preload, (node) => ts.isCallExpression(node) && node.expression.getText(preload) === 'contextBridge.exposeInMainWorld') as import('typescript').CallExpression[]).map((node) => {
     assert.ok(ts.isStringLiteral(node.arguments[0]), 'preload 导出必须具名')
@@ -130,7 +179,7 @@ function inventory() {
       scripts: [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/gu)].map((match) => match[1]),
       styles: [...html.matchAll(/<link\b[^>]*\bhref="([^"]+)"/gu)].map((match) => match[1]) }
   })
-  return { api, exports, pages, preloadBindings: bindings(preload) }
+  return { api, exports, pages, preloadBindings: [...new Set(preloadFiles.flatMap((file) => bindings(file)))].sort() }
 }
 
 /** 读取迁移清单；无参数，返回清单，缺少产物即明确失败。@author zhenghq */

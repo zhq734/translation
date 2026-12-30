@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readDocumentSource } from './helpers/documentSource.ts'
-import { resolveDocumentPdfImageAssetLocation } from '../src/renderer/src/documentAssetRequest.ts'
+import { resolveDocumentPdfImageAssetLocation } from '../src/renderer/src/contexts/documentWorkspace/infrastructure/documentAssetRequest.ts'
 import type {
   DocumentBlock,
   DocumentFormat,
   DocumentImageBlock,
   DocumentModel
-} from '../src/shared/documentTypes.ts'
+} from '../src/shared/contexts/document/domain/documentTypes.ts'
 
 /**
  * 创建跨页重复图片的 PDF 文档模型。

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DeepgramConfigurationService } from '../src/main/deepgramConfig.ts'
+import { DeepgramConfigurationService } from '../src/main/contexts/ai/infrastructure/deepgramConfig.ts'
 import type { Settings } from '../src/shared/types.ts'
-import { normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 /** 构造内存态 Deepgram 配置依赖。 */
 function createHarness(initial: Settings = normalizeSettings({})) {

@@ -5,7 +5,7 @@ import {
   normalizePronunciationWord,
   parsePronunciationWord,
   splitPronunciationText
-} from '../src/shared/pronunciationWord.ts'
+} from '../src/shared/contexts/pronunciation/domain/pronunciationWord.ts'
 
 test('英文单词识别应清理首尾标点并保留普通英文内容', () => {
   assert.deepEqual(parsePronunciationWord('“Hello,”'), {

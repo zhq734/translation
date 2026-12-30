@@ -8,7 +8,7 @@ import {
   computePinInitialView,
   fitPinScale,
   fitPinBounds
-} from '../src/shared/screenshotPin'
+} from '../src/shared/contexts/screenshot/domain/screenshotPin'
 
 /**
  * 校验贴图缩放倍率被限制在可用范围内。

@@ -258,7 +258,7 @@ test('README 应说明构建元数据协议、迁移限制与发布运维步骤'
 
 test('构建元数据不得包含 token、路径或机器相关信息', () => {
   const generator = readFileSync(scriptPath, 'utf8')
-  const shared = readFileSync('src/shared/buildMetadata.ts', 'utf8')
+  const shared = readFileSync('src/shared/contexts/core/domain/buildMetadata.ts', 'utf8')
 
   for (const source of [generator, shared]) {
     assert.doesNotMatch(source, /GITHUB_TOKEN|GH_TOKEN|CSC_LINK|APPLE_API/u)

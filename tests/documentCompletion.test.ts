@@ -12,9 +12,9 @@ import {
   validateDocumentCompletionReport,
   type DocumentCompletionTarget,
   type EvaluateDocumentCompletionInput
-} from '../src/shared/documentCompletion.ts'
-import type { DocumentLanguagePair } from '../src/shared/documentLanguageDirection.ts'
-import type { DocumentWorkspaceSnapshot } from '../src/shared/documentWorkspace.ts'
+} from '../src/shared/contexts/document/domain/documentCompletion.ts'
+import type { DocumentLanguagePair } from '../src/shared/contexts/document/domain/documentLanguageDirection.ts'
+import type { DocumentWorkspaceSnapshot } from '../src/shared/contexts/document/domain/documentWorkspace.ts'
 
 /**
  * 构造完成报告评估输入。

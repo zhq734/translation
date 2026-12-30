@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
-import { SelectionCaptureCoordinator } from '../src/shared/selectionCaptureCoordinator.ts'
+import { SelectionCaptureCoordinator } from '../src/shared/contexts/selection/domain/selectionCaptureCoordinator.ts'
 import type {
   CaptureDiagnosticEntry,
   CaptureDiagnosticLevel
-} from '../src/shared/captureDiagnostics.ts'
+} from '../src/shared/contexts/capture/domain/captureDiagnostics.ts'
 
 /**
  * 校验协调器在直读命中时生成 native-read 级别诊断。
@@ -160,7 +161,7 @@ test('诊断记录应包含非负耗时', async () => {
  * @author zhenghq
  */
 test('capture.ts 应在取词结果中返回命中级别诊断元数据', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   assert.match(source, /diagnostics/)
   assert.match(source, /copy-polled|copy-late|native-read/)
 })

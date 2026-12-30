@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { readWebReaderSource } from './helpers/webReaderSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
@@ -18,9 +19,9 @@ import {
   buildWebImageOverlayStyleSheet,
   executeWebTextExtraction,
   waitForWebDocumentReady
-} from '../src/main/webTextExtractionScript'
-import { normalizeWebReaderUrl, sanitizeWebViewBounds, toWebReaderHtmlViewUrl } from '../src/main/webReaderSecurity'
-import { setMainMessageTranslator } from '../src/main/messages.ts'
+} from '../src/main/contexts/webReader/infrastructure/webTextExtractionScript'
+import { normalizeWebReaderUrl, sanitizeWebViewBounds, toWebReaderHtmlViewUrl } from '../src/main/contexts/webReader/infrastructure/webReaderSecurity'
+import { setMainMessageTranslator } from '../src/main/contexts/core/application/messages.ts'
 import { createTranslator } from '../src/shared/i18n/index.ts'
 import { tForTest } from './helpers/i18n.ts'
 
@@ -67,7 +68,7 @@ test('Google Docs 编辑器地址应转换为服务端 HTML 视图以便提取�
 })
 
 test('阅读器导航与页面内跳转都应把 Google Docs 编辑器地址转换为 HTML 视图', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const navigate = manager.slice(manager.indexOf('async navigate(url: string)'), manager.indexOf('back(): void'))
   assert.match(navigate, /toWebReaderHtmlViewUrl\(normalizeWebReaderUrl\(url\)\)/u)
   const bind = manager.slice(manager.indexOf('private bindRemoteEvents'), manager.indexOf('private advancePage'))

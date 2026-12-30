@@ -1,9 +1,9 @@
-import { setMainMessageTranslator } from '../src/main/messages'
+import { setMainMessageTranslator } from '../src/main/contexts/core/application/messages'
 import { createTranslator } from '../src/shared/i18n'
 import assert from 'node:assert/strict'
 setMainMessageTranslator(createTranslator('zh-CN'))
 import test from 'node:test'
-import { createInputCompatibilitySession } from '../src/main/inputCompatibilitySession'
+import { createInputCompatibilitySession } from '../src/main/contexts/capture/application/inputCompatibilitySession'
 
 /** 构造微信兼容会话替身；无参数，返回可控制上下文、交互和剪贴板的测试环境。@author zhenghq */
 function harness() {

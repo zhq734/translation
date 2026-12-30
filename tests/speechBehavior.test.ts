@@ -9,7 +9,7 @@ import {
   splitSpeechSegmentsWithSingleVoice,
   splitSpeechText,
   type SpeechUtteranceLike
-} from '../src/renderer/src/speech.ts'
+} from '../src/renderer/src/contexts/translation/application/speech.ts'
 import { zhMessage } from './helpers/i18n.ts'
 
 test('项目语言代码应映射为常用语音语言代码', () => {

@@ -37,7 +37,7 @@ test('CI 应跳过 ONNX GPU 下载并保留正常 npm ci 和 CPU 运行库', () 
     require('./node_modules/onnxruntime-node/script/install.js');
   `], { env: { ...process.env, ONNXRUNTIME_NODE_INSTALL: workflow.env.ONNXRUNTIME_NODE_INSTALL }, encoding: 'utf8' })
   assert.equal(result.status, 0, result.stderr)
-  assert.match(readFileSync('src/main/paddleOcr.ts', 'utf8'), /executionProviders: \['cpu'\]/u)
+  assert.match(readFileSync('src/main/contexts/ocr/infrastructure/paddleOcr.ts', 'utf8'), /executionProviders: \['cpu'\]/u)
   for (const arch of ['x64', 'arm64']) {
     for (const file of ['onnxruntime_binding.node', 'libonnxruntime.so.1']) {
       assert.ok(statSync(`node_modules/onnxruntime-node/bin/napi-v6/linux/${arch}/${file}`).size > 0)

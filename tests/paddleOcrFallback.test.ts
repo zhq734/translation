@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   PaddleOcrFallbackEngine
-} from '../src/main/paddleOcrFallback.ts'
+} from '../src/main/contexts/ocr/infrastructure/paddleOcrFallback.ts'
 
 /**
  * 校验 paddleocr-json 不在 PATH 时 isAvailable 返回 false。

@@ -10,7 +10,7 @@ import {
   parseBuildMetadata,
   serializeBuildMetadata,
   validateBuildMetadata
-} from '../src/shared/buildMetadata.ts'
+} from '../src/shared/contexts/core/domain/buildMetadata.ts'
 
 /**
  * 构造一份字段完整的合法构建元数据输入。

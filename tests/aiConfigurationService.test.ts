@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { normalizeSettings } from '../src/shared/settingsDefaults.ts'
-import { AiConfigurationService } from '../src/main/aiConfig.ts'
+import { normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
+import { AiConfigurationService } from '../src/main/contexts/ai/infrastructure/aiConfig.ts'
 import type { Settings, AiConfigPatch } from '../src/shared/types.ts'
-import type { AiApiKeyReadResult } from '../src/main/aiCredentials.ts'
+import type { AiApiKeyReadResult } from '../src/main/contexts/ai/infrastructure/aiCredentials.ts'
 
 /**
  * 构造一个内存态的 AI 配置服务依赖集合，用于单元测试。

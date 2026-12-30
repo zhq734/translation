@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { translatorForTest } from './helpers/i18n.ts'
+import { readDocumentSource } from './helpers/documentSource.ts'
+import { readPopupSource } from './helpers/popupSource.ts'
+import { readSelectionSource } from './helpers/selectionSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 
 /** 需要验证动态本地化文案的八个 Renderer 入口源码。 */
 const RENDERER_MODULES = [
@@ -22,6 +26,18 @@ const RENDERER_MODULES = [
  * @author zhenghq
  */
 function readRenderer(file: string): string {
+  if (file === 'src/renderer/src/document.ts') {
+    return readDocumentSource()
+  }
+  if (file === 'src/renderer/src/selection.ts') {
+    return readSelectionSource()
+  }
+  if (file === 'src/renderer/src/popup.ts') {
+    return readPopupSource()
+  }
+  if (file === 'src/renderer/src/settings.ts') {
+    return readSettingsSource()
+  }
   return readFileSync(file, 'utf8')
 }
 

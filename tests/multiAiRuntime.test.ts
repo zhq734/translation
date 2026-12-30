@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 import { TranslationRuntime, legacyTranslationSettings } from '../src/main/translate.ts'
-import { translateOcrResult } from '../src/main/ocrTranslate.ts'
-import { normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { translateOcrResult } from '../src/main/contexts/ocr/application/ocrTranslate.ts'
+import { normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
+import { readMainSource } from './helpers/mainSource.ts'
 
 const ts: typeof import('typescript') = createRequire(`${process.cwd()}/package.json`)('typescript')
 
@@ -17,11 +18,15 @@ const ts: typeof import('typescript') = createRequire(`${process.cwd()}/package.
  * @author zhenghq
  */
 function mainFunctions(names: string[], context: Record<string, unknown>): Record<string, any> {
-  const source = ts.createSourceFile('index.ts', readFileSync('src/main/index.ts', 'utf8'), ts.ScriptTarget.Latest, true)
+  const files = [
+    'src/main/contexts/translation/application/translationFlow.ts',
+    'src/main/contexts/ocr/application/ocrTranslationFlow.ts'
+  ].map((path) => ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true))
   const functions = names.map((name) => {
-    const node = source.statements.find((item) => ts.isFunctionDeclaration(item) && item.name?.text === name)
-    assert.ok(node, `主进程函数不存在：${name}`)
-    return node.getText(source)
+    const source = files.find((item) => item.statements.some((node) => ts.isFunctionDeclaration(node) && node.name?.text === name))
+    const node = source?.statements.find((item) => ts.isFunctionDeclaration(item) && item.name?.text === name)
+    assert.ok(node && source, `主进程函数不存在：${name}`)
+    return node.getText(source).replace(/^export\s+/u, '')
   })
   runInNewContext(ts.transpileModule(functions.join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context)
   return context
@@ -270,7 +275,7 @@ test('非划词兼容设置仅保留原首模型和固定提供商顺序，网�
   const manualOutput = await runtime.translate('manual', manuallyPreferred, null, 'sk-test')
   assert.equal(manualOutput.channelId, 'ai:b')
   assert.deepEqual(calls, ['model-a', 'model-b'])
-  const source = readFileSync('src/main/index.ts', 'utf8')
+  const source = readMainSource()
   assert.match(source, /const translationSettings = legacyTranslationSettings\(/u)
   assert.match(source, /const settings = legacyTranslationSettings\(\{ \.\.\.getSettings\(\), sourceLang, targetLang \}\)/u)
   assert.match(source, /text, legacyTranslationSettings\(settings\), dingTalkCredentials, aiApiKey, options/u)

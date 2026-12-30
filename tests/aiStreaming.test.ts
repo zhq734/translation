@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createAiStreamParser } from '../src/main/aiStreamProtocol.ts'
-import { AiTranslationStreamSanitizer } from '../src/shared/aiTranslationStreamSanitize.ts'
-import { AiTranslationClient } from '../src/main/aiTranslationClient.ts'
-import { AiError } from '../src/main/aiErrors.ts'
+import { createAiStreamParser } from '../src/main/contexts/ai/infrastructure/aiStreamProtocol.ts'
+import { AiTranslationStreamSanitizer } from '../src/shared/contexts/translation/domain/aiTranslationStreamSanitize.ts'
+import { AiTranslationClient } from '../src/main/contexts/ai/application/aiTranslationClient.ts'
+import { AiError } from '../src/main/contexts/ai/infrastructure/aiErrors.ts'
 import { TranslationRuntime } from '../src/main/translate.ts'
-import { normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 import type { Settings } from '../src/shared/types.ts'
 
 /**

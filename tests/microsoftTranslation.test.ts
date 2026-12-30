@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { MicrosoftError } from '../src/main/microsoftErrors.ts'
-import { resolveMicrosoftLanguagePair } from '../src/main/microsoftLanguage.ts'
-import { MicrosoftTranslationClient } from '../src/main/microsoftTranslation.ts'
-import { setMainMessageTranslator } from '../src/main/messages.ts'
+import { MicrosoftError } from '../src/main/contexts/ai/infrastructure/microsoftErrors.ts'
+import { resolveMicrosoftLanguagePair } from '../src/main/contexts/ai/infrastructure/microsoftLanguage.ts'
+import { MicrosoftTranslationClient } from '../src/main/contexts/ai/infrastructure/microsoftTranslation.ts'
+import { setMainMessageTranslator } from '../src/main/contexts/core/application/messages.ts'
 import { TranslationRuntime } from '../src/main/translate.ts'
 import { createTranslator } from '../src/shared/i18n/index.ts'
-import { normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 import { tForTest } from './helpers/i18n.ts'
 
 setMainMessageTranslator(createTranslator('zh-CN'))

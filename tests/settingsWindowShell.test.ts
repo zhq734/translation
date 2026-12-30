@@ -1,3 +1,4 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -51,7 +52,7 @@ test('设置窗口不应启用 alwaysOnTop(true)，以便其他应用可以正�
 })
 
 test('设置页标题栏应调用最小窗口 API并同步最大化状态', () => {
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
   assert.match(source, /window\.api\.windowMinimize\(\)/u)
   assert.match(source, /window\.api\.windowToggleMaximize\(\)/u)
   assert.match(source, /window\.api\.windowClose\(\)/u)

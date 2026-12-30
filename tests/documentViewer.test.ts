@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { DocumentModel } from '../src/shared/documentTypes.ts'
+import type { DocumentModel } from '../src/shared/contexts/document/domain/documentTypes.ts'
 import {
   DOCUMENT_VIEWER_STATE_STORAGE_KEY,
   DOCUMENT_VIEWER_STATE_VERSION,
@@ -19,7 +19,7 @@ import {
   serializeDocumentViewerState,
   validateRestoredDocumentViewerFile,
   type DocumentViewerState
-} from '../src/renderer/src/documentViewer.ts'
+} from '../src/renderer/src/contexts/documentWorkspace/presentation/documentViewer.ts'
 
 /**
  * 构造包含目录、章节和嵌套区块的文档模型。

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { resolveDingTalkLanguagePair } from '../src/main/dingtalkLanguage.ts'
-import { DingTalkTokenManager } from '../src/main/dingtalkTokenManager.ts'
+import { resolveDingTalkLanguagePair } from '../src/main/contexts/ai/infrastructure/dingtalkLanguage.ts'
+import { DingTalkTokenManager } from '../src/main/contexts/ai/infrastructure/dingtalkTokenManager.ts'
 import {
   DingTalkError,
   toDingTalkCheckStatus
-} from '../src/main/dingtalkErrors.ts'
-import type { DingTalkCredentials } from '../src/main/dingtalkConfig.ts'
-import { setMainMessageTranslator } from '../src/main/messages.ts'
+} from '../src/main/contexts/ai/infrastructure/dingtalkErrors.ts'
+import type { DingTalkCredentials } from '../src/main/contexts/ai/infrastructure/dingtalkConfig.ts'
+import { setMainMessageTranslator } from '../src/main/contexts/core/application/messages.ts'
 import { createTranslator } from '../src/shared/i18n/index.ts'
 import { tForTest } from './helpers/i18n.ts'
 

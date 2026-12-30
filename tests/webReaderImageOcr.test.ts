@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { readWebReaderSource } from './helpers/webReaderSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -6,9 +7,9 @@ import {
   mergeWebImageResults,
   processWebImageCandidates,
   type WebImagePipelineDeps
-} from '../src/main/webImagePipeline.ts'
-import type { WebImageCandidate } from '../src/shared/webPageTranslation.ts'
-import type { WebImageSource } from '../src/main/webImageSource.ts'
+} from '../src/main/contexts/webReader/application/webImagePipeline.ts'
+import type { WebImageCandidate } from '../src/shared/contexts/webReader/domain/webPageTranslation.ts'
+import type { WebImageSource } from '../src/main/contexts/webReader/application/webImageSource.ts'
 
 /**
  * 创建图片候选。
@@ -125,7 +126,7 @@ test('图片翻译失败应保留识别原文且不阻塞其他图片', async ()
 })
 
 test('阅读器运行时应在任务代次与语言方向变化时丢弃迟到的图片结果', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const runMethod = manager.slice(manager.indexOf('async run('), manager.indexOf('/** 取消当前任务'))
   const imageBatch = runMethod.slice(runMethod.indexOf('const processImageBatch'), runMethod.indexOf('const enqueueImageBatch'))
 
@@ -136,7 +137,7 @@ test('阅读器运行时应在任务代次与语言方向变化时丢弃迟到�
 })
 
 test('阅读器运行时图片与文本应共享任务取消并串行写回图片结果', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const runMethod = manager.slice(manager.indexOf('async run('), manager.indexOf('/** 取消当前任务'))
 
   assert.match(runMethod, /const imagePromise = enqueueImageBatch\(pendingImageCandidates\)/u)
@@ -150,7 +151,7 @@ test('阅读器运行时图片与文本应共享任务取消并串行写回图�
 })
 
 test('阅读器运行时图片缓存命中应跳过取图且失败取消结果不写缓存', () => {
-  const manager = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const manager = readWebReaderSource()
   const runMethod = manager.slice(manager.indexOf('async run('), manager.indexOf('/** 取消当前任务'))
 
   assert.match(runMethod, /this\.pageCache\.matchImages\(cacheContext, imageCandidates\)/u)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { chooseBetterOcrText, isMostlyNoise, scoreOcrText } from '../src/shared/ocrScoring.ts'
+import { chooseBetterOcrText, isMostlyNoise, scoreOcrText } from '../src/shared/contexts/ocr/domain/ocrScoring.ts'
 
 /**
  * 校验空文本得分为 0。

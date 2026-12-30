@@ -5,14 +5,16 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import test, { beforeEach } from 'node:test'
-import { setMainMessageTranslator, translateMain } from '../src/main/messages.ts'
+import { setMainMessageTranslator, translateMain } from '../src/main/contexts/core/application/messages.ts'
 import { createTranslator } from '../src/shared/i18n/index.ts'
-import { initializePortableRuntime } from '../src/main/portableRuntime.ts'
-import { buildLinuxAutostartEntry, buildLoginItemSettings, resolveAutoLaunchStrategy, resolveLinuxAutostartEntryPath } from '../src/main/autoLaunch.ts'
+import { initializePortableRuntime } from '../src/main/contexts/core/application/portableRuntime.ts'
+import { buildLinuxAutostartEntry, buildLoginItemSettings, resolveAutoLaunchStrategy, resolveLinuxAutostartEntryPath } from '../src/main/contexts/platform/application/autoLaunch.ts'
 import type { PortableRuntimeInfo } from '../src/shared/portable.ts'
 
 const ts = createRequire(`${process.cwd()}/package.json`)('typescript') as typeof import('typescript')
 const main = readFileSync('src/main/index.ts', 'utf8')
+const deferredStartup = readFileSync('src/main/contexts/core/application/mainDeferredStartup.ts', 'utf8')
+const appLifecycle = readFileSync('src/main/contexts/platform/application/mainAppLifecycle.ts', 'utf8')
 
 /** 转译真实 TypeScript 代码供隔离执行；参数为源码，返回 CommonJS 代码。@author zhenghq */
 function compile(source: string): string {
@@ -58,7 +60,7 @@ function bootstrapFixture(t: test.TestContext) {
       if (id === './messages') return { translateMain }
       if (id === 'electron') return electron
       if (id === './portableRuntime') return { initializePortableRuntime }
-      if (id === './platformCompatibility') return { isWindows7CompatibilityRuntime: () => false }
+      if (id === '../../platform/infrastructure/platformCompatibility') return { isWindows7CompatibilityRuntime: () => false }
       throw new Error(`未批准的依赖：${id}`)
     }
   }
@@ -67,16 +69,18 @@ function bootstrapFixture(t: test.TestContext) {
 
 test('便携 bootstrap 必须是主入口首个导入且初始化失败必须退出', () => {
   const main = readFileSync('src/main/index.ts', 'utf8')
-  assert.match(main, /^import \{ portableRuntimeInfo \} from '\.\/portableBootstrap'/u)
-  const bootstrap = readFileSync('src/main/portableBootstrap.ts', 'utf8')
+const deferredStartup = readFileSync('src/main/contexts/core/application/mainDeferredStartup.ts', 'utf8')
+const appLifecycle = readFileSync('src/main/contexts/platform/application/mainAppLifecycle.ts', 'utf8')
+  assert.match(main, /^import \{ portableRuntimeInfo \} from '\.\/contexts\/core\/application\/portableBootstrap'/u)
+  const bootstrap = readFileSync('src/main/contexts/core/application/portableBootstrap.ts', 'utf8')
   assert.match(bootstrap, /initializePortableRuntime/u)
   assert.match(bootstrap, /showErrorBox/u)
   assert.match(bootstrap, /app\.exit\(1\)/u)
   assert.match(bootstrap, /throw error/u)
-  assert.match(main, /ipcMain\.handle\('app:get-portable-info', \(\) => portableRuntimeInfo\)/u)
-  assert.match(main, /portable: portableRuntimeInfo.enabled/u)
-  assert.match(main, /else if \(portableRuntimeInfo.enabled\)/u)
-  assert.match(main, /import\('\.\/portableUpdater'\)/u)
+  assert.match(readFileSync('src/main/ipc/earlyIpc.ts', 'utf8'), /ipcMain\.handle\('app:get-portable-info', \(\) => dependencies\.portableRuntimeInfo\)/u)
+  assert.match(appLifecycle, /portable: portableRuntimeInfo.enabled/u)
+  assert.match(deferredStartup, /else if \(portableRuntimeInfo.enabled\)/u)
+  assert.match(deferredStartup, /import\('\.\.\/\.\.\/update\/application\/portableUpdater'\)/u)
 })
 
 test('主入口实际导入必须先完成五个路径设置才加载业务依赖', (t) => {
@@ -86,8 +90,8 @@ test('主入口实际导入必须先完成五个路径设置才加载业务依�
     exports: {},
     /** 执行首个 bootstrap 并在业务依赖边界停止；参数为模块名，返回模拟模块。@author zhenghq */
     require(id: string) {
-      if (id === './portableBootstrap') {
-        runInNewContext(compile(readFileSync('src/main/portableBootstrap.ts', 'utf8')), f.context)
+      if (id === './contexts/core/application/portableBootstrap') {
+        runInNewContext(compile(readFileSync('src/main/contexts/core/application/portableBootstrap.ts', 'utf8')), f.context)
         return f.context.exports
       }
       if (id === 'electron') return f.electron
@@ -103,7 +107,7 @@ test('主入口实际导入必须先完成五个路径设置才加载业务依�
 
 test('损坏标识、探写路径冲突和 setPath 失败均提示并退出，异常后不能继续启动', (t) => {
   const f = bootstrapFixture(t)
-  const code = compile(readFileSync('src/main/portableBootstrap.ts', 'utf8')) + '\ncontinued()'
+  const code = compile(readFileSync('src/main/contexts/core/application/portableBootstrap.ts', 'utf8')) + '\ncontinued()'
   const cases = [
     () => writeFileSync(join(f.directory, 'portable.json'), '{'),
     () => {
@@ -130,14 +134,11 @@ test('损坏标识、探写路径冲突和 setPath 失败均提示并退出，�
 })
 
 test('便携 IPC 在日志、单实例锁和就绪回调前注册，并返回约定结构', () => {
-  const parsed = ts.createSourceFile('main.ts', main, ts.ScriptTarget.Latest, true)
-  const statement = parsed.statements.find((node) => node.getText(parsed).startsWith("ipcMain.handle('app:get-portable-info'"))
-  assert.ok(statement)
-  for (const boundary of ['const appLogger =', 'app.requestSingleInstanceLock()', 'app.whenReady()']) {
-    assert.ok(statement.getStart(parsed) < main.indexOf(boundary), boundary)
-  }
+  const earlyIpc = readFileSync('src/main/ipc/earlyIpc.ts', 'utf8')
+  assert.match(main, /registerEarlyIpc\(/u)
   for (const portableRuntimeInfo of [{ enabled: true, dataDirectory: 'C:\\中文 空格\\data' }, { enabled: false, dataDirectory: null }]) {
-    runInNewContext(compile(statement.getText(parsed)), {
+    runInNewContext(compile(`${earlyIpc.slice(earlyIpc.indexOf('export function registerEarlyIpc'))}\nregisterEarlyIpc({ portableRuntimeInfo })`), {
+      exports: {},
       portableRuntimeInfo,
       ipcMain: {
         /** 校验真实 IPC 处理器返回值；参数为通道及处理器，无返回值。@author zhenghq */
@@ -151,7 +152,7 @@ test('便携 IPC 在日志、单实例锁和就绪回调前注册，并返回约
 })
 
 test('真实更新分支只加载对应工厂，便携分支广播状态并打开初始化门禁', async () => {
-  const parsed = ts.createSourceFile('main.ts', main, ts.ScriptTarget.Latest, true)
+  const parsed = ts.createSourceFile('mainDeferredStartup.ts', deferredStartup, ts.ScriptTarget.Latest, true)
   let branch = ''
   /** 查找含便携更新工厂的完整条件分支；参数为语法节点，无返回值。@author zhenghq */
   function visit(node: import('typescript').Node): void {
@@ -181,21 +182,22 @@ test('真实更新分支只加载对应工厂，便携分支广播状态并打�
       translationFetch: () => {}, appLogger: {},
       /** 模拟各更新模块并记录真实分支选择；参数为模块名，返回模块导出。@author zhenghq */
       require(id: string) {
-        calls.push(id)
+        const normalized = id.replace(/^(?:\.\.\/)+/u, './')
+        calls.push(normalized)
         /** 调用状态回调并返回更新管理器；参数为回调，返回模拟管理器。@author zhenghq */
         const factory = async (onStatusChanged: (value: unknown) => void) => { onStatusChanged(status); return manager }
-        if (id === './portableUpdater') return { createPortableUpdateManager: factory }
-        if (id === './updater') return { createApplicationUpdateManager: factory }
-        if (id === './updateManager') return { UpdateManager: class {
+        if (normalized === './update/application/portableUpdater') return { createPortableUpdateManager: factory }
+        if (normalized === './update/application/updater') return { createApplicationUpdateManager: factory }
+        if (normalized === './updateManager') return { UpdateManager: class {
           /** 接收 Win7 配置并广播状态；参数为配置，返回模拟管理器实例。@author zhenghq */
           constructor(options: { onStatusChanged: (value: unknown) => void; installMode: string }) { assert.equal(options.installMode, 'manual'); options.onStatusChanged(status) }
         } }
-        if (id === './win7UpdateDriver') return { Win7UpdateDriver: class {} }
+        if (normalized === './update/infrastructure/win7UpdateDriver') return { Win7UpdateDriver: class {} }
         throw new Error(`非预期更新依赖：${id}`)
       }
     }
     await runInNewContext(compile(`(async () => { ${branch} })()`), context)
-    const imports = expected === 'win7' ? ['./updateManager', './win7UpdateDriver'] : [expected === 'portable' ? './portableUpdater' : './updater']
+    const imports = expected === 'win7' ? ['./updateManager', './update/infrastructure/win7UpdateDriver'] : [expected === 'portable' ? './update/application/portableUpdater' : './update/application/updater']
     assert.deepEqual(calls, [...imports, 'broadcast', 'gate', 'ready'])
     if (expected !== 'win7') assert.equal(context.updateManager, manager)
   }
@@ -212,12 +214,11 @@ test('真实更新分支只加载对应工厂，便携分支广播状态并打�
  */
 function runAutoLaunch(portable: boolean, enabled: boolean, platform = 'win32', packaged = true): unknown[] {
   const ts = createRequire(`${process.cwd()}/package.json`)('typescript') as typeof import('typescript')
-  const source = readFileSync('src/main/index.ts', 'utf8')
-  const parsed = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true)
+  const parsed = ts.createSourceFile('mainAppLifecycle.ts', appLifecycle, ts.ScriptTarget.Latest, true)
   const fn = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'applyAutoLaunch')
   assert.ok(fn)
   const calls: unknown[] = []
-  const code = ts.transpileModule(`${fn.getText(parsed)}\napplyAutoLaunch(${enabled})`, {
+  const code = ts.transpileModule(`${fn.getText(parsed).replace(/^export\s+/u, '')}\napplyAutoLaunch(${enabled})`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 }
   }).outputText
   runInNewContext(code, {

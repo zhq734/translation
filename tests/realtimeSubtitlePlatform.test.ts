@@ -3,7 +3,7 @@ import test from 'node:test'
 import {
   detectRealtimeSubtitlePlatformCapability,
   getRealtimeSubtitlePlatformCapability
-} from '../src/shared/realtimeSubtitlePlatform.ts'
+} from '../src/shared/contexts/subtitle/domain/realtimeSubtitlePlatform.ts'
 
 /**
  * 校验实时字幕平台能力：macOS 14.2+、Windows 10+ 与 Linux 启用。

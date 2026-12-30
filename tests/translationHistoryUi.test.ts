@@ -1,14 +1,17 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
 
 const popupHtml = readFileSync('src/renderer/index.html', 'utf8')
-const popupSource = readFileSync('src/renderer/src/popup.ts', 'utf8')
+const popupSource = readPopupSource()
 const popupCss = readFileSync('src/renderer/src/style.css', 'utf8')
-const types = readFileSync('src/shared/types.ts', 'utf8')
+const types = readSharedTypesSource()
 const main = readMainSource()
-const preload = readFileSync('src/preload/index.ts', 'utf8')
+const preload = readPreloadSource()
 
 test('翻译弹窗应提供统一历史入口、搜索、收藏、重译、删除与清空非收藏', () => {
   assert.match(popupHtml, /id="open-history"/u)

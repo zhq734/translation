@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { AiCheckService, type AiCheckFetch } from '../src/main/aiCheck.ts'
+import { AiCheckService, type AiCheckFetch } from '../src/main/contexts/ai/application/aiCheck.ts'
 import type { Settings } from '../src/shared/types.ts'
-import { normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 import { tForTest } from './helpers/i18n.ts'
 
 /**

@@ -1,3 +1,5 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -81,12 +83,12 @@ test('Vite 别名对应的桥执行原 preload，完整 window.api 保持原样'
   await bridge.whenReady()
   assert.equal(exposed.getSelectionTranslatorLocale(), 'zh-CN')
   assert.equal(exposed.getSelectionTranslatorWin7Compatibility(), false)
-  const types = readFileSync('src/shared/types.ts', 'utf8')
+  const types = readSharedTypesSource()
   const parsed = ts.createSourceFile('types.ts', types, ts.ScriptTarget.Latest, true)
   const apiType = parsed.statements.find(node => ts.isInterfaceDeclaration(node) && node.name.text === 'Api')
   assert.ok(apiType && ts.isInterfaceDeclaration(apiType))
   assert.deepEqual(Object.keys(exposed.api).sort(), apiType.members.map(member => member.name!.getText(parsed)).sort())
-  const apiSource = readFileSync('src/preload/index.ts', 'utf8')
+  const apiSource = readPreloadSource()
   assert.ok(Object.keys(exposed.api).length > 150)
   for (const method of ['getSettings', 'setSettings', 'runDocument', 'onResult', 'windowMinimize']) {
     assert.equal(typeof exposed.api[method], 'function', method)

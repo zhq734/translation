@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parseDocument } from '../src/main/documentParser.ts'
-import type { DocumentFormat, DocumentModel } from '../src/shared/documentTypes.ts'
+import { parseDocument } from '../src/main/contexts/document/infrastructure/documentParser.ts'
+import type { DocumentFormat, DocumentModel } from '../src/shared/contexts/document/domain/documentTypes.ts'
 
 /**
  * 构造测试用最小文档模型。

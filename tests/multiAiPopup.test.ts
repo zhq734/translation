@@ -1,14 +1,15 @@
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createContext, runInContext } from 'node:vm'
 import test from 'node:test'
-import { normalizeSettings } from '../src/shared/settingsDefaults'
+import { normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults'
 import { createTranslator } from '../src/shared/i18n'
-import * as providers from '../src/shared/translationProviders'
+import * as providers from '../src/shared/contexts/translation/domain/translationProviders'
 import type { Settings } from '../src/shared/types'
 
-const source = readFileSync('src/renderer/src/popup.ts', 'utf8')
+const source = readPopupSource()
 const ts = createRequire(`${process.cwd()}/package.json`)('typescript')
 const parsed = ts.createSourceFile('popup.ts', source, ts.ScriptTarget.Latest, true)
 
@@ -241,6 +242,8 @@ test('串行重译实际持久化 ai:id，保留语言与划词来源', async ()
     popupSettingsEchoes: new Map(),
     /** 屏蔽广播登记；参数为设置键，无返回值。 @author zhenghq */
     expectPopupSettingsEcho(_key: string) {},
+    /** 同步保存后的设置快照；参数为最新设置，无返回值。 @author zhenghq */
+    setCurrentSettings(next: Settings) { context.currentSettings = next },
     /** 记录保存异常；无参数，正常执行时不应调用。 @author zhenghq */
     flashStatus() { assert.fail('持久化不应失败') },
     window: { api: {

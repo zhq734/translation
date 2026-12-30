@@ -3,8 +3,8 @@ import test from 'node:test'
 import {
   resolveLocalBuildMetadataPath,
   readLocalBuildMetadata
-} from '../src/main/localBuildMetadata.ts'
-import { createBuildMetadata, serializeBuildMetadata } from '../src/shared/buildMetadata.ts'
+} from '../src/main/contexts/core/infrastructure/localBuildMetadata.ts'
+import { createBuildMetadata, serializeBuildMetadata } from '../src/shared/contexts/core/domain/buildMetadata.ts'
 
 const metadata = createBuildMetadata({
   version: '1.1.2',

@@ -5,7 +5,7 @@ import {
   DocumentWorkerTranslationRpcHost,
   type DocumentWorkerTranslationRpcRequest,
   type DocumentWorkerTranslationRpcResponse
-} from '../src/main/documentWorkerTranslationRpc.ts'
+} from '../src/main/contexts/document/application/worker/documentWorkerTranslationRpc.ts'
 
 /** 创建可观察的 worker 侧消息端口。 */
 function workerPort(): {

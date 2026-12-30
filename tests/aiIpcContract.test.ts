@@ -1,3 +1,4 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -38,7 +39,7 @@ test('AI 配置变化应清理模型缓存和 AI 运行时', () => {
 })
 
 test('preload 应暴露 setAiConfig、clearAiApiKey、listAiModels 和 checkAi 方法', () => {
-  const source = readFileSync('src/preload/index.ts', 'utf8')
+  const source = readPreloadSource()
   assert.match(source, /setAiConfig: \(patch: AiConfigPatch\): Promise<Settings> => ipcRenderer\.invoke\('ai:configure', patch\)/u)
   assert.match(source, /clearAiApiKey: \(\): Promise<Settings> => ipcRenderer\.invoke\('ai:clear-key'\)/u)
   assert.match(source, /listAiModels: \(\): Promise<AiModelListResult> => ipcRenderer\.invoke\('ai:list-models'\)/u)
@@ -47,7 +48,7 @@ test('preload 应暴露 setAiConfig、clearAiApiKey、listAiModels 和 checkAi �
 
 test('主进程与 preload 应暴露受限 Edge 语音合成 IPC', () => {
   const main = readMainSource()
-  const preload = readFileSync('src/preload/index.ts', 'utf8')
+  const preload = readPreloadSource()
   assert.match(main, /ipcMain\.handle\('speech:edge-synthesize'/u)
   assert.match(preload, /synthesizeEdgeSpeech:[\s\S]*?\.invoke\(\s*'speech:edge-synthesize'/u)
   assert.match(
@@ -60,8 +61,8 @@ test('主进程与 preload 应暴露受限 Edge 语音合成 IPC', () => {
 })
 
 test('配置保存成功后广播的设置不应包含 API Key 明文', async () => {
-  const { AiConfigurationService } = await import('../src/main/aiConfig.ts')
-  const { normalizeSettings } = await import('../src/shared/settingsDefaults.ts')
+  const { AiConfigurationService } = await import('../src/main/contexts/ai/infrastructure/aiConfig.ts')
+  const { normalizeSettings } = await import('../src/shared/contexts/settings/domain/settingsDefaults.ts')
   let settings = normalizeSettings({ schemaVersion: 9 } as never)
   let apiKey: string | null = null
   const broadcasts: unknown[] = []

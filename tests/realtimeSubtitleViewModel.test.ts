@@ -3,7 +3,7 @@ import test from 'node:test'
 import {
   createRealtimeSubtitleViewModel,
   type RealtimeSubtitleSnapshot
-} from '../src/shared/subtitleSession.ts'
+} from '../src/shared/contexts/subtitle/domain/subtitleSession.ts'
 
 /**
  * 创建字幕视图测试用快照。

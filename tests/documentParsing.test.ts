@@ -28,13 +28,13 @@ import {
   sanitizeHtmlPreview
 } from '../src/main/documentTextParser.ts'
 import { parseDocxDocument } from '../src/main/documentDocxParser.ts'
-import { parseEpubDocument } from '../src/main/documentEpubParser.ts'
+import { parseEpubDocument } from '../src/main/contexts/document/infrastructure/documentEpubParser.ts'
 import { parsePdfDocument } from '../src/main/documentPdfParser.ts'
 import {
   DocumentPackageSecurityError,
   loadSafeDocumentPackage
-} from '../src/main/documentPackageShared.ts'
-import type { DocumentModel } from '../src/shared/documentTypes.ts'
+} from '../src/main/contexts/document/infrastructure/documentPackageShared.ts'
+import type { DocumentModel } from '../src/shared/contexts/document/domain/documentTypes.ts'
 
 /** 测试文档统一使用的稳定指纹。 */
 const FINGERPRINT = 'fixture-sha256'

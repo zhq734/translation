@@ -1,8 +1,9 @@
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
-const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+const renderer = readPopupSource()
 
 /**
  * 提取指定名称函数的源码，供回归测试检查生命周期调用。
@@ -42,9 +43,10 @@ test('翻译状态渲染不得停止正在播放的朗读', () => {
 })
 
 test('手动翻译结果回调不得因加载、失败或成功停止正在播放的朗读', () => {
-  const callbackStart = renderer.indexOf('window.api.onResult((payload) => {')
+  assert.match(renderer, /window\.api\.onResult\(handleResultPayload\)/u)
+  const callbackStart = renderer.indexOf('function handleResultPayload(')
   assert.ok(callbackStart >= 0)
-  const callbackEnd = renderer.indexOf('\n})', callbackStart)
+  const callbackEnd = renderer.indexOf('\n}', callbackStart)
   assert.ok(callbackEnd > callbackStart)
   const callback = renderer.slice(callbackStart, callbackEnd)
 

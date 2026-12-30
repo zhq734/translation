@@ -13,7 +13,7 @@ import {
   requestDocumentTaskCancellation,
   updateDocumentTaskProgress,
   type DocumentTaskProgress
-} from '../src/shared/documentTask.ts'
+} from '../src/shared/contexts/document/domain/documentTask.ts'
 
 /**
  * 构造测试用任务进度。

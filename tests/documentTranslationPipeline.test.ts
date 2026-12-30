@@ -7,19 +7,19 @@ import type {
   DocumentPage,
   DocumentTableBlock,
   DocumentTextBlock
-} from '../src/shared/documentTypes.ts'
+} from '../src/shared/contexts/document/domain/documentTypes.ts'
 import {
   createDocumentTaskState,
   type DocumentTaskState
-} from '../src/shared/documentTask.ts'
+} from '../src/shared/contexts/document/domain/documentTask.ts'
 import {
   runDocumentTranslationPipeline,
   retryFailedDocumentTranslationPipeline,
   type DocumentPipelineDeps
 } from '../src/main/documentTranslationPipeline.ts'
 import { parseHtmlDocument, parseMarkdownDocument } from '../src/main/documentTextParser.ts'
-import { DOCUMENT_OCR_UNIFORM_FONT_SIZE } from '../src/shared/documentOcrLayout.ts'
-import { encodePng } from '../src/main/pngCodec.ts'
+import { DOCUMENT_OCR_UNIFORM_FONT_SIZE } from '../src/shared/contexts/document/domain/documentOcrLayout.ts'
+import { encodePng } from '../src/main/contexts/core/infrastructure/pngCodec.ts'
 const requireFromProject = createRequire(`${process.cwd()}/package.json`)
 const { createCanvas } = requireFromProject('@napi-rs/canvas') as {
   createCanvas(width: number, height: number): {
@@ -30,14 +30,14 @@ const { createCanvas } = requireFromProject('@napi-rs/canvas') as {
     toBuffer(type: 'image/jpeg', options?: { quality?: number }): Buffer
   }
 }
-import type { DocumentLanguagePair } from '../src/shared/documentLanguageDirection.ts'
+import type { DocumentLanguagePair } from '../src/shared/contexts/document/domain/documentLanguageDirection.ts'
 import {
   buildDocumentTranslationCacheKey,
   DOCUMENT_PROTECTION_RULES_VERSION,
   DOCUMENT_TRANSLATION_PROTOCOL_VERSION,
   type DocumentGlossary,
   type DocumentTranslationCacheEntry
-} from '../src/shared/documentTranslation.ts'
+} from '../src/shared/contexts/document/domain/documentTranslation.ts'
 
 /**
  * 构造测试用文本区块。

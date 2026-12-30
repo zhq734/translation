@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { ExtractedWebTextUnit } from '../src/shared/webPageTranslation.ts'
+import type { ExtractedWebTextUnit } from '../src/shared/contexts/webReader/domain/webPageTranslation.ts'
 import {
   aggregatePageTranslationUnits,
   PageTranslationCoordinator,
   type PageTranslationJob
-} from '../src/main/pageTranslationCoordinator.ts'
+} from '../src/main/contexts/webReader/application/pageTranslationCoordinator.ts'
 
 function unit(id: string, text: string, category: 'body' | 'isolated' = 'body'): ExtractedWebTextUnit {
   return {

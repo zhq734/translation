@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { decodePng, encodePng, expandScanlines } from '../src/main/pngCodec.ts'
-import type { RgbaImage } from '../src/shared/imagePreprocess.ts'
+import { decodePng, encodePng, expandScanlines } from '../src/main/contexts/core/infrastructure/pngCodec.ts'
+import type { RgbaImage } from '../src/shared/contexts/ocr/domain/imagePreprocess.ts'
 
 /**
  * 构造测试用 RGBA 图像。

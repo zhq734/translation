@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, resolve } from 'node:path'
+import { dirname, relative, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import test from 'node:test'
-import type { MacosWindowActivationDeps } from '../src/main/macosWindowActivation'
+import type { MacosWindowActivationDeps } from '../src/main/contexts/platform/infrastructure/macosWindowActivation'
 
 const ts = createRequire(`${process.cwd()}/package.json`)('typescript')
 
@@ -111,14 +111,14 @@ function createHarness() {
       existsSync: () => false
     },
     'node:child_process': { execFile: () => { throw new Error('禁止真实进程') }, execFileSync: () => { throw new Error('禁止真实进程') } },
-    './settings': { getSettings: () => ({ aiStreamEnabled: true }) },
+    './contexts/settings/application/settings': { getSettings: () => ({ aiStreamEnabled: true }) },
     './capture': { warmChromiumAccessibility: () => undefined },
-    './messages': { translateMain: (key: string) => key },
-    './selectionButton': { restoreSelectionButtonIfPending: () => actions.push('button:restore') },
-    './windowsForeground': { createWindowsForegroundTracker: () => ({ remember() {}, restore() {} }) },
-    './platformCompatibility': { isWindows7CompatibilityRuntime: () => false },
-    '../shared/activateDiagnostics': { logCandidateProbe: () => undefined },
-    './macosWindowActivation': {
+    './contexts/core/application/messages': { translateMain: (key: string) => key },
+    './contexts/selection/application/selectionButton': { restoreSelectionButtonIfPending: () => actions.push('button:restore') },
+    './contexts/platform/infrastructure/windowsForeground': { createWindowsForegroundTracker: () => ({ remember() {}, restore() {} }) },
+    './contexts/platform/infrastructure/platformCompatibility': { isWindows7CompatibilityRuntime: () => false },
+    '../shared/contexts/core/application/activateDiagnostics': { logCandidateProbe: () => undefined },
+    './contexts/platform/infrastructure/macosWindowActivation': {
       /** 记录激活并透传快照、生产依赖；返回测试激活结果。 @author zhenghq */
       activateMacosWindowSnapshot: (snapshot: unknown, deps?: MacosWindowActivationDeps) => { actions.push('native:exact'); return activation(snapshot, deps) },
       isExactWindowActivationConfirmed: (result: any) => result.confirmed,
@@ -148,15 +148,21 @@ function createHarness() {
       require: (id: string) => {
         if (id in stubs) return stubs[id]
         if (['node:path', 'node:util', 'node:crypto'].includes(id)) return createRequire(`${process.cwd()}/package.json`)(id)
-        if (id.startsWith('.')) return load(resolve(dirname(file), `${id}.ts`))
+        if (id.startsWith('.')) {
+          const resolved = resolve(dirname(file), `${id}.ts`)
+          const fromMain = relative(resolve('src/main'), resolved).split('\\').join('/')
+          const stubKey = `${fromMain.startsWith('..') ? `../${fromMain.slice(3)}` : `./${fromMain}`}`.replace(/\.ts$/u, '')
+          if (stubKey in stubs) return stubs[stubKey]
+          return load(resolved)
+        }
         throw new Error(`未批准的测试依赖：${id}`)
       }
     }, { filename: file })
     return module.exports
   }
   const foreground = load('src/main/macForeground.ts')
-  const popup = load('src/main/popup.ts')
-  const guard = load('src/main/settingsWindowPopupHideGuard.ts')
+  const popup = load('src/main/contexts/translation/application/popup.ts')
+  const guard = load('src/main/contexts/settings/application/settingsWindowPopupHideGuard.ts')
   /**
    * 执行入口中的真实关闭回调与外部划词隐藏函数，不执行应用启动或配置读取。
    * @param target 被生命周期管理的模拟设置窗口。
@@ -164,8 +170,8 @@ function createHarness() {
    * @author zhenghq
    */
   function loadMainLifecycle(target: MockWindow) {
-    const source = readFileSync('src/main/index.ts', 'utf8')
-    const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
+    const source = readFileSync('src/main/contexts/settings/application/settingsWindowLifecycle.ts', 'utf8')
+    const ast = ts.createSourceFile('settingsWindowLifecycle.ts', source, ts.ScriptTarget.Latest, true)
     const names = [
       'suspendSettingsWindowForExternalSelection', 'resumeSettingsWindowAfterExternalSelection',
       'handlePopupInternalWindowTransition', 'suspendSettingsWindowFocusForPopupClose',
@@ -179,7 +185,7 @@ function createHarness() {
       let settingsBringToFrontEpoch = 0
       let restoreSettingsWindowFocusAfterPopupHide = null
       let restoreSettingsWindowFocusAfterPopupFrontRecheck = null
-      ${functions.map((node: any) => node.getText(ast)).join('\n')}
+      ${functions.map((node: any) => node.getText(ast).replace(/^export\s+/u, '')).join('\n')}
       globalThis.lifecycle = { ${names.join(',')},
         hasLease: () => restoreSettingsWindowFocusAfterPopupFrontRecheck !== null,
         hiddenForSelection: () => settingsWindowHiddenForSelection
@@ -229,8 +235,8 @@ function createHarness() {
      * @author zhenghq
      */
     useRealActivation(deps: MacosWindowActivationDeps) {
-      const real = load('src/main/macosWindowActivation.ts')
-      Object.assign(stubs['./macosWindowActivation'] as object, {
+      const real = load('src/main/contexts/platform/infrastructure/macosWindowActivation.ts')
+      Object.assign(stubs['./contexts/platform/infrastructure/macosWindowActivation'] as object, {
         enumerateMacosWindows: deps.enumerateWindows,
         readFrontmostMacosWindowNumber: deps.readFrontmostWindowNumber,
         readFocusedMacosWindowNumber: deps.readFocusedWindowNumber,
@@ -407,7 +413,7 @@ test('交还途中销毁弹窗，收尾不得访问失效窗口且须释放租�
 
 test('文档外部划词隔离只由显式入口解除，关闭弹窗不恢复被主动隐藏的页面', async () => {
   const h = createHarness()
-  const { DocumentWorkspaceManager } = h.load('src/main/documentWorkspaceWindow.ts')
+  const { DocumentWorkspaceManager } = h.load('src/main/contexts/document/application/documentWorkspaceWindow.ts')
   const manager = new DocumentWorkspaceManager({ preloadPath: '', loadRenderer() {} })
   await manager.ensureWindow()
   const window = manager.getWindow()

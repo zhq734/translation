@@ -19,10 +19,10 @@ import {
   type GdiCaptureFn,
   type KoffiLoader,
   type KoffiLike
-} from '../src/main/windowsGdiCapture.ts'
-import { ScreenCaptureError } from '../src/main/screenCapture'
-import { decodePng } from '../src/main/pngCodec'
-import { setMainMessageTranslator } from '../src/main/messages.ts'
+} from '../src/main/contexts/capture/infrastructure/windowsGdiCapture.ts'
+import { ScreenCaptureError } from '../src/main/contexts/capture/infrastructure/screenCapture'
+import { decodePng } from '../src/main/contexts/core/infrastructure/pngCodec'
+import { setMainMessageTranslator } from '../src/main/contexts/core/application/messages.ts'
 import { createTranslator } from '../src/shared/i18n/index.ts'
 import { tForTest } from './helpers/i18n.ts'
 

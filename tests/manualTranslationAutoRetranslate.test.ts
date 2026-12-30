@@ -1,14 +1,15 @@
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createContext, runInContext } from 'node:vm'
 import test from 'node:test'
-import * as manualBehavior from '../src/shared/manualTranslationBehavior'
-import * as progressiveReveal from '../src/shared/progressiveReveal'
+import * as manualBehavior from '../src/shared/contexts/popup/domain/manualTranslationBehavior'
+import * as progressiveReveal from '../src/shared/contexts/popup/domain/progressiveReveal'
 
 const require = createRequire(`${process.cwd()}/package.json`)
 const ts = require('typescript') as typeof import('typescript')
-const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+const renderer = readPopupSource()
 
 /** 创建可控异步关卡；无参数，返回 Promise 与完成/失败入口。@author zhenghq */
 function deferred() {
@@ -105,17 +106,49 @@ function harness(origin: 'manual' | 'selection' | 'ocr' = 'manual', text = 'hell
     return request.gate.promise
   }
   const ast = ts.createSourceFile('popup.ts', renderer, ts.ScriptTarget.Latest, true)
-  const hiddenIndex = renderer.indexOf('function handlePopupHidden()')
-  const startIndex = renderer.indexOf('\n}', hiddenIndex) + 2
-  const endIndex = renderer.indexOf('/**\n * 界面语言切换后')
-  assert.ok(startIndex >= 0 && endIndex > startIndex)
-  const extra = ast.statements.filter((statement) => {
-    if (ts.isFunctionDeclaration(statement)) return ['handleTranslateDelta', 'copyTranslation', 'getCurrentTranslation'].includes(statement.name?.text ?? '')
+  const functionNames = new Set([
+    'acceptSelectionEvent', 'handleSelectionResult', 'clearSelectionTranslation', 'copyCurrentOriginal',
+    'retranslateSelection', 'expectPopupSettingsEcho', 'consumePopupSettingsEcho', 'popupTranslationSettingsKey',
+    'queuePopupRetranslation', 'drainPopupRetranslations', 'submitManualTranslation', 'clearManualSession',
+    'beginLanguageInteraction', 'endLanguageInteraction', 'beginLanguageRetranslation', 'endLanguageRetranslation',
+    'handleLanguageChange', 'handleProviderChange', 'retranslateWithCurrentLanguages', 'changeTranslationProvider',
+    'normalizePopupTranslationPreference', 'syncSettings', 'setSelectionStatus', 'setManualStatus',
+    'setCurrentSettings', 'setManualReveal', 'setTranslationCollapsed', 'handleTranslateDelta',
+    'copyTranslation', 'getCurrentTranslation', 'getCurrentOriginal', 'handleResultPayload', 'handleManualSourceInput'
+  ])
+  const statePrelude = `let pendingPopupRetranslation = null
+let popupRetranslationTask = null
+let popupRetranslationRunning = false
+let activeManualSubmission = null
+let selectionChannelId
+let manualChannelId
+let manualResultsInvalidated = false
+let selectionResultsInvalidated = false
+let latestManualResultRequestId = 0
+let manualAwaitingResponse = false
+let languageRetranslationDepth = 0
+let ignoredManualRequestThrough = 0
+let ignoredSelectionRequestThrough = 0
+let selectionHistoryLink = null
+let manualHistoryLink = null
+let manualClearGeneration = 0
+let manualTripleSpaceState = { count: 0, lastAt: 0 }
+let replaceManualSourceRequestId = null
+let replaceManualSourceOnNextSubmit = false
+let selectionClearGeneration = 0
+let clearedSelectionRequestThrough = 0
+let selectionAwaitingLoading = false
+let selectionClearPending = null
+const popupSettingsEchoes = new Map()`
+  const parts = ast.statements.filter((statement) => {
+    if (ts.isFunctionDeclaration(statement)) return functionNames.has(statement.name?.text ?? '')
+    if (!ts.isExpressionStatement(statement)) return false
     const text = statement.getText(ast)
     return text.startsWith('window.api.onResult(')
       || /^(sourceLangEl|targetLangEl|translationProviderEl|manualSourceEl)\.addEventListener\('(change|input|pointerdown|focusin|focusout)'/u.test(text)
-  }).map((statement) => statement.getText(ast)).join('\n')
-  const code = ts.transpileModule(renderer.slice(startIndex, endIndex) + '\n' + extra, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText
+  }).map((statement) => statement.getText(ast))
+  assert.ok(parts.some((part) => part.startsWith('window.api.onResult(')), '未找到结果回调注册')
+  const code = ts.transpileModule(statePrelude + '\n' + parts.join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText
   runInContext(code, context)
   return {
     context, requests, saves, protections, selectionResults, copies,

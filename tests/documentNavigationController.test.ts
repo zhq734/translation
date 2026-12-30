@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { DocumentModel, DocumentTextBlock } from '../src/shared/documentTypes.ts'
+import type { DocumentModel, DocumentTextBlock } from '../src/shared/contexts/document/domain/documentTypes.ts'
 import type { DocumentWorkspaceSnapshot } from '../src/shared/types'
 
 interface ElementStub {
@@ -206,7 +206,7 @@ test('PDF 原文页没有区块 DOM 时按模型几何偏移滚动到章节锚�
   }])
 
   installDomStub(new Map())
-  const { createDocumentNavigationController } = await import('../src/renderer/src/documentNavigationController.ts')
+  const { createDocumentNavigationController } = await import('../src/renderer/src/contexts/documentWorkspace/application/documentNavigationController.ts')
   const snapshot = { source: pdfModel([textBlock('section-headed', 160)]) } as unknown as DocumentWorkspaceSnapshot
   const controller = createDocumentNavigationController({
     t: (key: string) => key,
@@ -247,7 +247,7 @@ test('结构化页面缺少目标区块时回退滚动到页首', async () => {
   ])
 
   installDomStub(new Map())
-  const { createDocumentNavigationController } = await import('../src/renderer/src/documentNavigationController.ts')
+  const { createDocumentNavigationController } = await import('../src/renderer/src/contexts/documentWorkspace/application/documentNavigationController.ts')
   const snapshot = { source: pdfModel([textBlock('missing-anchor', 100)]) } as unknown as DocumentWorkspaceSnapshot
   const controller = createDocumentNavigationController({
     t: (key: string) => key,
@@ -286,7 +286,7 @@ test('Markdown 等无分页预览没有页面容器时仍应滚动到区块锚�
   }])
 
   installDomStub(new Map())
-  const { createDocumentNavigationController } = await import('../src/renderer/src/documentNavigationController.ts')
+  const { createDocumentNavigationController } = await import('../src/renderer/src/contexts/documentWorkspace/application/documentNavigationController.ts')
   const markdownModel = pdfModel([textBlock('md-heading', 0)])
   markdownModel.source.format = 'markdown' as DocumentModel['source']['format']
   const snapshot = { source: markdownModel } as unknown as DocumentWorkspaceSnapshot

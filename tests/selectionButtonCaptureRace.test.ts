@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 import {
   PREPARED_PREFETCH_WAIT_MS,
   SelectionCaptureCoordinator
-} from '../src/shared/selectionCaptureCoordinator.ts'
-import { resolveCapturedClipboardState } from '../src/shared/copyShortcutBehavior.ts'
+} from '../src/shared/contexts/selection/domain/selectionCaptureCoordinator.ts'
+import { resolveCapturedClipboardState } from '../src/shared/contexts/capture/domain/copyShortcutBehavior.ts'
 
 /**
  * 构造一个可由测试手动完成的取词函数，用于模拟尚未结束的只读预取。
@@ -144,7 +145,7 @@ test('预取超过有界窗口时应按时结束等待并允许回退按钮专�
  * @author zhenghq
  */
 test('有界等待的耗时打点应使用 performance.now 单调时钟', () => {
-  const source = readFileSync('src/shared/selectionCaptureCoordinator.ts', 'utf8')
+  const source = readFileSync('src/shared/contexts/selection/domain/selectionCaptureCoordinator.ts', 'utf8')
   const boundedBody = source.match(/consumePreparedBounded\([\s\S]*?^  \}/mu)?.[0] ?? ''
 
   assert.notEqual(boundedBody, '', '应能提取 consumePreparedBounded 实现')
@@ -428,7 +429,7 @@ test('按钮与自动取词入口应等待并同步窗口上下文', () => {
  */
 test('点击“译”后应先显示读取中的翻译弹窗，再等待 Windows 剪贴板取词完成', () => {
   const source = readMainSource()
-  const popupSource = readFileSync('src/main/popup.ts', 'utf8')
+  const popupSource = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
   const translateStart = source.indexOf('async function translateSelectionButton')
   const translateEnd = source.indexOf('/**\n * 处理取词结果', translateStart)
   const translateSource = source.slice(translateStart, translateEnd)
@@ -455,7 +456,7 @@ test('点击“译”后应先显示读取中的翻译弹窗，再等待 Windows
  * @author zhenghq
  */
 test('复制兜底必须在稳定期后重新读取剪贴板并采用晚到结果', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const copyStart = source.indexOf('async function captureByCopy')
   const copyEnd = source.indexOf('/**\n * 捕获当前选中文字', copyStart)
   const copySource = source.slice(copyStart, copyEnd)

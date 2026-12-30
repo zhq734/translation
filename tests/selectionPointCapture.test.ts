@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { SelectionCaptureCoordinator } from '../src/shared/selectionCaptureCoordinator.ts'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
+import { SelectionCaptureCoordinator } from '../src/shared/contexts/selection/domain/selectionCaptureCoordinator.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 
 /** 校验实际划选位置与按钮显示锚点分离，避免跨行拖拽生成的右上角落入其他控件。@returns 无返回值。@author zhenghq */
@@ -15,7 +16,7 @@ test('划词应将真实鼠标起点记录到取词上下文而不是读取当�
 
 /** 校验 CLI 与 addon 两条原生读取链路均传递固定划选点。@returns 无返回值。@author zhenghq */
 test('所有 macOS 原生读取均应携带划选点且 CLI 支持解析', () => {
-  const capture = readFileSync('src/main/capture.ts', 'utf8')
+  const capture = readCaptureSourceText()
   assert.match(capture, /context\?\.titleFingerprint,\s*context\?\.selectionPoint/u)
   assert.match(capture, /context\.titleFingerprint,\s*context\.selectionPoint/u)
   assert.match(capture, /JSON\.stringify\(selectionPoint\)/u)

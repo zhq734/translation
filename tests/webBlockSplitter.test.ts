@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { ExtractedWebTextBlock } from '../src/shared/webPageTranslation.ts'
+import type { ExtractedWebTextBlock } from '../src/shared/contexts/webReader/domain/webPageTranslation.ts'
 import {
   buildWebTranslationBatches,
   parseMergedTranslation,
   splitWebTextBlocks,
   splitWebTextUnits
-} from '../src/shared/webBlockSplitter.ts'
+} from '../src/shared/contexts/webReader/domain/webBlockSplitter.ts'
 
 function block(id: string, text: string): ExtractedWebTextBlock {
   return {

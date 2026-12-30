@@ -8,13 +8,13 @@ import {
   DocumentWorkspaceTaskService,
   type DocumentWorkspaceTaskServiceDependencies
 } from '../src/main/documentWorkspaceTaskService.ts'
-import type { DocumentLanguagePair } from '../src/shared/documentLanguageDirection.ts'
-import type { DocumentModel } from '../src/shared/documentTypes.ts'
+import type { DocumentLanguagePair } from '../src/shared/contexts/document/domain/documentLanguageDirection.ts'
+import type { DocumentModel } from '../src/shared/contexts/document/domain/documentTypes.ts'
 import type {
   DocumentExportRequest,
   DocumentWorkspaceSnapshot,
   DocumentWorkspaceTranslationUpdate
-} from '../src/shared/documentWorkspace.ts'
+} from '../src/shared/contexts/document/domain/documentWorkspace.ts'
 
 /**
  * 创建测试用文档模型。

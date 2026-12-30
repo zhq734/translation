@@ -9,9 +9,9 @@ import {
   normalizeDocumentFileHistory,
   recordDocumentFileHistory,
   type DocumentFileHistoryEntry
-} from '../src/renderer/src/documentHistory.ts'
-import type { DocumentHistoryEntry } from '../src/shared/documentWorkspace.ts'
-import type { DocumentWorkspaceTab } from '../src/renderer/src/documentUiModel.ts'
+} from '../src/renderer/src/contexts/documentWorkspace/domain/documentHistory.ts'
+import type { DocumentHistoryEntry } from '../src/shared/contexts/document/domain/documentWorkspace.ts'
+import type { DocumentWorkspaceTab } from '../src/renderer/src/contexts/documentWorkspace/domain/documentUiModel.ts'
 
 /**
  * 构造一条文件翻译历史记录。

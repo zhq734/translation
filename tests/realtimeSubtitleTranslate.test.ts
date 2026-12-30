@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { SubtitleTranslationCoordinator } from '../src/main/subtitleTranslate.ts'
-import { normalizeSettings, SETTINGS_SCHEMA_VERSION } from '../src/shared/settingsDefaults.ts'
+import { SubtitleTranslationCoordinator } from '../src/main/contexts/subtitle/application/subtitleTranslate.ts'
+import { normalizeSettings, SETTINGS_SCHEMA_VERSION } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 /** 创建字幕预翻译测试使用的手动定时器。 */
 function createManualTimers(): {

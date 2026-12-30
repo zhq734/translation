@@ -1,3 +1,4 @@
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -7,12 +8,12 @@ import {
   createPronunciationCardState,
   selectPronunciationVariant,
   settlePronunciationLookup
-} from '../src/renderer/src/pronunciationCard.ts'
+} from '../src/renderer/src/contexts/translation/presentation/pronunciationCard.ts'
 import {
   createPronunciationClickGate,
   createPronunciationInteractionDeduper,
   shouldLookupPronunciationWord
-} from '../src/renderer/src/pronunciationInteraction.ts'
+} from '../src/renderer/src/contexts/translation/presentation/pronunciationInteraction.ts'
 
 test('单击、拖拽、选区和双击应被正确区分', () => {
   assert.equal(shouldLookupPronunciationWord({
@@ -86,7 +87,7 @@ test('迟到音标结果不得覆盖当前单词', () => {
 })
 
 test('Renderer 应复用当前可见音标卡并忽略关闭后的迟到查询', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
 
   assert.match(renderer, /pronunciationCard\.word === parsed\.word/u)
   assert.match(renderer, /pronunciationCard\.status !== ['"]hidden['"]/u)
@@ -94,7 +95,7 @@ test('Renderer 应复用当前可见音标卡并忽略关闭后的迟到查询',
 })
 
 test('发音按钮应提供包含单词、口音和播放状态的可访问名称', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
   const renderCard = renderer.match(/function renderPronunciationCard\(\): void \{[\s\S]*?\n\}/u)?.[0] ?? ''
 
   assert.match(renderCard, /aria-pressed/u)
@@ -188,7 +189,7 @@ test('双音标默认播放应固定选择第一个音标，而不是跳过后�
 })
 
 test('Renderer 应在释义查询和自动发音前统一执行同词去重', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
   const activatePronunciationWord =
     renderer.match(/function activatePronunciationWord\([\s\S]*?\n\}/u)?.[0] ?? ''
 
@@ -240,7 +241,7 @@ test('迟到结果不得把原文音标卡移动到译文区域', () => {
 })
 
 test('无音标时音标卡仍应渲染单词 TTS 播放按钮', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
   const renderCard = renderer.match(/function renderPronunciationCard\(\): void \{[\s\S]*?\n\}/u)?.[0] ?? ''
 
   assert.match(renderCard, /pronunciationUnavailable/u)
@@ -252,7 +253,7 @@ test('无音标时音标卡仍应渲染单词 TTS 播放按钮', () => {
 })
 
 test('空态单词播放按钮应只由容器事件委托处理一次点击', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
   const renderCard = renderer.match(/function renderPronunciationCard\(\): void \{[\s\S]*?\n\}/u)?.[0] ?? ''
   const createButton =
     renderer.match(/function createPronunciationWordPlayButton[\s\S]*?\n\}/u)?.[0] ?? ''

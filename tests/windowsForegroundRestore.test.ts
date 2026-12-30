@@ -3,8 +3,8 @@ import test from 'node:test'
 import {
   WIN32_FOREGROUND_PROTOTYPES,
   createWindowsForegroundTracker
-} from '../src/main/windowsForeground.ts'
-import { KOFFI_BUILTIN_TYPE_NAMES } from '../src/main/windowsGdiCapture.ts'
+} from '../src/main/contexts/platform/infrastructure/windowsForeground.ts'
+import { KOFFI_BUILTIN_TYPE_NAMES } from '../src/main/contexts/capture/infrastructure/windowsGdiCapture.ts'
 
 /**
  * 从 Win32 原型字符串中提取全部类型名，用于校验只引用 koffi 内建原语。

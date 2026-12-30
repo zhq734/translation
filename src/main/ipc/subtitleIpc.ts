@@ -1,8 +1,8 @@
 import { BrowserWindow, ipcMain, shell } from 'electron'
 import type { RealtimeSubtitleController } from '../realtimeSubtitleController'
-import type { SubtitleWindowController } from '../subtitleWindow'
-import type { RealtimeSubtitleSnapshot } from '../../shared/subtitleSession'
-import type { RealtimeSubtitlePlatformCapability } from '../../shared/realtimeSubtitlePlatform'
+import type { SubtitleWindowController } from '../contexts/subtitle/application/subtitleWindow'
+import type { RealtimeSubtitleSnapshot } from '../../shared/contexts/subtitle/domain/subtitleSession'
+import type { RealtimeSubtitlePlatformCapability } from '../../shared/contexts/subtitle/domain/realtimeSubtitlePlatform'
 import type {
   RealtimeSubtitleDragHitArea,
   RealtimeSubtitleWindowMoveRequest

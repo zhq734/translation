@@ -5,8 +5,8 @@ import {
   setFontAndSize, setFillingRgbColor, showText
 } from 'pdf-lib'
 import { parsePdfDocument } from '../src/main/documentPdfParser.ts'
-import type { DocumentBlock, DocumentModel, DocumentTextBlock } from '../src/shared/documentTypes.ts'
-import { encodePng } from '../src/main/pngCodec.ts'
+import type { DocumentBlock, DocumentModel, DocumentTextBlock } from '../src/shared/contexts/document/domain/documentTypes.ts'
+import { encodePng } from '../src/main/contexts/core/infrastructure/pngCodec.ts'
 import { exportDocumentToPdf } from '../src/main/documentPdfExport.ts'
 
 /**

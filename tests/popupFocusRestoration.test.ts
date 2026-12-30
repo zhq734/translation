@@ -4,7 +4,7 @@ import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
 
 const indexSource = readMainSource()
-const popupSource = readFileSync('src/main/popup.ts', 'utf8')
+const popupSource = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
 
 /**
  * 提取 showSelectionReadingPopup 函数体源码片段。
@@ -26,7 +26,7 @@ function showSelectionReadingPopupSource(): string {
  */
 function showPopupSource(): string {
   const start = popupSource.indexOf('export function showPopup')
-  const end = popupSource.indexOf('/**\n * 显示手动翻译界面', start)
+  const end = popupSource.indexOf('\n}\n', start)
   assert.ok(start >= 0, 'showPopup 函数应存在')
   assert.ok(end > start, 'showPopup 函数应有结束边界')
   return popupSource.slice(start, end)

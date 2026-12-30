@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   createDocumentWorkerSourceAccess
-} from '../src/main/documentWorkerSourceAccess.ts'
+} from '../src/main/contexts/document/application/worker/documentWorkerSourceAccess.ts'
 
 /**
  * 创建源文件访问测试依赖，并记录实际读取的路径。

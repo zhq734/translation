@@ -1,7 +1,8 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { createSettingsLanguageConstellation } from '../src/renderer/src/settingsLanguageConstellation'
+import { createSettingsLanguageConstellation } from '../src/renderer/src/contexts/settings/presentation/settingsLanguageConstellation'
 import { createTranslator } from '../src/shared/i18n'
 
 /** 测试用元素，保留真实 EventTarget 派发行为及星图使用的 DOM 属性。@author zhenghq */
@@ -405,7 +406,7 @@ test('星图走线按六星顺序连接同一网格，闭环与分支也对齐�
 
 test('关于页接线保持更新状态、卡片流式布局及本地化与主题降级', () => {
   const html = readFileSync('src/renderer/settings.html', 'utf8')
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
   const css = readFileSync('src/renderer/src/settingsLanguageConstellation.css', 'utf8')
   const version = html.match(/<strong\b[^>]*id="current-version"[^>]*>/u)?.[0] ?? ''
   assert.match(version, /tabindex="0"/u)

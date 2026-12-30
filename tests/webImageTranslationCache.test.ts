@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { WebPageTranslationCache, type WebPageTranslationCacheContext } from '../src/main/webPageTranslationCache.ts'
-import type { WebImageCandidate } from '../src/shared/webPageTranslation.ts'
+import { WebPageTranslationCache, type WebPageTranslationCacheContext } from '../src/main/contexts/webReader/infrastructure/webPageTranslationCache.ts'
+import type { WebImageCandidate } from '../src/shared/contexts/webReader/domain/webPageTranslation.ts'
 
 /**
  * 创建图片缓存测试上下文。

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createUpdateProgressReporter } from '../src/main/updateDownloadProgress.ts'
+import { createUpdateProgressReporter } from '../src/main/contexts/update/application/updateDownloadProgress.ts'
 import type { UpdateProgress } from '../src/shared/types.ts'
 
 /**

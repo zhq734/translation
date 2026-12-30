@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMacForegroundSource } from './helpers/macForegroundSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 
 /**
@@ -30,8 +31,8 @@ function stripComments(source: string): string {
 }
 
 const mainSource = readMainSource()
-const popupSource = readFileSync('src/main/popup.ts', 'utf8')
-const macSource = readFileSync('src/main/macForeground.ts', 'utf8')
+const popupSource = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
+const macSource = readMacForegroundSource()
 
 test('设置窗口保持普通窗口，翻译弹窗保留 nonactivating panel', () => {
   const createSource = extractFunction(mainSource, 'async function createSettingsWindow(')
@@ -276,7 +277,7 @@ test('安全让出前台恢复应用后必须保持原本隐藏窗口的隐藏�
 })
 
 test('共享前台策略只保留 Windows 语义', () => {
-  const code = stripComments(readFileSync('src/shared/popupForeground.ts', 'utf8'))
+  const code = stripComments(readFileSync('src/shared/contexts/popup/domain/popupForeground.ts', 'utf8'))
 
   assert.doesNotMatch(code, /POPUP_RESULT_ACTIVATION_SETTLE_MS/u)
   assert.doesNotMatch(code, /POPUP_RESULT_ACTIVATION_REFOCUS_DELAY_MS/u)

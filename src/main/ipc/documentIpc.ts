@@ -11,17 +11,17 @@ import {
   normalizeDocumentTaskIdentityRequest,
   type DocumentApprovedAssetRequest,
   type DocumentApprovedSourceRequest
-} from '../../shared/documentWorkspace'
-import { getDocumentPlatformCapability } from '../../shared/documentPlatformCapability'
-import { parseDocumentTargetId } from '../../shared/documentTargetLocator'
+} from '../../shared/contexts/document/domain/documentWorkspace'
+import { getDocumentPlatformCapability } from '../../shared/contexts/document/domain/documentPlatformCapability'
+import { parseDocumentTargetId } from '../../shared/contexts/document/domain/documentTargetLocator'
 import type {
   DocumentFileSelectionResult,
   Settings
 } from '../../shared/types'
-import type { DocumentMainRuntime } from '../documentRuntime'
-import type { DocumentTranslationCacheStore } from '../documentTranslationCache'
-import type { DocumentTaskHistoryStore } from '../documentTaskHistory'
-import type { DocumentWorkspaceTaskServiceLike } from '../documentWorkspaceTaskServiceLike'
+import type { DocumentMainRuntime } from '../contexts/document/application/documentRuntime'
+import type { DocumentTranslationCacheStore } from '../contexts/document/application/documentTranslationCache'
+import type { DocumentTaskHistoryStore } from '../contexts/document/application/documentTaskHistory'
+import type { DocumentWorkspaceTaskServiceLike } from '../contexts/document/application/documentWorkspaceTaskServiceLike'
 
 /** 文档工作台 IPC 注册依赖。 */
 export interface DocumentIpcDependencies {

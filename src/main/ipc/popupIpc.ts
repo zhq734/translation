@@ -1,9 +1,9 @@
 import { clipboard, ipcMain } from 'electron'
-import { translateMain } from '../messages'
-import { isPopupAutoSizeRequest } from '../../shared/popupAutoSize'
+import { translateMain } from '../contexts/core/application/messages'
+import { isPopupAutoSizeRequest } from '../../shared/contexts/popup/domain/popupAutoSize'
 import type { PopupAutoSizeRequest } from '../../shared/types'
-import type { PronunciationService } from '../pronunciationService'
-import type { PronunciationRequestRegistry } from '../pronunciationRequests'
+import type { PronunciationService } from '../contexts/pronunciation/application/pronunciationService'
+import type { PronunciationRequestRegistry } from '../contexts/pronunciation/application/pronunciationRequests'
 
 /** 弹窗、音标和设置页指针 IPC 注册依赖。 */
 export interface PopupIpcDependencies {

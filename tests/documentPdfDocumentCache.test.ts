@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createDocumentPdfDocumentCache } from '../src/renderer/src/documentPdfDocumentCache.ts'
+import { createDocumentPdfDocumentCache } from '../src/renderer/src/contexts/documentWorkspace/infrastructure/documentPdfDocumentCache.ts'
 
 /**
  * 创建可断言销毁状态的伪 PDF 文档代理。

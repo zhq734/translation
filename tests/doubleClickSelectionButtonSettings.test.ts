@@ -1,3 +1,4 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -6,7 +7,7 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_SCHEMA_VERSION,
   normalizeSettings
-} from '../src/shared/settingsDefaults.ts'
+} from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 import { tForTest } from './helpers/i18n.ts'
 
 test('双击选词“译”按钮设置应默认开启并支持持久化关闭', () => {
@@ -27,7 +28,7 @@ test('双击选词“译”按钮设置应默认开启并支持持久化关闭',
 
 test('设置页应提供双击选词显示“译”按钮开关并自动保存', () => {
   const html = readFileSync('src/renderer/settings.html', 'utf8')
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
 
   assert.match(html, /id="double-click-selection-button-enabled"[^>]+type="checkbox"/u)
   assert.match(html, new RegExp(`data-i18n="settings\\.trigger\\.doubleClickLabel">${tForTest('en-US', 'settings.trigger.doubleClickLabel')}`, 'u'))

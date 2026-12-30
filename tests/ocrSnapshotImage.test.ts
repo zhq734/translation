@@ -7,9 +7,9 @@ import {
   encodeOcrSelectionPng,
   forceOpaqueBgra,
   resolveSnapshotCropRect
-} from '../src/main/ocrSnapshotImage.ts'
-import { decodePng } from '../src/main/pngCodec'
-import { ScreenCaptureError } from '../src/main/screenCapture'
+} from '../src/main/contexts/ocr/infrastructure/ocrSnapshotImage.ts'
+import { decodePng } from '../src/main/contexts/core/infrastructure/pngCodec'
+import { ScreenCaptureError } from '../src/main/contexts/capture/infrastructure/screenCapture'
 
 /**
  * 校验 alpha 填充原地复用缓冲，避免整屏像素再拷贝一份。
@@ -187,6 +187,6 @@ test('encodeOcrSelectionPng 应按 OCR 倍率放大选区', () => {
  * @author zhenghq
  */
 test('ocrSnapshotImage 不应解码整屏 PNG', () => {
-  const source = readFileSync('src/main/ocrSnapshotImage.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/ocr/infrastructure/ocrSnapshotImage.ts', 'utf8')
   assert.doesNotMatch(source, /decodePng\(/u)
 })

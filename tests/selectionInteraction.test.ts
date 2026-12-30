@@ -6,7 +6,7 @@ import {
   classifySelectionPointerDown,
   resetPointerTrackingForWindowBlur,
   resolvePointerDownTracking
-} from '../src/shared/selectionInteraction.ts'
+} from '../src/shared/contexts/selection/domain/selectionInteraction.ts'
 
 test('选区交互状态应按按钮取词流程转换并保持同一 token', () => {
   const controller = new SelectionInteractionController()

@@ -1,8 +1,9 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
-import { DEFAULT_SETTINGS, normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { DEFAULT_SETTINGS, normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 import { tForTest } from './helpers/i18n.ts'
 
 test('Dock 图标显示设置默认关闭并能从旧配置安全迁移', () => {
@@ -14,7 +15,7 @@ test('Dock 图标显示设置默认关闭并能从旧配置安全迁移', () => 
 
 test('设置页应提供 Dock 图标显示开关并通过普通设置接口保存', () => {
   const html = readFileSync('src/renderer/settings.html', 'utf8')
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
 
   assert.match(html, /id="show-dock-icon"[^>]+type="checkbox"/u)
   assert.match(html, /for="show-dock-icon"/u)
@@ -87,7 +88,8 @@ test('复用设置窗口先刷新策略再置前，新建设置窗口先置前�
 test('Dock 策略切换后不得尝试恢复或置前设置页', () => {
   const source = readMainSource()
   const applyStart = source.indexOf('async function applyMacOSDockVisibility')
-  const applyEnd = source.indexOf('\nfunction applyAutoLaunch', applyStart)
+  const applyMatch = /\n(?:export )?function applyAutoLaunch/u.exec(source.slice(applyStart))
+  const applyEnd = applyMatch ? applyStart + applyMatch.index : -1
   const applyBlock = source.slice(applyStart, applyEnd)
   const executableBlock = applyBlock
     .replace(/\/\*[\s\S]*?\*\//gu, '')

@@ -3,7 +3,7 @@ import test from 'node:test'
 import {
   forceRestoreSettingsWindowFocus,
   suspendSettingsWindowFocusForPopupHide
-} from '../src/main/settingsWindowPopupHideGuard.ts'
+} from '../src/main/contexts/settings/application/settingsWindowPopupHideGuard.ts'
 
 /**
  * 创建设置窗口焦点保护测试替身。

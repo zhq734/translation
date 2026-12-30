@@ -14,8 +14,8 @@ import {
   resolveOcrRegionGapBefore,
   resolveOcrRegionLineHeight,
   resolveOcrRegionPadding
-} from '../src/shared/documentOcrLayout.ts'
-import type { DocumentOcrRegion } from '../src/shared/documentTypes.ts'
+} from '../src/shared/contexts/document/domain/documentOcrLayout.ts'
+import type { DocumentOcrRegion } from '../src/shared/contexts/document/domain/documentTypes.ts'
 
 /**
  * 构造 OCR 排版测试区域。

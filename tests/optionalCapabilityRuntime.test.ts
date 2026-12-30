@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
-import { configureCapabilityRuntime, loadCapabilityModule, preparePdfCapability } from '../src/main/optionalCapabilityRuntime'
+import { configureCapabilityRuntime, loadCapabilityModule, preparePdfCapability } from '../src/main/contexts/core/application/optionalCapabilityRuntime'
 
 /** 下载拒绝与离线探测均不回退宿主依赖，重新确认后可加载；无参数、无返回值。@author zhenghq */
 test('能力加载器仅使用已校验目录，传递离线授权并支持重试', async () => {

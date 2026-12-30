@@ -14,11 +14,11 @@ import test from 'node:test'
 import {
   DocumentTranslationCacheStore,
   DOCUMENT_TRANSLATION_CACHE_SCHEMA_VERSION
-} from '../src/main/documentTranslationCache.ts'
+} from '../src/main/contexts/document/application/documentTranslationCache.ts'
 import {
   DOCUMENT_TRANSLATION_PROTOCOL_VERSION,
   type DocumentTranslationCacheEntry
-} from '../src/shared/documentTranslation.ts'
+} from '../src/shared/contexts/document/domain/documentTranslation.ts'
 
 /**
  * 创建独立缓存目录，避免测试之间共享状态。

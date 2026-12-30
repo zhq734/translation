@@ -6,7 +6,7 @@ import {
   collectLocaleCandidates,
   createMainI18nRuntime,
   detectMainLocale
-} from '../src/main/i18n.ts'
+} from '../src/main/contexts/core/application/i18n.ts'
 
 test('主进程应按显式设置或系统候选解析界面语言', () => {
   assert.equal(

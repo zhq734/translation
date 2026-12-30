@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { normalizeSettings, SETTINGS_SCHEMA_VERSION } from '../src/shared/settingsDefaults.ts'
+import { normalizeSettings, SETTINGS_SCHEMA_VERSION } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 /**
  * 校验实时字幕设置默认值、合法值保留与非法值回退。

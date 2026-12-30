@@ -3,8 +3,8 @@ import test from 'node:test'
 import {
   DocumentImageSecurityError,
   parseImageDocument
-} from '../src/main/documentImageParser.ts'
-import { detectDocumentFormat, getDocumentCapabilities } from '../src/shared/documentFormat.ts'
+} from '../src/main/contexts/document/infrastructure/documentImageParser.ts'
+import { detectDocumentFormat, getDocumentCapabilities } from '../src/shared/contexts/document/domain/documentFormat.ts'
 
 /**
  * 构造最小 PNG 文件头，供格式探测与解析测试复用。

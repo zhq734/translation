@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readSelectionSource } from './helpers/selectionSource.ts'
 import {
   findOpeningTagById,
   readAttributeI18nKey,
@@ -14,7 +15,7 @@ import {
 } from '../src/renderer/src/screenshotAnnotation.ts'
 
 const selectionHtml = readFileSync('src/renderer/selection.html', 'utf8')
-const selectionRenderer = readFileSync('src/renderer/src/selection.ts', 'utf8')
+const selectionRenderer = readSelectionSource()
 const selectionCss = readFileSync('src/renderer/src/selection.css', 'utf8')
 
 /** 测试用选区。 */

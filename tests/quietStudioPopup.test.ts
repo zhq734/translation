@@ -1,3 +1,4 @@
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { execFile } from 'node:child_process'
@@ -5,14 +6,14 @@ import { createServer } from 'node:http'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
-import { bindPopupMenu } from '../src/renderer/src/popupMenu'
-import { bindPopupTooltips } from '../src/renderer/src/popupTooltip'
+import { bindPopupMenu } from '../src/renderer/src/contexts/translation/presentation/popupMenu'
+import { bindPopupTooltips } from '../src/renderer/src/contexts/translation/presentation/popupTooltip'
 import { enUSBase } from '../src/shared/i18n/catalog.en-US.base'
 import { zhCNBase } from '../src/shared/i18n/catalog.zh-CN.base'
 
 const html = readFileSync('src/renderer/index.html', 'utf8')
 const css = readFileSync('src/renderer/src/style.css', 'utf8')
-const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+const renderer = readPopupSource()
 
 /**
  * 提取组件原始规则，避免测试被末尾重复覆盖样式误导。

@@ -1,8 +1,8 @@
 // 截图动作提示窗口：独立小窗口渲染，与截图覆盖层生命周期完全解耦。
 
-import { startThemeRuntime } from './theme'
-import { startLocaleRuntime } from './locale'
-import { applyWin7CompatibilityAttribute } from './runtimeCompatibility'
+import { startThemeRuntime } from './contexts/core/infrastructure/theme'
+import { startLocaleRuntime } from './contexts/core/infrastructure/locale'
+import { applyWin7CompatibilityAttribute } from './contexts/core/infrastructure/runtimeCompatibility'
 
 applyWin7CompatibilityAttribute()
 startThemeRuntime(window.api)

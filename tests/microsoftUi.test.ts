@@ -1,3 +1,5 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -5,7 +7,7 @@ import { readMainSource } from './helpers/mainSource.ts'
 import { tForTest } from './helpers/i18n.ts'
 
 test('preload 应只暴露免配置微软可用性检测接口', () => {
-  const preload = readFileSync('src/preload/index.ts', 'utf8')
+  const preload = readPreloadSource()
   assert.doesNotMatch(preload, /setMicrosoftConfig|microsoft:configure/u)
   assert.doesNotMatch(preload, /clearMicrosoftSubscriptionKey|microsoft:clear-key/u)
   assert.match(preload, /checkMicrosoft[\s\S]*microsoft:check/u)
@@ -36,7 +38,7 @@ test('设置页应包含免订阅微软翻译开关、检测按钮和稳定性�
 })
 
 test('微软设置交互应通过普通设置保存开关并保留独立可用性检测', () => {
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
   assert.match(source, /microsoftEnabled[\s\S]*window\.api\.setSettings\(\{\s*microsoftEnabled:/u)
   assert.match(source, /window\.api\.checkMicrosoft/u)
   assert.doesNotMatch(source, /setMicrosoftConfig|clearMicrosoftSubscriptionKey/u)

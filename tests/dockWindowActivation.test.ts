@@ -6,7 +6,7 @@ import {
   OwnedWindowFocusRecency,
   resolveOwnedWindowKind,
   type OwnedWindowKind
-} from '../src/main/dockWindowActivation.ts'
+} from '../src/main/contexts/platform/application/dockWindowActivation.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 
 /**
@@ -136,7 +136,7 @@ test('真实 Dock 激活必须先锁定最近窗口，再恢复其余窗口并�
 })
 
 test('文档工作台必须支持恢复划词期间隐藏的已有窗口', () => {
-  const managerSource = readFileSync('src/main/documentWorkspaceWindow.ts', 'utf8')
+  const managerSource = readFileSync('src/main/contexts/document/application/documentWorkspaceWindow.ts', 'utf8')
   const restoreSource = extractFunction(
     managerSource,
     'restoreAfterExternalSelection(platform: NodeJS.Platform): boolean {'

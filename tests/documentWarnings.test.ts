@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createRestoredDocumentWorkspaceSnapshot, type DocumentViewerTabState } from '../src/renderer/src/documentViewer.ts'
-import type { DocumentModel, DocumentWarning } from '../src/shared/documentTypes.ts'
+import { createRestoredDocumentWorkspaceSnapshot, type DocumentViewerTabState } from '../src/renderer/src/contexts/documentWorkspace/presentation/documentViewer.ts'
+import type { DocumentModel, DocumentWarning } from '../src/shared/contexts/document/domain/documentTypes.ts'
 import {
   countVisibleDocumentWarnings,
   filterVisibleDocumentWarnings
-} from '../src/shared/documentWarnings.ts'
+} from '../src/shared/contexts/document/domain/documentWarnings.ts'
 
 /**
  * 构造测试用文档告警。

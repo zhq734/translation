@@ -3,14 +3,14 @@ import test from 'node:test'
 import {
   DocumentApprovedExportService,
   type DocumentApprovedExportServiceDependencies
-} from '../src/main/documentApprovedExportService.ts'
+} from '../src/main/contexts/document/application/documentApprovedExportService.ts'
 import {
   DocumentPdfExportError,
   type DocumentPdfExportDependencies,
   type DocumentPdfExportResult
 } from '../src/main/documentPdfExport.ts'
-import type { DocumentModel } from '../src/shared/documentTypes.ts'
-import type { DocumentApprovedExportRequest } from '../src/shared/documentWorkspace.ts'
+import type { DocumentModel } from '../src/shared/contexts/document/domain/documentTypes.ts'
+import type { DocumentApprovedExportRequest } from '../src/shared/contexts/document/domain/documentWorkspace.ts'
 
 /**
  * 构造历史文档单语导出测试请求。

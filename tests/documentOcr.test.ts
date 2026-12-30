@@ -6,8 +6,8 @@ import type {
   DocumentImageBlock,
   DocumentModel,
   DocumentOcrRegion
-} from '../src/shared/documentTypes.ts'
-import { createDocumentTaskState } from '../src/shared/documentTask.ts'
+} from '../src/shared/contexts/document/domain/documentTypes.ts'
+import { createDocumentTaskState } from '../src/shared/contexts/document/domain/documentTask.ts'
 import {
   runDocumentTranslationPipeline,
   type DocumentPipelineDeps

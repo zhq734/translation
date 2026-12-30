@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { sendToAliveWebContents } from '../src/main/webContentsMessaging'
+import { sendToAliveWebContents } from '../src/main/contexts/core/infrastructure/webContentsMessaging'
 
 test('主进程消息只应发送给仍存活的 WebContents', () => {
   const messages: Array<{ channel: string, payload: unknown }> = []

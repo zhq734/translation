@@ -3,7 +3,7 @@ import test from 'node:test'
 import {
   recordCaptureOutcome,
   resetCopyTimeoutTracker
-} from '../src/main/copyTimeoutTracker.ts'
+} from '../src/main/contexts/capture/application/copyTimeoutTracker.ts'
 
 /**
  * 创建指定失败原因的空取词结果。

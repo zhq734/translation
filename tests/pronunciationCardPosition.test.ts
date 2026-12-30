@@ -4,7 +4,7 @@ import test from 'node:test'
 import {
   computePronunciationCardPlacement,
   type PronunciationCardPlacementInput
-} from '../src/renderer/src/pronunciationCardPosition'
+} from '../src/renderer/src/contexts/translation/presentation/pronunciationCardPosition'
 
 /** 构造定位输入基线：640x640 弹窗内一个位于 (100,100)-(160,124) 的触发词。@author zhenghq */
 function buildInput(overrides: Partial<PronunciationCardPlacementInput> = {}): PronunciationCardPlacementInput {

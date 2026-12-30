@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
-import { parseComponentCatalog } from '../src/main/optionalComponents.ts'
+import { parseComponentCatalog } from '../src/main/contexts/core/application/optionalComponents.ts'
 
 assert.equal(spawnSync(process.execPath, ['scripts/prepare-optional-components.mjs', '--check']).status, 0)
 

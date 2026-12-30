@@ -4,7 +4,7 @@ import test from 'node:test'
 import {
   normalizeDocumentManualEditText,
   resolveDocumentManualEditAvailability
-} from '../src/renderer/src/documentManualEditController.ts'
+} from '../src/renderer/src/contexts/documentWorkspace/application/documentManualEditController.ts'
 
 test('正文手改只允许在已完成、部分完成或只读回放文档中进行', () => {
   assert.equal(resolveDocumentManualEditAvailability('completed', false), true)
@@ -29,7 +29,7 @@ test('正文手改必须保留换行并统一不同平台的换行符', () => {
 })
 
 test('正文手改控制器必须安全提交文本、取消编辑并避免 HTML 注入', () => {
-  const source = readFileSync('src/renderer/src/documentManualEditController.ts', 'utf8')
+  const source = readFileSync('src/renderer/src/contexts/documentWorkspace/application/documentManualEditController.ts', 'utf8')
 
   assert.match(source, /setDocumentManualTranslationText/u)
   assert.match(source, /contenteditable/u)
@@ -42,7 +42,7 @@ test('正文手改控制器必须安全提交文本、取消编辑并避免 HTML
 })
 
 test('正文手改只允许带可编辑标记的译文目标，并支持目录标题原子编辑', () => {
-  const source = readFileSync('src/renderer/src/documentManualEditController.ts', 'utf8')
+  const source = readFileSync('src/renderer/src/contexts/documentWorkspace/application/documentManualEditController.ts', 'utf8')
 
   assert.match(source, /data-manually-editable="true"/u)
   assert.match(source, /dataset\.manuallyEditable/u)
@@ -57,7 +57,7 @@ test('正文手改只允许带可编辑标记的译文目标，并支持目录�
 })
 
 test('正文手改刷新必须依据模型中的 manuallyEdited 标记恢复手改样式', () => {
-  const source = readFileSync('src/renderer/src/documentManualEditController.ts', 'utf8')
+  const source = readFileSync('src/renderer/src/contexts/documentWorkspace/application/documentManualEditController.ts', 'utf8')
 
   assert.match(source, /const edited = target\.kind === 'run'[\s\S]*?run\?\.manuallyEdited === true/u)
   assert.match(source, /findOcrRegion\([^)]*\)\?\.manuallyEdited === true/u)
@@ -65,7 +65,7 @@ test('正文手改刷新必须依据模型中的 manuallyEdited 标记恢复手�
 })
 
 test('译文块操作菜单必须能通过公共入口进入手改编辑态', () => {
-  const source = readFileSync('src/renderer/src/documentManualEditController.ts', 'utf8')
+  const source = readFileSync('src/renderer/src/contexts/documentWorkspace/application/documentManualEditController.ts', 'utf8')
   const workspace = readFileSync('src/renderer/src/document.ts', 'utf8')
 
   assert.match(source, /startEdit\(element: HTMLElement\): void/u)
@@ -74,20 +74,20 @@ test('译文块操作菜单必须能通过公共入口进入手改编辑态', ()
 })
 
 test('手改进入后光标必须落在文本末尾，不能默认全选整段译文', () => {
-  const source = readFileSync('src/renderer/src/documentManualEditController.ts', 'utf8')
+  const source = readFileSync('src/renderer/src/contexts/documentWorkspace/application/documentManualEditController.ts', 'utf8')
 
   assert.match(source, /range\.selectNodeContents\(element\)\s*range\.collapse\(false\)/u)
 })
 
 test('编辑失焦必须延迟提交，并把块操作菜单内的焦点切换视为继续编辑', () => {
-  const source = readFileSync('src/renderer/src/documentManualEditController.ts', 'utf8')
+  const source = readFileSync('src/renderer/src/contexts/documentWorkspace/application/documentManualEditController.ts', 'utf8')
 
   assert.match(source, /const handleFocusOut[\s\S]*?window\.setTimeout[\s\S]*?document\.activeElement[\s\S]*?document-block-action-menu[\s\S]*?commitActiveEdit/u)
   assert.match(source, /clearPendingFocusOutCommit[\s\S]*?cancelActiveEdit/u)
 })
 
 test('编辑期间悬停不得启动块菜单，菜单打开也不得抢走编辑焦点', () => {
-  const source = readFileSync('src/renderer/src/documentBlockActionController.ts', 'utf8')
+  const source = readFileSync('src/renderer/src/contexts/documentWorkspace/application/documentBlockActionController.ts', 'utf8')
 
   assert.match(source, /translationContent\.addEventListener\('pointerover'[\s\S]*?if \(isEditing\(\)\) return/u)
   assert.match(source, /if \(!isEditing\(\)\)[\s\S]*?querySelector<HTMLButtonElement>\('button'\)\?\.focus/u)
@@ -106,7 +106,7 @@ test('清空后的译文元素必须保留可点击的最小编辑区域', () =>
 })
 
 test('块级手改提交和取消必须保留 run 子节点并逐个同步文本', () => {
-  const source = readFileSync('src/renderer/src/documentManualEditController.ts', 'utf8')
+  const source = readFileSync('src/renderer/src/contexts/documentWorkspace/application/documentManualEditController.ts', 'utf8')
 
   assert.match(source, /captureManualEditBlockRuns/u)
   assert.match(source, /restoreManualEditBlockRuns/u)
@@ -119,7 +119,7 @@ test('块级手改提交和取消必须保留 run 子节点并逐个同步文本
 })
 
 test('手改必须支持回退与前进，并按 Tab 隔离历史栈', () => {
-  const source = readFileSync('src/renderer/src/documentManualEditController.ts', 'utf8')
+  const source = readFileSync('src/renderer/src/contexts/documentWorkspace/application/documentManualEditController.ts', 'utf8')
 
   assert.match(source, /manualEditUndoStacks/u)
   assert.match(source, /manualEditRedoStacks/u)
@@ -135,7 +135,7 @@ test('手改必须支持回退与前进，并按 Tab 隔离历史栈', () => {
 
 test('文档工作台必须为手改回退与前进提供按钮和快捷键', () => {
   const source = readFileSync('src/renderer/src/document.ts', 'utf8')
-  const interactionSource = readFileSync('src/renderer/src/documentBlockActionController.ts', 'utf8')
+  const interactionSource = readFileSync('src/renderer/src/contexts/documentWorkspace/application/documentBlockActionController.ts', 'utf8')
   const html = readFileSync('src/renderer/document.html', 'utf8')
   const zh = readFileSync('src/shared/i18n/catalog.zh-CN.document.ts', 'utf8')
   const en = readFileSync('src/shared/i18n/catalog.en-US.document.ts', 'utf8')

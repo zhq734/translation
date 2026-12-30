@@ -5,11 +5,11 @@ import {
   adaptDocumentWorkerTranslationRpcClientPort,
   startDocumentWorkerProductionEntry,
   type DocumentWorkerProductionEntryDependencies
-} from '../src/main/documentWorkerProductionEntry.ts'
-import type { DocumentWorkerProductionDependencyOptions } from '../src/main/documentWorkerProductionDependencies.ts'
-import { DOCUMENT_PARSER_VERSION } from '../src/shared/documentParserVersion.ts'
-import type { DocumentTranslationCacheEntry } from '../src/shared/documentTranslation.ts'
-import { normalizeDocumentGlossary } from '../src/shared/settingsDefaults.ts'
+} from '../src/main/contexts/document/application/worker/documentWorkerProductionEntry.ts'
+import type { DocumentWorkerProductionDependencyOptions } from '../src/main/contexts/document/application/worker/documentWorkerProductionDependenciesFactory.ts'
+import { DOCUMENT_PARSER_VERSION } from '../src/shared/contexts/document/domain/documentParserVersion.ts'
+import type { DocumentTranslationCacheEntry } from '../src/shared/contexts/document/domain/documentTranslation.ts'
+import { normalizeDocumentGlossary } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 /** 创建最小 worker 父端口替身。 */
 function port() {

@@ -1,13 +1,16 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { tForTest } from './helpers/i18n.ts'
 
 const html = readFileSync('src/renderer/index.html', 'utf8')
-const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
-const preload = readFileSync('src/preload/index.ts', 'utf8')
-const popupMain = readFileSync('src/main/popup.ts', 'utf8')
-const types = readFileSync('src/shared/types.ts', 'utf8')
+const renderer = readPopupSource()
+const preload = readPreloadSource()
+const popupMain = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
+const types = readSharedTypesSource()
 
 test('划词与 OCR 快捷键应把弹窗切回划词视图', () => {
   // Renderer 必须订阅主进程的模式切换通知，并在非手动视图下重新渲染。

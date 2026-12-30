@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   isDisposedWebFrameError,
   normalizeWebTranslationError
-} from '../src/shared/webTranslationErrors'
+} from '../src/shared/contexts/webReader/domain/webTranslationErrors'
 
 test('网页翻译错误应移除 Electron invoke 前缀并保留中文提示', () => {
   const error = new Error(

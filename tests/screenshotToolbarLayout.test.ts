@@ -3,14 +3,15 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 import test from 'node:test'
+import { readSelectionSource } from './helpers/selectionSource.ts'
 
 const ts = createRequire(`${process.cwd()}/package.json`)('typescript')
 const rendererPath = 'src/renderer/src/selection.ts'
-const layoutPath = 'src/renderer/src/screenshotToolbarLayout.ts'
+const layoutPath = 'src/renderer/src/contexts/screenshot/domain/screenshotToolbarLayout.ts'
 
 /** 提取真实函数并注入隔离上下文；参数为文件路径、函数名和上下文，返回可调用函数。@author zhenghq */
 function loadFunction(path: string, name: string, context: Record<string, any>): any {
-  const source = readFileSync(path, 'utf8')
+  const source = path === rendererPath ? readSelectionSource() : readFileSync(path, 'utf8')
   const parsed = ts.createSourceFile(path, source, ts.ScriptTarget.ES2022, true)
   const fn = parsed.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === name)
   assert.ok(fn, `缺少函数 ${name}`)
@@ -112,9 +113,13 @@ function createToolbar(width = 640, height = 80): any {
 /** 创建真实运行时工具栏函数上下文；无参数，返回元素、状态和渲染函数。@author zhenghq */
 function createToolbarRuntime(): Record<string, any> {
   const context: Record<string, any> = {
-    ...(existsSync(layoutPath) ? loadLayout() : {}), ocrMode: true, quickOcrAutoTranslate: false, windowSelectionState: null,
-    currentRect: { x: 200, y: 100, width: 500, height: 200 }, MIN_SELECTION_SIZE: 4,
-    ocrToolbar: createToolbar(), ocrToolbarUserPosition: false, ocrPanel: { hidden: true },
+    ...(existsSync(layoutPath) ? loadLayout() : {}),
+    selectionState: {
+      ocrMode: true, quickOcrAutoTranslate: false, windowSelectionState: null,
+      currentRect: { x: 200, y: 100, width: 500, height: 200 }, ocrToolbarUserPosition: false
+    },
+    MIN_SELECTION_SIZE: 4,
+    ocrToolbar: createToolbar(), ocrPanel: { hidden: true },
     /** 返回测试视口；无参数，返回逻辑尺寸。@author zhenghq */
     getOverlaySize: () => ({ width: 1000, height: 700 }),
     /** 维持旧函数注入边界；参数为数值和上下界，返回夹紧值。@author zhenghq */
@@ -131,7 +136,7 @@ function createToolbarRuntime(): Record<string, any> {
 /** 校验颜色面板显隐后重测尺寸，防止贴边工具栏越界；无参数，无返回值。@author zhenghq */
 test('颜色面板展开和收起均重新测量工具栏布局', () => {
   const context = createToolbarRuntime()
-  context.currentRect = { x: 200, y: 400, width: 500, height: 200 }
+  context.selectionState.currentRect = { x: 200, y: 400, width: 500, height: 200 }
   context.ocrColorPanel = { hidden: true }
   const attributes: Record<string, string> = {}
   context.ocrColorToggle = { setAttribute: (name: string, value: string) => { attributes[name] = value } }
@@ -160,7 +165,7 @@ test('首次显示后使用真实尺寸定位，换行高度变化重新翻转',
   assert.equal(context.ocrToolbar.hidden, false)
   assert.equal(context.ocrToolbar.style.left, '60px')
   assert.equal(context.ocrToolbar.style.top, '308px')
-  context.currentRect = { x: 200, y: 500, width: 500, height: 120 }
+  context.selectionState.currentRect = { x: 200, y: 500, width: 500, height: 120 }
   context.ocrToolbar = createToolbar(640, 120)
   context.ocrToolbar.hidden = false
   context.syncOcrToolbarLayout()
@@ -178,7 +183,7 @@ test('低屏工具栏限高可滚动，手动位置在重测后继续保留', ()
   assert.equal(context.ocrToolbar.style.overflowY, 'auto')
   assert.equal(context.ocrToolbar.style.top, '8px')
   context.getOverlaySize = () => ({ width: 1000, height: 700 })
-  context.ocrToolbarUserPosition = true
+  context.selectionState.ocrToolbarUserPosition = true
   context.ocrToolbar.style.left = '45px'
   context.ocrToolbar.style.top = '55px'
   context.renderOcrToolbar()
@@ -190,10 +195,13 @@ test('低屏工具栏限高可滚动，手动位置在重测后继续保留', ()
 /** 校验尺寸提示与导出同源并同步清理生命周期；无参数，无返回值。@author zhenghq */
 test('尺寸提示按快照实际导出比例实时刷新，无选区、快捷 OCR 和退出隐藏', () => {
   const { resolveScreenshotSelectionSizePosition } = loadLayout()
-  const annotationPath = 'src/renderer/src/screenshotAnnotation.ts'
+  const annotationPath = 'src/renderer/src/contexts/screenshot/domain/annotationGeometry.ts'
   const context: Record<string, any> = {
-    ocrMode: true, quickOcrAutoTranslate: false, currentRect: { x: 100, y: 100, width: 201, height: 101 },
-    ocrSnapshot: { width: 1500, height: 1400 }, ocrSnapshotBounds: { width: 1000, height: 700 },
+    selectionState: {
+      ocrMode: true, quickOcrAutoTranslate: false, currentRect: { x: 100, y: 100, width: 201, height: 101 },
+      ocrSnapshotBounds: { width: 1000, height: 700 }
+    },
+    ocrSnapshot: { width: 1500, height: 1400 },
     ocrSelectionSize: { hidden: true, textContent: '', style: { left: '', top: '' },
       /** 提示显示后提供尺寸；无参数，返回矩形。@author zhenghq */
       getBoundingClientRect() { return { width: this.hidden ? 0 : 110, height: this.hidden ? 0 : 24 } } },
@@ -210,16 +218,17 @@ test('尺寸提示按快照实际导出比例实时刷新，无选区、快捷 O
   assert.equal(context.ocrSelectionSize.style.left, '100px')
   assert.equal(context.ocrSelectionSize.style.top, '68px')
   // 导出 IPC 先将逻辑选区取整再裁剪，避免分数缩放下 badge 比实际 PNG 多出 1px。
-  context.currentRect = { x: 100.4, y: 100.4, width: 200.4, height: 100.4 }
+  context.selectionState.currentRect = { x: 100.4, y: 100.4, width: 200.4, height: 100.4 }
   context.renderOcrSelectionSize()
   assert.equal(context.ocrSelectionSize.textContent, '300 × 200')
   // 横纵比例分别取自快照，不受设备 DPR 和视口缩放影响；超大选区遵循导出像素上限。
   context.ocrSnapshot = { width: 8000, height: 8000 }
-  context.currentRect = { x: 0, y: 0, width: 1000, height: 700 }
+  context.selectionState.currentRect = { x: 0, y: 0, width: 1000, height: 700 }
   context.renderOcrSelectionSize()
   assert.equal(context.ocrSelectionSize.textContent, '4000 × 4000')
   for (const state of [{ currentRect: null }, { quickOcrAutoTranslate: true }, { ocrMode: false }, { hasOcrSnapshotImage: () => false }]) {
-    Object.assign(context, { currentRect: { x: 100, y: 100, width: 201, height: 101 }, quickOcrAutoTranslate: false, ocrMode: true, hasOcrSnapshotImage: () => true }, state)
+    Object.assign(context.selectionState, { currentRect: { x: 100, y: 100, width: 201, height: 101 }, quickOcrAutoTranslate: false, ocrMode: true }, state)
+    context.hasOcrSnapshotImage = state.hasOcrSnapshotImage ?? (() => true)
     context.renderOcrSelectionSize()
     assert.equal(context.ocrSelectionSize.hidden, true)
     assert.equal(context.ocrSelectionSize.textContent, '')
@@ -228,7 +237,7 @@ test('尺寸提示按快照实际导出比例实时刷新，无选区、快捷 O
 
 /** 校验选区、快照就绪和会话重置均刷新提示；无参数，无返回值。@author zhenghq */
 test('尺寸提示接入选区变化、快照就绪和会话重置', () => {
-  const source = readFileSync(rendererPath, 'utf8')
+  const source = readSelectionSource()
   const parsed = ts.createSourceFile(rendererPath, source, ts.ScriptTarget.ES2022, true)
   for (const name of ['renderSelectionRect', 'handleOcrSnapshotLoad', 'resetOcrSessionUi']) {
     const fn = parsed.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === name)
@@ -239,7 +248,7 @@ test('尺寸提示接入选区变化、快照就绪和会话重置', () => {
 
 /** 验证切换到无颜色的工具会收起残留色板；无参数，无返回值。@author zhenghq */
 test('无颜色工具与取消工具时同步收起色板', () => {
-  const source = readFileSync(rendererPath, 'utf8')
+  const source = readSelectionSource()
   assert.match(source, /if \(!tool \|\| ocrColorToggle.hidden\) ocrColorPanel.hidden = true/u)
   assert.match(source, /ocrColorToggle.setAttribute\('aria-expanded', String\(!ocrColorPanel.hidden\)\)/u)
 })
@@ -247,7 +256,7 @@ test('无颜色工具与取消工具时同步收起色板', () => {
 /** 验证无可见样式控件时隐藏整个二级栏，切换回有控件的工具时恢复；无参数，无返回值。@author zhenghq */
 test('聚光灯隐藏空二级栏，矩形和马赛克仍显示有效控件', () => {
   const context: Record<string, any> = {
-    quickOcrAutoTranslate: false,
+    selectionState: { quickOcrAutoTranslate: false },
     annotationController: { tool: 'spotlight', style: {}, annotations: [] },
     ocrAnnotationToolButtons: [],
     /** 隔离选中框刷新；无参数，无返回值。@author zhenghq */

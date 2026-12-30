@@ -6,15 +6,15 @@ import type {
   DocumentPage,
   DocumentTableBlock,
   DocumentTextBlock
-} from '../src/shared/documentTypes.ts'
+} from '../src/shared/contexts/document/domain/documentTypes.ts'
 import {
   createDocumentTaskState
-} from '../src/shared/documentTask.ts'
+} from '../src/shared/contexts/document/domain/documentTask.ts'
 import {
   runDocumentTranslationPipeline,
   type DocumentPipelineDeps
 } from '../src/main/documentTranslationPipeline.ts'
-import type { DocumentLanguagePair } from '../src/shared/documentLanguageDirection.ts'
+import type { DocumentLanguagePair } from '../src/shared/contexts/document/domain/documentLanguageDirection.ts'
 import {
   applyDocumentGlossary,
   buildDocumentTranslationCacheKey,
@@ -28,7 +28,7 @@ import {
   type DocumentGlossary,
   type DocumentTranslationCacheContext,
   type TranslationUnit
-} from '../src/shared/documentTranslation.ts'
+} from '../src/shared/contexts/document/domain/documentTranslation.ts'
 
 /**
  * 构造测试用文本区块。

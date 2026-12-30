@@ -6,8 +6,8 @@ import {
   createDocumentPdfRasterizer,
   createDocumentPdfRasterizerBundle,
   type PdfRasterPage
-} from '../src/main/documentPdfRasterizer.ts'
-import { createPdfEmbeddedImageExporter } from '../src/main/documentPdfRuntime.ts'
+} from '../src/main/contexts/document/infrastructure/pdf/documentPdfRasterizer.ts'
+import { createPdfEmbeddedImageExporter } from '../src/main/contexts/document/infrastructure/pdf/documentPdfRuntime.ts'
 
 /**
  * 读取项目内源码文件，用于验证运行时桥接契约。
@@ -314,12 +314,13 @@ test('PDF 内嵌 RGBA 图片必须保留透明通道，单色位图必须回退�
 })
 
 test('PDF 解析必须向 PDF.js 注入兼容 Canvas 3 的画布工厂', () => {
-  const source = read('src/main/documentPdfParser.ts')
+  const canvasSource = read('src/main/contexts/document/infrastructure/pdf/pdfRuntime.ts')
+  const parserSource = read('src/main/contexts/document/infrastructure/pdf/pdfPageAssembly.ts')
 
-  assert.match(source, /function createPdfCanvasFactory\(/u)
-  assert.match(source, /canvasFactory:\s*createPdfCanvasFactory\(\)/u)
-  assert.match(source, /reset\(entry: PdfCanvasEntry, width: number, height: number\)/u)
-  assert.match(source, /destroy\(entry: PdfCanvasEntry\)/u)
+  assert.match(canvasSource, /function createPdfCanvasFactory\(/u)
+  assert.match(parserSource, /canvasFactory:\s*createPdfCanvasFactory\(\)/u)
+  assert.match(canvasSource, /reset\(entry: PdfCanvasEntry, width: number, height: number\)/u)
+  assert.match(canvasSource, /destroy\(entry: PdfCanvasEntry\)/u)
 })
 
 test('PDF 内嵌图片导出必须在取消后终止等待', async () => {

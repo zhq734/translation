@@ -5,9 +5,9 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { installParallelUpdateDownload } from '../src/main/updateHttpExecutor.ts'
-import { MAX_DOWNLOAD_CONCURRENCY } from '../src/main/updateRangeDownload.ts'
-import { setMainMessageTranslator } from '../src/main/messages.ts'
+import { installParallelUpdateDownload } from '../src/main/contexts/update/infrastructure/updateHttpExecutor.ts'
+import { MAX_DOWNLOAD_CONCURRENCY } from '../src/main/contexts/update/infrastructure/updateRangeDownload.ts'
+import { setMainMessageTranslator } from '../src/main/contexts/core/application/messages.ts'
 import { translatorForTest } from './helpers/i18n.ts'
 
 // 更新下载错误文案默认跟随主进程界面语言；这里固定为中文以覆盖原有断言。
@@ -344,7 +344,7 @@ test('并行下载的 sha512 校验失败时应删除损坏的更新包', async 
 })
 
 test('Windows 预分配更新临时文件应使用可随机写入的 w+ 模式', () => {
-  const source = readFileSync('src/main/updateHttpExecutor.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/update/infrastructure/updateHttpExecutor.ts', 'utf8')
 
   assert.match(source, /open\(destination, 'w\+'\)/u)
   assert.doesNotMatch(source, /open\(destination, 'a\+'\)/u)

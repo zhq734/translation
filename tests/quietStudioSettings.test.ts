@@ -1,3 +1,4 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -6,7 +7,7 @@ import { tForTest } from './helpers/i18n.ts'
 
 const html = readFileSync('src/renderer/settings.html', 'utf8')
 const css = readFileSync('src/renderer/src/settings.css', 'utf8')
-const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+const source = readSettingsSource()
 const groups = ['general', 'ai', 'ocr', 'translation-services', 'subtitle', 'advanced', 'logs', 'about']
 const themes = ['sakura', 'emerald', 'sky', 'navy', 'platinum-black']
 

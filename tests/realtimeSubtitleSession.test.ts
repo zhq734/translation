@@ -8,7 +8,7 @@ import {
   parseSubtitleSidecarLine,
   splitSubtitleCue,
   type RealtimeSubtitleSegment
-} from '../src/shared/subtitleSession.ts'
+} from '../src/shared/contexts/subtitle/domain/subtitleSession.ts'
 
 /**
  * 校验 WebSocket ASR 是受支持的实时字幕提供商。

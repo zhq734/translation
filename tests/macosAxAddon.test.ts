@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
 import {
   createMacosAxAddonLoader,
   resolveMacosAxAddonPath,
   type MacosAxAddon
-} from '../src/main/macosAxAddon.ts'
+} from '../src/main/contexts/capture/infrastructure/macosAxAddon.ts'
 
 const ADDON_SOURCE_PATH = 'helpers/macos-ax-reader/addon.mm'
 const BUILD_SCRIPT_PATH = 'scripts/build-macos-ax-reader.mjs'
@@ -180,7 +181,7 @@ test('macOS AX addon 加载器应缓存已加载实例', () => {
  * @author zhenghq
  */
 test('capture 的 macOS 读取、复制与增强应优先使用进程内 addon', () => {
-  const source = readText('src/main/capture.ts')
+  const source = readCaptureSourceText()
   const readStart = source.indexOf('async function readSelectionViaMacosHelper')
   const readEnd = source.indexOf('async function readSelectionViaWindowsHelper', readStart)
   const readSource = source.slice(readStart, readEnd)
@@ -209,7 +210,7 @@ test('capture 的 macOS 读取、复制与增强应优先使用进程内 addon',
  * @author zhenghq
  */
 test('addon 调用失败后不得回退 CLI helper', () => {
-  const source = readText('src/main/capture.ts')
+  const source = readCaptureSourceText()
   const readStart = source.indexOf('async function readSelectionViaMacosHelper')
   const readEnd = source.indexOf('async function readSelectionViaWindowsHelper', readStart)
   const readSource = source.slice(readStart, readEnd)

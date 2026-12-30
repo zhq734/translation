@@ -85,8 +85,8 @@ async function setup(overrides: Record<string, (...args: any[]) => any> = {}) {
     require(id: string) {
       if (id.endsWith('/langs')) return { LANGUAGES: [{ code: 'ZH' }, { code: 'EN' }, { code: 'JA' }], langLabel: (code: string) => code }
       if (id.endsWith('/webTranslationErrors')) return { normalizeWebTranslationError: (error: Error) => error.message }
-      if (id === './theme') return { startThemeRuntime: noop }
-      if (id === './locale') return { startLocaleRuntime: () => locale }
+      if (id.endsWith('/theme')) return { startThemeRuntime: noop }
+      if (id.endsWith('/locale')) return { startLocaleRuntime: () => locale }
       throw new Error(`未预期的依赖：${id}`)
     },
     window: { api, addEventListener: noop },

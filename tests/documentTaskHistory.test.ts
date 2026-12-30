@@ -6,9 +6,9 @@ import test from 'node:test'
 import {
   DOCUMENT_TASK_HISTORY_SCHEMA_VERSION,
   DocumentTaskHistoryStore
-} from '../src/main/documentTaskHistory.ts'
-import type { DocumentModel } from '../src/shared/documentTypes.ts'
-import type { DocumentWorkspaceSnapshot } from '../src/shared/documentWorkspace.ts'
+} from '../src/main/contexts/document/application/documentTaskHistory.ts'
+import type { DocumentModel } from '../src/shared/contexts/document/domain/documentTypes.ts'
+import type { DocumentWorkspaceSnapshot } from '../src/shared/contexts/document/domain/documentWorkspace.ts'
 
 /**
  * 创建隔离的历史存储目录。

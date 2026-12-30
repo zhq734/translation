@@ -11,7 +11,7 @@ import {
   parseWebTextAnchor,
   preserveWebTextWhitespace,
   type WebDomSnapshotNode
-} from '../src/shared/webPageTranslation.ts'
+} from '../src/shared/contexts/webReader/domain/webPageTranslation.ts'
 
 /**
  * 创建可复用的元素快照节点。

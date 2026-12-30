@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { createExternalInputTranslation, type ExternalInputTranslationDependencies } from '../src/main/externalInputTranslation'
-import { DEFAULT_SETTINGS } from '../src/shared/settingsDefaults'
-import { resolveLanguagePair } from '../src/shared/selectionBehavior'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
+import { createExternalInputTranslation, type ExternalInputTranslationDependencies } from '../src/main/contexts/translation/application/externalInputTranslation'
+import { DEFAULT_SETTINGS } from '../src/shared/contexts/settings/domain/settingsDefaults'
+import { resolveLanguagePair } from '../src/shared/contexts/selection/domain/selectionBehavior'
+import { readSelectionSource } from './helpers/selectionSource.ts'
+import { readMainSource } from './helpers/mainSource.ts'
 
 /** 创建可控制翻译结果的替身；无参数，返回依赖与调用记录。@author zhenghq */
 function translationHarness() {
@@ -151,7 +154,7 @@ test('关闭浮层可取消已进入焦点恢复阶段的回填', async () => {
 
 /** 验证平台输入定位与选区回收链路存在；无参数，无返回值。@author zhenghq */
 test('定位使用 AX/UIA 控件边界，复制后取消全选且不提前清空输入框', () => {
-  const capture = readFileSync('src/main/capture.ts', 'utf8')
+  const capture = readCaptureSourceText()
   const main = readFileSync('src/main/index.ts', 'utf8')
   assert.match(capture, /--focused-input/u)
   assert.match(capture, /UiohookKey\.ArrowRight/u)
@@ -162,10 +165,10 @@ test('定位使用 AX/UIA 控件边界，复制后取消全选且不提前清空
 
 /** 验证全局键盘钩子和外部输入框翻译链路均已接通；无参数，返回无。@author zhenghq */
 test('外部输入框三击空格：全局监听、全选复制、翻译并粘贴回填', () => {
-  const autoTrigger = readFileSync('src/main/autoTrigger.ts', 'utf8')
-  const runtime = readFileSync('src/main/uiohookRuntime.ts', 'utf8')
-  const capture = readFileSync('src/main/capture.ts', 'utf8')
-  const main = readFileSync('src/main/index.ts', 'utf8')
+  const autoTrigger = readFileSync('src/main/contexts/translation/application/autoTrigger.ts', 'utf8')
+  const runtime = readFileSync('src/main/contexts/capture/infrastructure/uiohookRuntime.ts', 'utf8')
+  const capture = readCaptureSourceText()
+  const main = readMainSource()
 
   assert.match(runtime, /Space:\s*57/u)
   assert.match(autoTrigger, /UiohookKey\.Space/u)
@@ -181,11 +184,11 @@ test('外部输入框三击空格：全局监听、全选复制、翻译并粘�
   assert.match(main, /createExternalInputTranslation/u)
   assert.match(main, /externalInputTranslation/u)
   assert.match(main, /translate\(/u)
-  assert.match(readFileSync('src/main/externalInputTranslation.ts', 'utf8'), /loading: true/u)
-  assert.match(readFileSync('src/main/externalInputTranslation.ts', 'utf8'), /showPicker\(pickerAnchor, pair.targetLang\)/u)
-  assert.match(readFileSync('src/main/selectionButton.ts', 'utf8'), /anchor\.y - LANGUAGE_PICKER_SIZE\.height/u)
+  assert.match(readFileSync('src/main/contexts/translation/application/externalInputTranslation.ts', 'utf8'), /loading: true/u)
+  assert.match(readFileSync('src/main/contexts/translation/application/externalInputTranslation.ts', 'utf8'), /showPicker\(pickerAnchor, pair.targetLang\)/u)
+  assert.match(readFileSync('src/main/contexts/selection/application/selectionButton.ts', 'utf8'), /anchor\.y - LANGUAGE_PICKER_SIZE\.height/u)
   const selection = readFileSync('src/renderer/selection.html', 'utf8')
   assert.match(selection, /id="triple-space-language-picker"/u)
-  assert.match(readFileSync('src/renderer/src/selection.ts', 'utf8'), /onTripleSpaceLanguagePickerShow/u)
+  assert.match(readSelectionSource(), /onTripleSpaceLanguagePickerShow/u)
   assert.doesNotMatch(readFileSync('src/main/index.ts', 'utf8'), /showPopup\([^\n]*externalInput/u)
 })

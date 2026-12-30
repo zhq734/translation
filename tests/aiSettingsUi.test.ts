@@ -1,10 +1,12 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { tForTest } from './helpers/i18n.ts'
 
 const html = readFileSync('src/renderer/settings.html', 'utf8')
-const ts = readFileSync('src/renderer/src/settings.ts', 'utf8')
+const ts = readSettingsSource()
 
 /**
  * 获取指定元素的开始标签。
@@ -179,7 +181,7 @@ test('AI 设置样式应使用 CSS 变量并支持自适应', () => {
 })
 
 test('preload 应暴露 AI 配置保存、清除密钥、模型列表和检测接口', () => {
-  const preload = readFileSync('src/preload/index.ts', 'utf8')
+  const preload = readPreloadSource()
   assert.match(preload, /setAiConfig[\s\S]*ai:configure/u)
   assert.match(preload, /clearAiApiKey[\s\S]*ai:clear-key/u)
   assert.match(preload, /listAiModels[\s\S]*ai:list-models/u)

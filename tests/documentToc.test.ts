@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { DocumentModel, DocumentTextBlock } from '../src/shared/documentTypes.ts'
+import type { DocumentModel, DocumentTextBlock } from '../src/shared/contexts/document/domain/documentTypes.ts'
 import {
   buildDocumentTocItems,
   resolveDocumentTocTarget
-} from '../src/renderer/src/documentViewer.ts'
+} from '../src/renderer/src/contexts/documentWorkspace/presentation/documentViewer.ts'
 
 /**
  * 创建文本区块测试数据。

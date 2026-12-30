@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
+import { readMacForegroundSource } from './helpers/macForegroundSource.ts'
 
 /** 读取主进程取词源码，用于源码契约验证。 @author zhenghq */
 function readCaptureSource(): string {
-  return readFileSync('src/main/capture.ts', 'utf8')
+  return readCaptureSourceText()
 }
 
 /**
@@ -214,7 +216,7 @@ test('Chromium 增强必须按 PID 单飞且成功后不重复请求', () => {
 
 test('Chromium 增强应在记录源窗口后后台预热且不阻塞入口', () => {
   const source = readCaptureSource()
-  const foreground = readFileSync('src/main/macForeground.ts', 'utf8')
+  const foreground = readMacForegroundSource()
   assert.match(source, /export function warmChromiumAccessibility/u, 'capture 必须导出可复用的预热入口')
   const warmStart = source.indexOf('export function warmChromiumAccessibility(')
   const warmEnd = source.indexOf('\n}\n', warmStart)

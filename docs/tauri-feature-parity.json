@@ -20,10 +20,10 @@
       "id": "windows",
       "title": "窗口/生命周期",
       "sourceFiles": [
-        "src/main/windowControls.ts",
-        "src/main/appLifecycle.ts",
-        "src/main/autoLaunch.ts",
-        "src/main/dockVisibility.ts"
+        "src/main/contexts/platform/infrastructure/windowControls.ts",
+        "src/main/contexts/core/application/appLifecycle.ts",
+        "src/main/contexts/platform/application/autoLaunch.ts",
+        "src/main/contexts/platform/application/dockVisibility.ts"
       ],
       "acceptance": [
         "九窗、托盘/菜单/自动启动、关闭/隐藏/最小化/最大化、透明/置顶、Dock/全屏空间、焦点交还、多屏 DPI、退出释放、便携路径。",
@@ -41,7 +41,7 @@
       "title": "划词/手动/历史",
       "sourceFiles": [
         "src/main/capture.ts",
-        "src/main/autoTrigger.ts",
+        "src/main/contexts/translation/application/autoTrigger.ts",
         "src/main/ipc/translationIpc.ts",
         "src/renderer/src/popup.ts"
       ],
@@ -61,8 +61,8 @@
       "title": "截图 OCR",
       "sourceFiles": [
         "src/main/ipc/ocrIpc.ts",
-        "src/main/ocrDispatcher.ts",
-        "src/main/systemOcr.ts",
+        "src/main/contexts/ocr/application/ocrDispatcher.ts",
+        "src/main/contexts/ocr/infrastructure/systemOcr.ts",
         "src/renderer/src/selection.ts",
         "src/renderer/src/ocr-result.ts"
       ],
@@ -81,8 +81,8 @@
       "id": "screenshot-pin",
       "title": "贴图/提示",
       "sourceFiles": [
-        "src/main/screenshotPinWindow.ts",
-        "src/shared/screenshotPin.ts",
+        "src/main/contexts/capture/application/screenshotPinWindow.ts",
+        "src/shared/contexts/screenshot/domain/screenshotPin.ts",
         "src/renderer/src/pin.ts",
         "src/renderer/src/toast.ts"
       ],
@@ -103,7 +103,7 @@
       "sourceFiles": [
         "src/main/ipc/documentIpc.ts",
         "src/main/documentWorkspaceTaskService.ts",
-        "src/main/documentWorkerRuntime.ts",
+        "src/main/contexts/document/application/worker/documentWorkerRuntime.ts",
         "src/renderer/src/document.ts"
       ],
       "acceptance": [
@@ -122,8 +122,8 @@
       "title": "网页",
       "sourceFiles": [
         "src/main/ipc/webReaderIpc.ts",
-        "src/main/webReaderSecurity.ts",
-        "src/main/pageTranslationCoordinator.ts",
+        "src/main/contexts/webReader/infrastructure/webReaderSecurity.ts",
+        "src/main/contexts/webReader/application/pageTranslationCoordinator.ts",
         "src/renderer/src/webReader.ts"
       ],
       "acceptance": [
@@ -143,7 +143,7 @@
       "sourceFiles": [
         "src/main/ipc/subtitleIpc.ts",
         "src/main/realtimeSubtitleController.ts",
-        "src/main/subtitleSession.ts",
+        "src/main/contexts/subtitle/application/subtitleSession.ts",
         "src/renderer/src/subtitle.ts"
       ],
       "acceptance": [
@@ -161,10 +161,10 @@
       "id": "pronunciation",
       "title": "发音",
       "sourceFiles": [
-        "src/main/pronunciationService.ts",
-        "src/main/aiPronunciation.ts",
-        "src/main/edgeSpeech.ts",
-        "src/renderer/src/edgeSpeechPlayback.ts"
+        "src/main/contexts/pronunciation/application/pronunciationService.ts",
+        "src/main/contexts/pronunciation/application/aiPronunciation.ts",
+        "src/main/contexts/pronunciation/infrastructure/edgeSpeech.ts",
+        "src/renderer/src/contexts/translation/application/edgeSpeechPlayback.ts"
       ],
       "acceptance": [
         "词典与 AI IPA、变体、已登记音频下载/取消、过期结果隔离、焦点保护；系统朗读/Edge 合成和播放/取消/分块，音频字节及错误语义不能由空结果代替。",
@@ -182,10 +182,10 @@
       "title": "通道",
       "sourceFiles": [
         "src/main/translate.ts",
-        "src/main/aiTranslationClient.ts",
-        "src/main/dingtalkTranslation.ts",
-        "src/main/microsoftTranslation.ts",
-        "src/main/bilibiliIndexTranslation.ts"
+        "src/main/contexts/ai/application/aiTranslationClient.ts",
+        "src/main/contexts/ai/infrastructure/dingtalkTranslation.ts",
+        "src/main/contexts/ai/infrastructure/microsoftTranslation.ts",
+        "src/main/contexts/ai/infrastructure/bilibiliIndexTranslation.ts"
       ],
       "acceptance": [
         "当前 dingtalk/microsoft/ai/bili-index/deeplx-self/deeplx-public/google/mymemory 全八类翻译通道及多 AI 实例、auto 降级/首选顺序、模型列表/可用性检测、语言映射、流式/非流式、重试/超时/限流/取消/缓存和错误脱敏；跨划词/手动/OCR/文档/网页/字幕保持同一语义，Google 小闭环不代表全通道。",
@@ -202,11 +202,11 @@
       "id": "proxy-credentials",
       "title": "代理/凭据",
       "sourceFiles": [
-        "src/main/networkProxy.ts",
-        "src/main/network.ts",
-        "src/main/aiCredentials.ts",
-        "src/main/dingtalkCredentials.ts",
-        "src/main/deepLxConfig.ts"
+        "src/main/contexts/core/infrastructure/networkProxy.ts",
+        "src/main/contexts/core/infrastructure/network.ts",
+        "src/main/contexts/ai/infrastructure/aiCredentials.ts",
+        "src/main/contexts/ai/infrastructure/dingtalkCredentials.ts",
+        "src/main/contexts/ai/infrastructure/deepLxConfig.ts"
       ],
       "acceptance": [
         "system/direct/custom、认证/绕过/故障、HTTP/WebSocket 与全部网络消费者；AI/钉钉/字幕各提供方/DeepLX 配置及清除，凭据仅在安全存储，Renderer/事件/日志/导出不能暴露密钥。Electron safeStorage 密文不能假定跨宿主兼容，须经审批的迁移或重录方案。",
@@ -223,7 +223,7 @@
       "id": "shortcuts",
       "title": "热键",
       "sourceFiles": [
-        "src/main/globalShortcutRegistry.ts",
+        "src/main/contexts/platform/application/globalShortcutRegistry.ts",
         "src/main/ipc/settingsIpc.ts",
         "src/renderer/src/settings.ts"
       ],
@@ -244,8 +244,8 @@
       "sourceFiles": [
         "src/main/ipc/updaterIpc.ts",
         "src/main/updateManager.ts",
-        "src/main/manualMacUpdate.ts",
-        "src/main/portableUpdater.ts"
+        "src/main/contexts/update/application/manualMacUpdate.ts",
+        "src/main/contexts/update/application/portableUpdater.ts"
       ],
       "acceptance": [
         "检查/状态事件/发布页、下载进度/取消/续传/摘要、安装重启、失败恢复/回滚，macOS/Windows 安装版/便携/Linux 分别实装；隔离测试源，不能改坏 Electron 稳定更新源。",
@@ -262,9 +262,9 @@
       "id": "downloads",
       "title": "下载/重型扩展",
       "sourceFiles": [
-        "src/main/optionalComponentService.ts",
-        "src/main/optionalComponents.ts",
-        "src/main/paddleRuntime.ts",
+        "src/main/contexts/core/application/optionalComponentService.ts",
+        "src/main/contexts/core/application/optionalComponents.ts",
+        "src/main/contexts/ocr/infrastructure/paddleRuntime.ts",
         "src/shared/paddle-runtimes.json",
         "src/shared/optional-components.json"
       ],
@@ -283,11 +283,11 @@
       "id": "themes-cache",
       "title": "主题/缓存",
       "sourceFiles": [
-        "src/renderer/src/theme.ts",
+        "src/renderer/src/contexts/core/infrastructure/theme.ts",
         "src/renderer/public/themeBootstrap.js",
-        "src/renderer/src/locale.ts",
-        "src/renderer/src/documentViewer.ts",
-        "src/renderer/src/documentHistoryController.ts",
+        "src/renderer/src/contexts/core/infrastructure/locale.ts",
+        "src/renderer/src/contexts/documentWorkspace/presentation/documentViewer.ts",
+        "src/renderer/src/contexts/documentWorkspace/application/documentHistoryController.ts",
         "src/renderer/src/settings.ts"
       ],
       "acceptance": [
@@ -305,8 +305,8 @@
       "id": "diagnostics",
       "title": "诊断",
       "sourceFiles": [
-        "src/main/logging.ts",
-        "src/main/captureDiagnostics.ts",
+        "src/main/contexts/core/infrastructure/logging.ts",
+        "src/main/contexts/capture/application/captureDiagnostics.ts",
         "src/main/ipc/settingsIpc.ts"
       ],
       "acceptance": [
@@ -3303,10 +3303,10 @@
       "id": "data-rollback",
       "title": "数据/回滚",
       "sourceFiles": [
-        "src/main/settings.ts",
-        "src/main/translationHistory.ts",
-        "src/main/documentTaskHistory.ts",
-        "src/renderer/src/documentViewer.ts"
+        "src/main/contexts/settings/application/settings.ts",
+        "src/main/contexts/translation/application/translationHistory.ts",
+        "src/main/contexts/document/application/documentTaskHistory.ts",
+        "src/renderer/src/contexts/documentWorkspace/presentation/documentViewer.ts"
       ],
       "acceptance": [
         "显式授权导入、备份、schema/未知字段/损坏文件、设置/历史/收藏/缓存/存储原点/凭据兼容，旧版回滚与失败恢复验证完成，默认不触碰真实用户目录。",
@@ -3323,10 +3323,10 @@
       "id": "security-credentials",
       "title": "桥接安全",
       "sourceFiles": [
-        "src/main/webReaderSecurity.ts",
+        "src/main/contexts/webReader/infrastructure/webReaderSecurity.ts",
         "src/main/ipc/documentIpc.ts",
-        "src/main/aiCredentials.ts",
-        "src/main/dingtalkCredentials.ts"
+        "src/main/contexts/ai/infrastructure/aiCredentials.ts",
+        "src/main/contexts/ai/infrastructure/dingtalkCredentials.ts"
       ],
       "acceptance": [
         "固定命令白名单、窗口/发送者权限、受控路径和 HTTPS URL、参数边界、远端隔离、监听注册/取消竞态与保密测试通过；不存在任意 shell/任意文件/任意 URL 入口。",
@@ -3401,8 +3401,8 @@
       "title": "性能与运营",
       "sourceFiles": [
         "docs/native-first-architecture.md",
-        "src/main/electronMemoryBudget.ts",
-        "src/main/documentWorkerRuntime.ts"
+        "src/main/contexts/core/infrastructure/electronMemoryBudget.ts",
+        "src/main/contexts/document/application/worker/documentWorkerRuntime.ts"
       ],
       "acceptance": [
         "同环境测冷启动/空闲内存/峰值/响应、长文档/网页/字幕与取消释放、签名后实际体积、更新源隔离及回滚演练；无功能退化后再走独立发布评审。评审前保留 Electron 默认入口、稳定更新与旧包，不自动切换现有用户。",

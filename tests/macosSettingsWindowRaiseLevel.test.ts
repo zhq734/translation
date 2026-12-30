@@ -215,7 +215,7 @@ test('提升登记被失焦清理后，应用失活仍须覆盖设置页与阅�
 
 test('文档工作台不得被统一置前入口提升到系统最高层级', () => {
   const managerSource = stripComments(
-    readFileSync('src/main/documentWorkspaceWindow.ts', 'utf8')
+    readFileSync('src/main/contexts/document/application/documentWorkspaceWindow.ts', 'utf8')
   )
   const focusSource = extractFunction(managerSource, 'focusOrOpenExistingWindow(): boolean {')
   const managerConfigStart = mainSource.indexOf('documentWorkspace = new DocumentWorkspaceManager({')
@@ -372,7 +372,7 @@ test('划词流程收尾与结果弹窗显示时必须续期 activate 抑制，�
 
 test('翻译弹窗在显示或聚焦自身时通知调用方，不激活应用其它窗口', () => {
   const popupSource = stripComments(
-    readFileSync('src/main/popup.ts', 'utf8')
+    readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
   )
 
   assert.match(
@@ -394,7 +394,7 @@ test('翻译弹窗在显示或聚焦自身时通知调用方，不激活应用�
 
 test('结果弹窗显示与关闭都必须续期抑制，防止下一轮划词前误拉设置页', () => {
   const popupSource = stripComments(
-    readFileSync('src/main/popup.ts', 'utf8')
+    readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
   )
   const showSource = extractFunction(popupSource, 'export function showPopup(')
   const hideSource = extractFunction(

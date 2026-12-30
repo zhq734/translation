@@ -6,55 +6,50 @@ import { resolve } from 'node:path'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { extractIpcRegistration } from './helpers/mainSource.ts'
-import { DEFAULT_SETTINGS } from '../src/shared/settingsDefaults'
-import * as translationProviders from '../src/shared/translationProviders'
+import { DEFAULT_SETTINGS } from '../src/shared/contexts/settings/domain/settingsDefaults'
+import * as translationProviders from '../src/shared/contexts/translation/domain/translationProviders'
 
 const ts: typeof import('typescript') = createRequire(resolve('package.json'))('typescript')
 
 /** 隔离执行真实语言菜单入口与设置页保护；参数为平台，返回焦点状态与菜单入口。@author zhenghq */
 function menuFocusHarness(platform = 'darwin') {
-  const source = readFileSync('src/main/index.ts', 'utf8')
+  const source = readFileSync('src/main/ipc/selectionLanguagePickerIpc.ts', 'utf8')
   const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
-  const methods = ast.statements.filter((node): node is import('typescript').FunctionDeclaration =>
-    ts.isFunctionDeclaration(node) && ['suspendSettingsWindowForExternalSelection', 'suppressSelectionActivationWindowGap'].includes(node.name?.text ?? ''))
-  const translation = ast.statements.find((node) => ts.isVariableStatement(node) &&
-    node.declarationList.declarations.some((item) => item.name.getText(ast) === 'externalInputTranslation'))!
+  const register = ast.statements.find((node): node is import('typescript').FunctionDeclaration =>
+    ts.isFunctionDeclaration(node) && node.name?.text === 'registerSelectionLanguagePickerIpc')!
   const state = { visible: true, focused: false, minimized: false, destroyed: false, trusted: true,
     frontmost: 'source', events: [] as string[], targets: [] as string[], providers: [] as string[] }
   let open: (event: { sender: object }, kind?: unknown) => void = () => {}
   const context = {
-    isMac: platform === 'darwin', settingsWindowHiddenForSelection: false, settingsBringToFrontEpoch: 0,
-    selectionActivationSuppressUntil: 0, SELECTION_ACTIVATION_SUPPRESS_MS: 800,
-    settingsWin: {
-      isDestroyed: () => state.destroyed, isVisible: () => state.visible,
-      isFocused: () => state.focused, isMinimized: () => state.minimized,
-      hide: () => { state.visible = false; state.events.push('hide-settings') }
-    },
-    logCandidateProbe: () => {}, isSelectionButtonWebContents: () => state.trusted,
-    captureFocusedInput: () => {}, replaceFocusedInput: () => {}, getSettings: () => DEFAULT_SETTINGS,
-    resolveLanguagePair: () => {}, translate: () => {}, updateSelectionLanguagePicker: () => {},
-    createExternalInputTranslation: (deps: { showPicker: (...args: unknown[]) => void }) => ({
-      showPicker: deps.showPicker, changeTarget: (target: string) => { state.targets.push(target) },
-      changeProvider: (provider: string) => { state.providers.push(provider) }
-    }),
-    showSelectionLanguagePicker: () => { state.events.push('show-picker') },
     ipcMain: { on: (_channel: string, handler: typeof open) => { open = handler } },
-    openSelectionLanguageMenu: (changeTarget: (target: string) => void, settings?: unknown) => {
+    isSelectionButtonWebContents: () => state.trusted,
+    getSettings: () => DEFAULT_SETTINGS,
+    changeTarget: (target: string) => { state.targets.push(target) },
+    changeProvider: (provider: string) => { state.providers.push(provider) },
+    suppressActivationGap: () => {
+      context.selectionActivationSuppressUntil = Date.now() + 800
+      context.settingsBringToFrontEpoch += 1
+    },
+    suspendSettingsWindow: () => {
+      if (platform === 'darwin' && !state.focused && !state.minimized && !state.destroyed && state.visible) {
+        state.visible = false; state.events.push('hide-settings')
+        context.settingsWindowHiddenForSelection = true
+      }
+    },
+    openMenu: (changeTarget: (target: string) => void, settings?: unknown) => {
       state.events.push('menu')
-      // 模拟原生菜单重选同应用内仍可见设置页的窗口行为。
       if (platform === 'darwin' && state.visible) state.frontmost = 'settings'
       changeTarget(settings ? 'ai:two' : 'JA')
-    }
+    },
   }
-  const code = ts.transpileModule([
-    ...methods.map((node) => node.getText(ast)),
-    translation.getText(ast),
-    'globalThis.showPicker = externalInputTranslation.showPicker',
-    extractIpcRegistration(source, 'selection:language-picker:open', 'on')
-  ].join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
-  runInNewContext(code, context)
+  const code = ts.transpileModule(`${register.getText(ast)}; registerSelectionLanguagePickerIpc({
+    isSender: isSelectionButtonWebContents, getSettings, changeTarget, changeProvider,
+    suppressActivationGap, suspendSettingsWindow, openMenu
+  })`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  Object.assign(context, { settingsBringToFrontEpoch: 0 })
+  runInNewContext(code, { ...context, exports: {} })
   return { state, context, open: (kind?: unknown) => open({ sender: {} }, kind),
-    show: () => (context as typeof context & { showPicker: () => void }).showPicker(),
+    show: () => { context.suspendSettingsWindow(); state.events.push('show-picker') },
     click: () => {
       // 原生鼠标事件早于 renderer IPC，已被提升的设置页会让隐藏门禁跳过。
       if (platform === 'darwin' && state.visible) { state.focused = true; state.frontmost = 'settings' }
@@ -201,15 +196,15 @@ function pickerHarness() {
       }
     } },
     'node:path': { join: (...parts: string[]) => parts.join('/') },
-    './windowWorkspaceVisibility': { ALL_WORKSPACES_VISIBILITY_OPTIONS: {} },
-    '../shared/activateDiagnostics': { logCandidateProbe: () => {} },
-    './platformCompatibility': { isWindows7CompatibilityRuntime: () => false },
-    '../shared/langs': { LANGUAGES: [{ code: 'EN' }, { code: 'JA' }], langLabel: (code: string) => code },
-    '../shared/translationProviders': translationProviders,
-    './messages': { getMainMessageTranslator: () => {}, translateMain: (key: string) => key }
+    '../../platform/infrastructure/windowWorkspaceVisibility': { ALL_WORKSPACES_VISIBILITY_OPTIONS: {} },
+    '../../../../shared/contexts/core/application/activateDiagnostics': { logCandidateProbe: () => {} },
+    '../../platform/infrastructure/platformCompatibility': { isWindows7CompatibilityRuntime: () => false },
+    '../../../../shared/contexts/core/domain/langs': { LANGUAGES: [{ code: 'EN' }, { code: 'JA' }], langLabel: (code: string) => code },
+    '../../../../shared/contexts/translation/domain/translationProviders': translationProviders,
+    '../../core/application/messages': { getMainMessageTranslator: () => {}, translateMain: (key: string) => key }
   }
-  const module = { exports: {} as typeof import('../src/main/selectionButton') }
-  const code = ts.transpileModule(readFileSync('src/main/selectionButton.ts', 'utf8'), {
+  const module = { exports: {} as typeof import('../src/main/contexts/selection/application/selectionButton') }
+  const code = ts.transpileModule(readFileSync('src/main/contexts/selection/application/selectionButton.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText
   runInNewContext(code, { module, exports: module.exports, __dirname: '.', process: { platform: 'darwin', env: {} }, console,
@@ -338,8 +333,8 @@ test('原生菜单关闭回调先于点击回调时仍切换一次，取消或�
 
 /** 隔离执行真实模型胶囊事件，验证鼠标键盘与状态更新；无参数，无返回值。@author zhenghq */
 test('模型胶囊响应鼠标与键盘，更新名称并在翻译后保持显示', () => {
-  const source = readFileSync('src/renderer/src/selection.ts', 'utf8')
-  const ast = ts.createSourceFile('selection.ts', source, ts.ScriptTarget.Latest, true)
+  const source = readFileSync('src/renderer/src/contexts/selection/presentation/selectionTripleSpacePicker.ts', 'utf8')
+  const ast = ts.createSourceFile('selectionTripleSpacePicker.ts', source, ts.ScriptTarget.Latest, true)
   const statements = ast.statements.filter((node) =>
     /^(window\.api\.onTripleSpaceLanguagePicker(?:Show|Update)|tripleSpaceModel\.addEventListener)\(/u.test(node.getText(ast)))
   assert.equal(statements.length, 4)

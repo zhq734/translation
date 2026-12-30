@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { encodePng } from '../src/main/pngCodec.ts'
+import { encodePng } from '../src/main/contexts/core/infrastructure/pngCodec.ts'
 import {
   buildVisionOcrScript,
   MacOsVisionOcrEngine,
@@ -14,8 +14,8 @@ import {
   restoreWindowsOcrUnderlines,
   WindowsSystemOcrEngine,
   type SystemOcrDeps
-} from '../src/main/systemOcr.ts'
-import { setMainMessageTranslator } from '../src/main/messages.ts'
+} from '../src/main/contexts/ocr/infrastructure/systemOcr.ts'
+import { setMainMessageTranslator } from '../src/main/contexts/core/application/messages.ts'
 import { createTranslator } from '../src/shared/i18n/index.ts'
 import { tForTest } from './helpers/i18n.ts'
 

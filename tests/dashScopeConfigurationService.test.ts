@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DashScopeConfigurationService } from '../src/main/dashScopeConfig.ts'
+import { DashScopeConfigurationService } from '../src/main/contexts/ai/infrastructure/dashScopeConfig.ts'
 import type { Settings } from '../src/shared/types.ts'
-import { normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 /**
  * 构造内存态 DashScope 配置依赖。

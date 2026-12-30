@@ -1,13 +1,16 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 import { extractIpcRegistration, readMainSource } from './helpers/mainSource.ts'
+import { readSelectionSource } from './helpers/selectionSource.ts'
 
 const main = readMainSource()
-const preload = readFileSync('src/preload/index.ts', 'utf8')
-const types = readFileSync('src/shared/types.ts', 'utf8')
-const selectionRenderer = readFileSync('src/renderer/src/selection.ts', 'utf8')
+const preload = readPreloadSource()
+const types = readSharedTypesSource()
+const selectionRenderer = readSelectionSource()
 const selectionHtml = readFileSync('src/renderer/selection.html', 'utf8')
 const selectionCss = readFileSync('src/renderer/src/selection.css', 'utf8')
 
@@ -457,7 +460,7 @@ test('applyOcrSnapshot 应校验 sessionId 防止跨会话串扰', () => {
   assert.match(applySource, /payload\.sessionId/u, '应读取 snapshot 负载中的 sessionId')
   assert.match(applySource, /currentOcrSessionId/u, '应引用当前会话 sessionId')
   // sessionId 不匹配时静默丢弃，不能复活旧会话或改写当前会话。
-  assert.match(applySource, /if \(!ocrMode \|\| payload\.sessionId !== currentOcrSessionId\) return/u)
+  assert.match(applySource, /if \(!selectionState\.ocrMode \|\| payload\.sessionId !== selectionState\.currentOcrSessionId\) return/u)
   assert.doesNotMatch(applySource, /enterOcrSelectionMode/u, '迟到快照不得复活旧会话')
 })
 
@@ -641,7 +644,7 @@ test('OCR 会话重置应清理选区、面板、标注、图片、按钮和延�
 test('旧快照异步回调不得更新新截图会话', () => {
   // 解码完成后重新校验会话，已取消的解码结果也须关闭。
   const loadSource = sliceFunction(selectionRenderer, 'function applyOcrSnapshot(')
-  assert.match(loadSource, /await decodeScreenshotPng[\s\S]*?payload\.sessionId !== currentOcrSessionId \|\| loadToken !== ocrSnapshotLoadToken/u)
+  assert.match(loadSource, /await decodeScreenshotPng[\s\S]*?payload\.sessionId !== selectionState\.currentOcrSessionId \|\| loadToken !== selectionState\.ocrSnapshotLoadToken/u)
   assert.match(loadSource, /finally \{\s*bitmap\.close\(\)/u)
 
   // 原始像素直传是同步落地路径，同样必须在写入画布前校验会话与令牌。
@@ -657,7 +660,7 @@ test('旧快照异步回调不得更新新截图会话', () => {
  */
 test('截图完成延迟关闭应再次校验 sessionId', () => {
   const source = sliceFunction(selectionRenderer, 'function scheduleScreenshotAutoClose(')
-  assert.match(source, /const sessionId = currentOcrSessionId/u)
+  assert.match(source, /const sessionId = selectionState\.currentOcrSessionId/u)
   assert.match(source, /currentOcrSessionId !== sessionId/u)
   assert.match(source, /clearTimeout/u)
 })

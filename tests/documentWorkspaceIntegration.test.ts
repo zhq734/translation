@@ -8,11 +8,11 @@ import {
   DocumentWorkspaceTaskService,
   type DocumentWorkspaceTaskServiceDependencies
 } from '../src/main/documentWorkspaceTaskService.ts'
-import type { DocumentFormat, DocumentModel } from '../src/shared/documentTypes.ts'
+import type { DocumentFormat, DocumentModel } from '../src/shared/contexts/document/domain/documentTypes.ts'
 import type {
   DocumentWorkspaceSnapshot,
   DocumentWorkspaceTranslationUpdate
-} from '../src/shared/documentWorkspace.ts'
+} from '../src/shared/contexts/document/domain/documentWorkspace.ts'
 
 /**
  * 构造一个带图片资源的文档模型，模拟解析器输出。

@@ -1,3 +1,6 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -148,11 +151,11 @@ test('初始化失败和显式退出应关闭应用并清理全部全局资源',
 })
 
 test('关闭设置窗口应只释放窗口引用，停止服务必须通过受限 IPC 显式请求', () => {
-  const typesSource = readFileSync('src/shared/types.ts', 'utf8')
-  const preloadSource = readFileSync('src/preload/index.ts', 'utf8')
+  const typesSource = readSharedTypesSource()
+  const preloadSource = readPreloadSource()
   const mainSource = readMainSource()
   const html = readFileSync('src/renderer/settings.html', 'utf8')
-  const rendererSource = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const rendererSource = readSettingsSource()
   const css = readFileSync('src/renderer/src/settings.css', 'utf8')
   const closeHandler = mainSource.match(
     /settingsWin\.on\('closed', \(\) => \{([\s\S]*?)\n  \}\)/u

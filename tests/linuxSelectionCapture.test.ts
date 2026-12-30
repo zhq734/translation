@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
 
 /**
  * 读取主进程取词实现源码，用于约束 Linux 取词结构。
@@ -8,7 +9,7 @@ import test from 'node:test'
  * @author zhenghq
  */
 function readCaptureSource(): string {
-  return readFileSync('src/main/capture.ts', 'utf8')
+  return readCaptureSourceText()
 }
 
 test('Linux 取词应抽出统一读取函数供选区检查与原生直读共用', () => {

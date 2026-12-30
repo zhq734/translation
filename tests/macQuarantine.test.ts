@@ -3,8 +3,8 @@ import test, { afterEach } from 'node:test'
 import {
   MACOS_APPLICATION_PATH,
   removeMacOSApplicationQuarantine
-} from '../src/main/macQuarantine.ts'
-import { resetMainMessageTranslator, setMainMessageTranslator } from '../src/main/messages.ts'
+} from '../src/main/contexts/platform/infrastructure/macQuarantine.ts'
+import { resetMainMessageTranslator, setMainMessageTranslator } from '../src/main/contexts/core/application/messages.ts'
 import { translatorForTest } from './helpers/i18n.ts'
 
 afterEach(() => {

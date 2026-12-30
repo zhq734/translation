@@ -1,22 +1,23 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 import { createContext, runInContext } from 'node:vm'
-import { DEFAULT_SETTINGS, normalizeAiTranslationModels } from '../src/shared/settingsDefaults.ts'
+import { DEFAULT_SETTINGS, normalizeAiTranslationModels } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 import type { Locale } from '../src/shared/i18n/index.ts'
 import {
   getTranslationChannels,
   isTranslationChannelAvailable,
   translationChannelLabel
-} from '../src/shared/translationProviders.ts'
+} from '../src/shared/contexts/translation/domain/translationProviders.ts'
 import type { AiConfigPatch, Settings } from '../src/shared/types.ts'
 import { translatorForTest } from './helpers/i18n.ts'
 
 const require = createRequire(`${process.cwd()}/package.json`)
 const ts: typeof import('typescript') = require('typescript')
 const html = readFileSync('src/renderer/settings.html', 'utf8')
-const source = ts.createSourceFile('settings.ts', readFileSync('src/renderer/src/settings.ts', 'utf8'), ts.ScriptTarget.Latest, true)
+const source = ts.createSourceFile('settings.ts', readSettingsSource(), ts.ScriptTarget.Latest, true)
 
 /** 在 Node 中模拟本功能使用的最小 DOM 接口。 @author zhenghq */
 class Element extends EventTarget {

@@ -1,3 +1,5 @@
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
@@ -5,14 +7,14 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { readMainSource } from './helpers/mainSource.ts'
-import { DEFAULT_SETTINGS, SETTINGS_SCHEMA_VERSION, normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { DEFAULT_SETTINGS, SETTINGS_SCHEMA_VERSION, normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 import { tForTest } from './helpers/i18n.ts'
 
 const settingsHtml = readFileSync('src/renderer/settings.html', 'utf8')
-const settingsSource = readFileSync('src/renderer/src/settings.ts', 'utf8')
+const settingsSource = readSettingsSource()
 const settingsCss = readFileSync('src/renderer/src/settings.css', 'utf8')
 const main = readMainSource()
-const types = readFileSync('src/shared/types.ts', 'utf8')
+const types = readSharedTypesSource()
 const ts: typeof import('typescript') = createRequire(`${process.cwd()}/package.json`)('typescript')
 
 test('设置 schema 升级后应补齐快捷动作引导状态', () => {
@@ -161,7 +163,7 @@ test('快捷动作指南必须提供直达对应快捷键设置的入口', () =>
   assert.match(settingsSource, /function openShortcutGuideTarget\(button: HTMLButtonElement\): void/u)
   assert.match(settingsSource, /activateSettingsTab\(tabId, false, 'push'\)/u)
   assert.match(settingsSource, /shortcutGuideEl\.hidden = true/u)
-  assert.match(settingsSource, /requestAnimationFrame\(\(\) => \{[\s\S]*?focus\(\)[\s\S]*?scrollIntoView/u)
+  assert.match(settingsSource, /requestAnimationFrame\(\(\) => \{[\s\S]*?(?:focus\(\)[\s\S]*?scrollIntoView|scrollIntoView[\s\S]*?focus\()/u)
   assert.match(settingsSource, /querySelectorAll<HTMLButtonElement>\('\[data-settings-tab\]\[data-settings-focus\]'\)/u)
   assert.match(settingsSource, /openShortcutGuideTarget\(button\)/u)
   assert.equal(tForTest('zh-CN', 'settings.shortcutGuide.configure'), '设置快捷键')

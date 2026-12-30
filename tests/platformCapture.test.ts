@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 import {
   getSelectionCapturePlan,
@@ -10,7 +11,7 @@ import {
   parseMacosAxReaderWindowDiagnostic,
   resolveSelectionCaptureStrategy,
   shouldPrefetchSelectionForButton
-} from '../src/shared/platformCapture.ts'
+} from '../src/shared/contexts/platform/domain/platformCapture.ts'
 
 /**
  * 校验 Chromium/Electron 可执行路径分类覆盖常见浏览器和 Electron 主进程。
@@ -151,7 +152,7 @@ test('增强 AX 输出解析应区分接受模式与失败原因', () => {
  * @author zhenghq
  */
 test('原生取词结果应透传 helper 窗口诊断字段', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const prefetchStart = source.indexOf('export async function captureSelectionByNativeOnly')
   const prefetchEnd = source.indexOf('export async function captureSelectionAfterButtonClick', prefetchStart)
   const pipelineStart = source.indexOf('export async function captureSelection(')
@@ -182,7 +183,7 @@ test('原生取词结果应透传 helper 窗口诊断字段', () => {
  * @author zhenghq
  */
 test('带窗口上下文的原生直读必须精确命中目标窗口', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const guardStart = source.indexOf('function isTrustedNativeSelection(')
   const guardEnd = source.indexOf('\n}\n', guardStart)
   const guardSource = source.slice(guardStart, guardEnd)
@@ -215,7 +216,7 @@ test('带窗口上下文的原生直读必须精确命中目标窗口', () => {
  * @author zhenghq
  */
 test('AX 失败后应在复制兜底前做一次应用级激活重读', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const copyStart = source.indexOf('async function captureByCopy(')
   const copyEnd = source.indexOf('/**\n * 捕获当前选中文字', copyStart)
   assert.ok(copyStart >= 0 && copyEnd > copyStart, '应存在 captureByCopy 实现')
@@ -239,7 +240,7 @@ test('AX 失败后应在复制兜底前做一次应用级激活重读', () => {
 })
 
 test('主进程取词实现应包含 Windows Ctrl+C、Linux primary selection 与直读优先编排', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
 
   assert.match(source, /powershell\.exe/u)
   assert.match(source, /uIOhook\.keyTap/u)
@@ -253,14 +254,14 @@ test('主进程取词实现应包含 Windows Ctrl+C、Linux primary selection �
  * @author zhenghq
  */
 test('Windows 复制取词应使用已加载的原生模块直接发送 Ctrl+C', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const copyStart = source.indexOf('export async function simulateCopy')
   const copyEnd = source.indexOf('/**\n * 通过模拟复制快捷键', copyStart)
   const copySource = source.slice(copyStart, copyEnd)
 
   assert.ok(copyStart >= 0)
   assert.ok(copyEnd > copyStart)
-  assert.match(source, /import \{ uIOhook, UiohookKey \} from '\.\/uiohookRuntime'/u)
+  assert.match(source, /import \{ uIOhook, UiohookKey \} from '[^']*uiohookRuntime'/u)
   assert.match(copySource, /uIOhook\.keyTap\(UiohookKey\.C,\s*\[UiohookKey\.Ctrl\]\)/u)
   assert.doesNotMatch(copySource, /powershell\.exe|Add-Type|keybd_event/u)
 })
@@ -288,7 +289,7 @@ test('各平台均允许按钮预取，helper 不可用时由管线跳过', () =
 })
 
 test('macOS 模拟复制必须显式按下和释放 Command，避免把 C 当作普通字符输入', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const commandDown = source.indexOf('CGEventCreateKeyboardEvent(s,55,true)')
   const copyDown = source.indexOf('CGEventCreateKeyboardEvent(s,8,true)')
   const copyUp = source.indexOf('CGEventCreateKeyboardEvent(s,8,false)')
@@ -301,7 +302,7 @@ test('macOS 模拟复制必须显式按下和释放 Command，避免把 C 当作
 })
 
 test('macOS 模拟复制不得释放用户正在按住的 Command 键', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
 
   // 按键状态由全局快捷键入口短时传递，避免脚本查询 hiservices 或调用不存在的 uiohook API。
   assert.match(source, /pendingMacOSCommandWasDownUntil/u)
@@ -311,7 +312,7 @@ test('macOS 模拟复制不得释放用户正在按住的 Command 键', () => {
 })
 
 test('原生直读脚本应输出带文本的规范化结果，供取词管线解析', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
 
   assert.match(source, /AXSelectedText/u)
   assert.match(source, /TextPattern/u)
@@ -323,7 +324,7 @@ test('原生直读脚本应输出带文本的规范化结果，供取词管线�
  * @author zhenghq
  */
 test('取词管线应原生直读优先并在失败时回退复制兜底', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const pipelineStart = source.indexOf('export async function captureSelection(')
   const pipelineSource = source.slice(pipelineStart)
   const nativeReadCall = pipelineSource.search(/readSelectionByNative\(signal(?:,\s*resolvedContext)?\)/u)
@@ -342,7 +343,7 @@ test('取词管线应原生直读优先并在失败时回退复制兜底', () =>
  * @author zhenghq
  */
 test('macOS 直读脚本应在 PRESENT 时同时输出选中文本', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
 
   assert.match(source, /PRESENT\\n" & \(selectedText as text\)/u)
 })
@@ -353,7 +354,7 @@ test('macOS 直读脚本应在 PRESENT 时同时输出选中文本', () => {
  * @author zhenghq
  */
 test('Windows 直读脚本应输出 PRESENT 状态与选中文本', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
 
   assert.match(source, /TextPattern\]\$pattern\)\.GetSelection\(\)/u)
   assert.match(source, /GetText\(-1\)/u)
@@ -366,7 +367,7 @@ test('Windows 直读脚本应输出 PRESENT 状态与选中文本', () => {
  * @author zhenghq
  */
 test('Linux 取词应纳入主选区直读并保留分类结果', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
 
   assert.match(source, /clipboard\.readText\('selection'\)/u)
   assert.match(source, /status === 'empty' \? 'empty' : 'unsupported'/u)
@@ -379,7 +380,7 @@ test('Linux 取词应纳入主选区直读并保留分类结果', () => {
  * @author zhenghq
  */
 test('只读预取应仅使用原生直读且不注入复制键或写剪贴板', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const prefetchStart = source.indexOf('export async function captureSelectionByNativeOnly')
   // 结束标记指向按钮专用取词函数，避免把按钮点击逻辑误算为只读预取实现。
   const prefetchEnd = source.indexOf('export async function captureSelectionAfterButtonClick', prefetchStart)
@@ -399,7 +400,7 @@ test('只读预取应仅使用原生直读且不注入复制键或写剪贴板',
  * @author zhenghq
  */
 test('双击只读预取应在选区稳定期间短暂重试原生读取', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const prefetchStart = source.indexOf('export async function captureSelectionByNativeOnly')
   const prefetchEnd = source.indexOf('export async function captureSelectionAfterButtonClick', prefetchStart)
   const prefetchSource = source.slice(prefetchStart, prefetchEnd)
@@ -416,7 +417,7 @@ test('双击只读预取应在选区稳定期间短暂重试原生读取', () =>
  * @author zhenghq
  */
 test('按钮点击兜底取词应复制优先且不再次等待原生直读', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const start = source.indexOf('export async function captureSelectionAfterButtonClick')
   const end = source.indexOf('export async function captureSelection(', start)
   const buttonCaptureSource = source.slice(start, end)
@@ -434,7 +435,7 @@ test('按钮点击兜底取词应复制优先且不再次等待原生直读', ()
  * @author zhenghq
  */
 test('复制链路应复用入口层窗口激活结果', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const start = source.indexOf('async function activateWindowBeforeCopy(')
   const end = source.indexOf('\n}\n', start)
   assert.ok(start >= 0 && end > start, '应存在 activateWindowBeforeCopy 实现')
@@ -451,7 +452,7 @@ test('复制链路应复用入口层窗口激活结果', () => {
  * @author zhenghq
  */
 test('macOS 复制兜底应在窗口激活后先尝试一次只读 AX 直读', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const start = source.indexOf('async function captureByCopy')
   const end = source.indexOf('/**\n * 捕获当前选中文字', start)
   assert.ok(start >= 0 && end > start, '应存在 captureByCopy 实现')
@@ -483,7 +484,7 @@ test('macOS 复制兜底应在窗口激活后先尝试一次只读 AX 直读', (
  * @author zhenghq
  */
 test('复制前窗口激活异常必须返回 failed 结果', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const start = source.indexOf('async function activateWindowBeforeCopy(')
   const end = source.indexOf('\n}\n', start)
   assert.ok(start >= 0 && end > start, '应存在 activateWindowBeforeCopy 实现')
@@ -500,7 +501,7 @@ test('复制前窗口激活异常必须返回 failed 结果', () => {
  * @author zhenghq
  */
 test('窗口激活失败时复制链路必须在注入前早退', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const start = source.indexOf('async function captureByCopy')
   const end = source.indexOf('/**\n * 捕获当前选中文字', start)
   assert.ok(start >= 0 && end > start, '应存在 captureByCopy 实现')
@@ -524,7 +525,7 @@ test('窗口激活失败时复制链路必须在注入前早退', () => {
  * @author zhenghq
  */
 test('复制前精确激活失败应使用受窗口确认约束的进程级兜底', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const start = source.indexOf('async function activateWindowBeforeCopy(')
   const end = source.indexOf('\n}\n', start)
   assert.ok(start >= 0 && end > start, '应存在 activateWindowBeforeCopy 实现')
@@ -543,7 +544,7 @@ test('复制前精确激活失败应使用受窗口确认约束的进程级兜�
  * @author zhenghq
  */
 test('原生直读应接收取消信号以避免旧预取阻塞新请求', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
 
   assert.match(source, /readSelectionByNative\(signal(?:,\s*context)?\)/u)
   assert.match(source, /timeout: SELECTION_INSPECTION_TIMEOUT_MS,\s*signal/u)

@@ -1,12 +1,31 @@
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import test from 'node:test'
+import { readWebReaderSource } from './helpers/webReaderSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 
 const main = readMainSource()
-const popup = readFileSync('src/main/popup.ts', 'utf8')
-const popupRenderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
-const webReader = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+const ts = createRequire(`${process.cwd()}/package.json`)('typescript')
+
+/**
+ * 从指定源码文件提取顶层函数声明源码。
+ * @param path 源码文件路径。
+ * @param name 函数名。
+ * @returns 去掉导出修饰符的函数声明文本。
+ * @author zhenghq
+ */
+function extractFunctionSource(path: string, name: string): string {
+  const source = readFileSync(path, 'utf8')
+  const ast = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true)
+  const declaration = ast.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === name)
+  assert.ok(declaration, `未找到函数 ${name}：${path}`)
+  return declaration.getText(ast).replace(/^export\s+/u, '')
+}
+const popup = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
+const popupRenderer = readPopupSource()
+const webReader = readWebReaderSource()
 
 test('手动翻译快捷键应复用固定弹窗入口并通知渲染进程聚焦原文输入框', () => {
   assert.match(main, /manualTranslationHotkey[\s\S]{0,80}openManualTranslation\(\)/u)
@@ -28,11 +47,7 @@ test('手动翻译快捷键不应重置已有草稿或译文状态', () => {
 test('网页阅读器快捷键应复用空白打开与已存在窗口聚焦，不读取当前浏览器地址', () => {
   assert.match(main, /webReaderHotkey[\s\S]{0,80}openWebReaderFromShortcut\(\)/u)
   assert.match(main, /function openWebReaderFromShortcut[\s\S]*?focusOrOpenExistingWindow\(\)[\s\S]*?reader\.open\(\)/u)
-  const start = main.indexOf('function openWebReaderFromShortcut')
-  const end = main.indexOf('// ---- 自建 DeepLX 集成 ----', start)
-  const source = main.slice(start, end)
-  assert.ok(start >= 0)
-  assert.ok(end > start)
+  const source = extractFunctionSource('src/main/contexts/settings/application/settingsWindow.ts', 'openWebReaderFromShortcut')
   assert.doesNotMatch(source, /lastSelected|selection|clipboard|activeWindow|url\s*=/u)
   assert.match(webReader, /focusExistingWindow\(\): boolean/u)
   assert.match(webReader, /if \(this\.window\.isMinimized\(\)\) this\.window\.restore\(\)/u)
@@ -47,7 +62,7 @@ test('文档翻译快捷键应聚焦已有工作台，否则打开文档翻译�
 })
 
 test('已可见但被遮挡的网页阅读器窗口也应重新获得焦点', () => {
-  const webReader = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const webReader = readWebReaderSource()
   const start = webReader.indexOf('focusOrOpenExistingWindow(): boolean {')
   const end = webReader.indexOf('/**\n   * 返回阅读器窗口当前可见的屏幕区域', start)
   const source = webReader.slice(start, end)

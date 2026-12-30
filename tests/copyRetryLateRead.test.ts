@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
 
 /** 读取主进程取词源码，用于约束复制兜底重试轮次行为。 @author zhenghq */
 function readCaptureSource(): string {
-  return readFileSync('src/main/capture.ts', 'utf8')
+  return readCaptureSourceText()
 }
 
 /**

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { AiPronunciationLookup } from '../src/main/aiPronunciation.ts'
-import { DEFAULT_SETTINGS } from '../src/shared/settingsDefaults.ts'
+import { AiPronunciationLookup } from '../src/main/contexts/pronunciation/application/aiPronunciation.ts'
+import { DEFAULT_SETTINGS } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 import type { Settings } from '../src/shared/types.ts'
 
 /**

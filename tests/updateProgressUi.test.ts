@@ -1,10 +1,11 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
   formatUpdateProgressText,
   formatUpdateProgressTextForLocale
-} from '../src/shared/updateProgressFormat.ts'
+} from '../src/shared/contexts/update/domain/updateProgressFormat.ts'
 import { tForTest } from './helpers/i18n.ts'
 
 test('更新进度文本应展示百分比、已下载量与瞬时速度', () => {
@@ -77,7 +78,7 @@ test('更新进度文本应把百分比限制在 0 到 100 之间', () => {
 })
 
 test('设置页更新面板应复用共享进度格式化函数', () => {
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
 
   assert.match(source, /formatUpdateProgressText/u)
   assert.match(

@@ -5,7 +5,7 @@ import { readMainSource } from './helpers/mainSource.ts'
 import {
   handleOcrSelectionWindowClosed,
   handleOcrSelectionWindowHide
-} from '../src/main/ocrSelectionWindowEvents.ts'
+} from '../src/main/contexts/ocr/application/ocrSelectionWindowEvents.ts'
 
 const main = readMainSource()
 
@@ -113,7 +113,7 @@ test('上一轮迟到的 hide 不得清理下一轮截图', () => {
  * @author zhenghq
  */
 test('hide 依赖面不得具备释放快照的能力', () => {
-  const moduleSource = readFileSync('src/main/ocrSelectionWindowEvents.ts', 'utf8')
+  const moduleSource = readFileSync('src/main/contexts/ocr/application/ocrSelectionWindowEvents.ts', 'utf8')
 
   const hideInterfaceStart = moduleSource.indexOf('export interface OcrSelectionWindowHideDeps')
   const hideInterfaceEnd = moduleSource.indexOf('}', hideInterfaceStart)

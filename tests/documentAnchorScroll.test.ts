@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import type { DocumentModel, DocumentTextBlock } from '../src/shared/documentTypes.ts'
-import { resolveDocumentAnchorOffset } from '../src/renderer/src/documentViewer.ts'
+import type { DocumentModel, DocumentTextBlock } from '../src/shared/contexts/document/domain/documentTypes.ts'
+import { resolveDocumentAnchorOffset } from '../src/renderer/src/contexts/documentWorkspace/presentation/documentViewer.ts'
 
 /**
  * 创建带几何信息的文本区块。
@@ -94,7 +94,7 @@ test('目标区块不存在时不返回锚点偏移', () => {
 })
 
 test('导航控制器必须用模型几何锚点补齐 PDF 原文页内滚动', () => {
-  const source = readFileSync('src/renderer/src/documentNavigationController.ts', 'utf8')
+  const source = readFileSync('src/renderer/src/contexts/documentWorkspace/application/documentNavigationController.ts', 'utf8')
   assert.match(source, /resolveDocumentAnchorOffset/u)
   assert.match(source, /scrollTo\(\{/u)
 })

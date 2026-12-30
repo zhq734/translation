@@ -5,7 +5,7 @@ import { readMainSource } from './helpers/mainSource.ts'
 import {
   isMacOSDiskImageExecution,
   shouldOpenSettingsOnInitialLaunch
-} from '../src/main/appLifecycle.ts'
+} from '../src/main/contexts/core/application/appLifecycle.ts'
 
 test('macOS 磁盘镜像路径判断应只识别 Volumes 根目录下的可执行文件', () => {
   assert.equal(
@@ -97,7 +97,7 @@ test('划词交互期间的 activate 事件不应打开设置窗口', () => {
 })
 
 test('“译”按钮窗口不应因激活自身而抢走前台应用焦点', () => {
-  const source = readFileSync('src/main/selectionButton.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/selection/application/selectionButton.ts', 'utf8')
 
   // 按钮窗口必须保持不可聚焦并以 showInactive 显示，否则源应用选区会立即失效
   assert.match(source, /focusable:\s*false/u)

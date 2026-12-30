@@ -6,8 +6,8 @@ import {
   type WindowsScreenshotKoffi,
   type WindowsScreenshotOptions,
   type WindowsScreenshotRect
-} from '../src/main/windowsScreenshotWindows'
-import { normalizeScreenshotWindowCandidates } from '../src/shared/screenshotWindowSelection'
+} from '../src/main/contexts/capture/infrastructure/windowsScreenshotWindows'
+import { normalizeScreenshotWindowCandidates } from '../src/shared/contexts/screenshot/domain/screenshotWindowSelection'
 
 /** 校验混合 DPI 跨屏矩形按目标屏物理交集裁剪，不能把两端点按不同缩放转换；无参数，返回异步断言结果。@author zhenghq */
 test('混合 DPI 跨屏窗口在目标副屏保持正确高度', async () => {

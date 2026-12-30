@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   buildPartialExportDocument
-} from '../src/shared/documentPartialExport.ts'
+} from '../src/shared/contexts/document/domain/documentPartialExport.ts'
 import {
   evaluateDocumentCompletion,
   type DocumentCompletionReport,
   type DocumentCompletionTarget
-} from '../src/shared/documentCompletion.ts'
-import type { DocumentModel } from '../src/shared/documentTypes.ts'
+} from '../src/shared/contexts/document/domain/documentCompletion.ts'
+import type { DocumentModel } from '../src/shared/contexts/document/domain/documentTypes.ts'
 
 /**
  * 构造包含文本、OCR 与表格目标的部分导出测试文档。

@@ -16,8 +16,8 @@ import {
   parseSha256Sums,
   validateReleaseChecksum,
   validateReleaseChecksums
-} from '../src/main/releaseChecksums.ts'
-import { createBuildMetadata } from '../src/shared/buildMetadata.ts'
+} from '../src/main/contexts/update/infrastructure/releaseChecksums.ts'
+import { createBuildMetadata } from '../src/shared/contexts/core/domain/buildMetadata.ts'
 import type { UpdateStatus } from '../src/shared/types.ts'
 
 class FakeUpdateDriver implements UpdateDriver {
@@ -402,7 +402,7 @@ test('下载完成后的安装阶段应仍允许取消退出重启', async () =>
 })
 
 test('Windows 与 Linux 自动更新初始化时应禁用差分下载，Windows 还应禁用 Web 安装器', () => {
-  const source = readFileSync('src/main/updater.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/update/application/updater.ts', 'utf8')
 
   assert.match(
     source,
@@ -417,7 +417,7 @@ test('Windows 与 Linux 自动更新初始化时应禁用差分下载，Windows 
 })
 
 test('Windows 与 Linux 自动更新初始化时应启用分片并发下载，macOS 不应改变', () => {
-  const source = readFileSync('src/main/updater.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/update/application/updater.ts', 'utf8')
 
   assert.match(
     source,
@@ -728,7 +728,7 @@ test('在线时应照常发起更新检查', async () => {
 })
 
 test('electron-updater 应使用受控日志器，避免离线时刷出完整错误堆栈', () => {
-  const source = readFileSync('src/main/updater.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/update/application/updater.ts', 'utf8')
 
   assert.match(source, /autoUpdater\.logger\s*=/u)
   assert.doesNotMatch(source, /autoUpdater\.logger\s*=\s*console/u)

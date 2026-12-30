@@ -1,3 +1,6 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -5,8 +8,8 @@ import { readMainSource } from './helpers/mainSource.ts'
 import { tForTest } from './helpers/i18n.ts'
 
 test('共享类型和预加载层应只暴露受限的自动更新接口', () => {
-  const typesSource = readFileSync('src/shared/types.ts', 'utf8')
-  const preloadSource = readFileSync('src/preload/index.ts', 'utf8')
+  const typesSource = readSharedTypesSource()
+  const preloadSource = readPreloadSource()
 
   assert.match(typesSource, /export type UpdatePhase/u)
   assert.match(typesSource, /export interface UpdateStatus/u)
@@ -33,7 +36,7 @@ test('共享类型和预加载层应只暴露受限的自动更新接口', () =>
 
 test('主进程应初始化自动更新、静默检查并注册完整 IPC', () => {
   const mainSource = readMainSource()
-  const updaterSource = readFileSync('src/main/updater.ts', 'utf8')
+  const updaterSource = readFileSync('src/main/contexts/update/application/updater.ts', 'utf8')
 
   assert.match(mainSource, /createApplicationUpdateManager/u)
   assert.match(mainSource, /broadcast\('updater:status', status\)/u)
@@ -64,7 +67,7 @@ test('主进程应初始化自动更新、静默检查并注册完整 IPC', () =
 
 test('设置页应提供自适应且支持主题的版本检查、进度和安装操作', () => {
   const html = readFileSync('src/renderer/settings.html', 'utf8')
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
   const css = readFileSync('src/renderer/src/settings.css', 'utf8')
 
   assert.match(html, /id="settings-tab-about"/u)

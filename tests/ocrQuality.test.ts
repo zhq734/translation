@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { OcrRecognizeResult } from '../src/shared/ocrEngine.ts'
+import type { OcrRecognizeResult } from '../src/shared/contexts/ocr/domain/ocrEngine.ts'
 import {
   canSafelyAcceptOcrResult,
   compareOcrQuality,
   evaluateOcrQuality,
   isOcrResultValid
-} from '../src/shared/ocrQuality.ts'
+} from '../src/shared/contexts/ocr/domain/ocrQuality.ts'
 
 /**
  * 构造质量评价测试所需的 OCR 结果。

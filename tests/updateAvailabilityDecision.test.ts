@@ -3,8 +3,8 @@ import test from 'node:test'
 import {
   compareSemanticVersions,
   decideUpdateAvailability
-} from '../src/shared/updateAvailability.ts'
-import type { BuildMetadata } from '../src/shared/buildMetadata.ts'
+} from '../src/shared/contexts/update/domain/updateAvailability.ts'
+import type { BuildMetadata } from '../src/shared/contexts/core/domain/buildMetadata.ts'
 
 /**
  * 构造用于决策测试的构建元数据。

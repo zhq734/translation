@@ -1,3 +1,5 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -10,9 +12,9 @@ import {
   BilibiliIndexTranslationClient,
   isBilibiliIndexModel,
   toBilibiliIndexCheckStatus
-} from '../src/main/bilibiliIndexTranslation.ts'
+} from '../src/main/contexts/ai/infrastructure/bilibiliIndexTranslation.ts'
 import { TranslationRuntime } from '../src/main/translate.ts'
-import { normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 import { tForTest } from './helpers/i18n.ts'
 
 /**
@@ -264,8 +266,8 @@ test('Bilibili Index-Translate 模型变化后不得复用旧缓存', async () =
 
 test('Bilibili Index-Translate 设置页应提供默认启用开关、模型选择和检测入口', () => {
   const html = readFileSync('src/renderer/settings.html', 'utf8')
-  const renderer = readFileSync('src/renderer/src/settings.ts', 'utf8')
-  const preload = readFileSync('src/preload/index.ts', 'utf8')
+  const renderer = readSettingsSource()
+  const preload = readPreloadSource()
 
   assert.match(html, /id="translation-service-bili-index"[^>]+data-service-anchor="bili-index"/u)
   assert.match(html, /id="bili-index-enabled"[^>]+type="checkbox"[^>]+checked/u)

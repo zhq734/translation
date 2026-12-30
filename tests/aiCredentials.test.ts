@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { AiCredentialStore, type SafeStorageAdapter } from '../src/main/aiCredentials.ts'
+import { AiCredentialStore, type SafeStorageAdapter } from '../src/main/contexts/ai/infrastructure/aiCredentials.ts'
 import { tForTest } from './helpers/i18n.ts'
 
 /**

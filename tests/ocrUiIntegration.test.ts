@@ -1,19 +1,25 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readPopupSource } from './helpers/popupSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 import { readTextI18nKey, tForTest } from './helpers/i18n.ts'
+import { readSelectionSource } from './helpers/selectionSource.ts'
 
 const main = readMainSource()
-const popupMain = readFileSync('src/main/popup.ts', 'utf8')
-const preload = readFileSync('src/preload/index.ts', 'utf8')
-const types = readFileSync('src/shared/types.ts', 'utf8')
+const popupMain = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
+const preload = readPreloadSource()
+const types = readSharedTypesSource()
 const settingsHtml = readFileSync('src/renderer/settings.html', 'utf8')
-const settingsRenderer = readFileSync('src/renderer/src/settings.ts', 'utf8')
+const settingsRenderer = readSettingsSource()
 const settingsCss = readFileSync('src/renderer/src/settings.css', 'utf8')
-const popupRenderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+const popupRenderer = readPopupSource()
 const selectionHtml = readFileSync('src/renderer/selection.html', 'utf8')
-const selectionRenderer = readFileSync('src/renderer/src/selection.ts', 'utf8')
+const selectionRenderer = readSelectionSource()
 const selectionCss = readFileSync('src/renderer/src/selection.css', 'utf8')
 const packageJson = readFileSync('package.json', 'utf8')
 const benchmarkDoc = readFileSync('docs/ocr-model-benchmark.md', 'utf8')
@@ -445,7 +451,7 @@ test('截图工具栏应避让 OCR 识别内容区域', () => {
   assert.match(selectionRenderer, /function avoidOcrToolbarPanelOverlap\(/u)
   assert.match(selectionRenderer, /avoidOcrToolbarPanelOverlap\(\)/u)
   // 布局已提取至纯函数，继续验证真实调用链和水平、垂直避让，而非绑定旧局部变量名。@author zhenghq
-  const layout = readFileSync('src/renderer/src/screenshotToolbarLayout.ts', 'utf8')
+  const layout = readFileSync('src/renderer/src/contexts/screenshot/domain/screenshotToolbarLayout.ts', 'utf8')
   assert.match(selectionRenderer, /resolveScreenshotToolbarPosition\(\{/u)
   assert.match(selectionRenderer, /panel: panelRect \?/u)
   assert.match(layout, /clamped\.x \+ toolbar\.width <= panel\.x/u)
@@ -870,7 +876,7 @@ test('macOS 屏幕采集前应预检屏幕录制权限', () => {
  * @returns 无返回值。
  */
 test('屏幕录制权限预检应读取 macOS 屏幕录制状态', () => {
-  const capture = readFileSync('src/main/capture.ts', 'utf8')
+  const capture = readCaptureSourceText()
   assert.match(capture, /getMediaAccessStatus\('screen'\)/u)
   assert.match(main, /hasScreenRecordingPermission/u)
 })

@@ -4,7 +4,7 @@ import test from 'node:test'
 
 /** 校验透明背景、外边距与共享圆角裁切；无参数、无返回值。@author zhenghq */
 test('非 Win7 翻译弹窗应使用全透明原生背景并为圆角预留透明边距', () => {
-  const popupSource = readFileSync('src/main/popup.ts', 'utf8')
+  const popupSource = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
   const styles = readFileSync('src/renderer/src/style.css', 'utf8')
 
   assert.match(

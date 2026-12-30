@@ -1,10 +1,12 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readTextI18nKey } from './helpers/i18n.ts'
 
 test('preload 应暴露钉钉配置保存、显式清除和配置检测接口', () => {
-  const preload = readFileSync('src/preload/index.ts', 'utf8')
+  const preload = readPreloadSource()
   assert.match(preload, /setDingTalkConfig[\s\S]*dingtalk:configure/u)
   assert.match(preload, /clearDingTalkSecret[\s\S]*dingtalk:clear-secret/u)
   assert.match(preload, /checkDingTalk[\s\S]*dingtalk:check/u)
@@ -34,7 +36,7 @@ test('钉钉配置区域应具有独立 Tab，确保配置入口清晰可发现'
 })
 
 test('设置页交互应使用独立接口、留空保留 Secret 并显式清除', () => {
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
   assert.match(source, /window\.api\.setDingTalkConfig/u)
   assert.match(source, /clientSecret:\s*dingTalkClientSecret\.value/u)
   assert.match(source, /dingTalkClientSecret\.value\s*=\s*''/u)

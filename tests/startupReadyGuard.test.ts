@@ -5,7 +5,7 @@ import { extractIpcRegistration, readMainSource } from './helpers/mainSource.ts'
 import {
   createDeferredServicesGate,
   markDeferredServicesReady
-} from '../src/main/deferredServicesGate.ts'
+} from '../src/main/contexts/core/application/deferredServicesGate.ts'
 
 const mainSource = readMainSource()
 

@@ -18,20 +18,20 @@ import {
   scale,
   translate
 } from 'pdf-lib'
-import { DocumentApprovedResourceService } from '../src/main/documentApprovedResourceService.ts'
-import { parseApprovedPdfAssetContext } from '../src/main/documentApprovedAssetParse.ts'
+import { DocumentApprovedResourceService } from '../src/main/contexts/document/application/documentApprovedResourceService.ts'
+import { parseApprovedPdfAssetContext } from '../src/main/contexts/document/application/documentApprovedAssetParse.ts'
 import {
   createWorkerPdfAssetParseRunner,
   type WorkerLike
-} from '../src/main/documentApprovedAssetParseWorkerRunner.ts'
-import { hashDocumentBytes } from '../src/main/documentParserShared.ts'
+} from '../src/main/contexts/document/application/worker/documentApprovedAssetParseWorkerRunner.ts'
+import { hashDocumentBytes } from '../src/main/contexts/document/infrastructure/documentParserShared.ts'
 import { parsePdfDocument } from '../src/main/documentPdfParser.ts'
-import { createProductionPdfRasterizer } from '../src/main/documentPdfRuntime.ts'
-import type { DocumentBoundingBox, DocumentModel } from '../src/shared/documentTypes.ts'
+import { createProductionPdfRasterizer } from '../src/main/contexts/document/infrastructure/pdf/documentPdfRuntime.ts'
+import type { DocumentBoundingBox, DocumentModel } from '../src/shared/contexts/document/domain/documentTypes.ts'
 import type {
   DocumentApprovedAssetRequest,
   DocumentApprovedSourceRequest
-} from '../src/shared/documentWorkspace.ts'
+} from '../src/shared/contexts/document/domain/documentWorkspace.ts'
 
 const requireFromProject = createRequire(join(process.cwd(), 'package.json'))
 const { createCanvas } = requireFromProject('@napi-rs/canvas') as {

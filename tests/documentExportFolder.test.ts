@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { openDocumentExportFolder } from '../src/main/documentExportFolder.ts'
+import { openDocumentExportFolder } from '../src/main/contexts/document/infrastructure/documentExportFolder.ts'
 
 test('打开导出目录时直接使用系统文件管理器定位文件', async () => {
   const revealed: string[] = []

@@ -4,7 +4,7 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_SCHEMA_VERSION,
   normalizeSettings
-} from '../src/shared/settingsDefaults.ts'
+} from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 test('schema v6 设置升级后应默认启用免订阅微软翻译并保留既有设置', () => {
   const settings = normalizeSettings({

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { observeTripleSpace } from '../src/shared/tripleSpaceTrigger.ts'
+import { observeTripleSpace } from '../src/shared/contexts/selection/domain/tripleSpaceTrigger.ts'
 
 test('三次连续空格触发，其他按键和间隔过长重置计数', () => {
   let state = { count: 0, lastAt: 0 }

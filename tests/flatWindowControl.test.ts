@@ -1,14 +1,17 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readWebReaderSource } from './helpers/webReaderSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 
 const mainSource = readMainSource()
-const webReaderSource = readFileSync('src/main/webReaderWindow.ts', 'utf8')
-const preloadSource = readFileSync('src/preload/index.ts', 'utf8')
-const apiSource = readFileSync('src/shared/types.ts', 'utf8')
+const webReaderSource = readWebReaderSource()
+const preloadSource = readPreloadSource()
+const apiSource = readSharedTypesSource()
 const themeSource = readFileSync('src/renderer/src/theme.css', 'utf8')
-const controlsSource = readFileSync('src/main/windowControls.ts', 'utf8')
+const controlsSource = readFileSync('src/main/contexts/platform/infrastructure/windowControls.ts', 'utf8')
 
 test('设置页和网页阅读器应使用一致的无边框可调整窗口配置', () => {
   const settingsWindow = mainSource.slice(
@@ -16,7 +19,7 @@ test('设置页和网页阅读器应使用一致的无边框可调整窗口配�
     mainSource.indexOf('function openSettings')
   )
   const readerWindow = webReaderSource.slice(
-    webReaderSource.indexOf('private async ensureWindow'),
+    webReaderSource.indexOf('protected async ensureWindow'),
     webReaderSource.indexOf('private getSession')
   )
 

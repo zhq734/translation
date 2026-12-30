@@ -11,10 +11,10 @@ import {
   sendUsageReport,
   type UsageReportConfig,
   type UsageReportEnvironment
-} from '../src/main/usageReporter.ts'
-import { resolveIpLocation } from '../src/main/ipLocation.ts'
-import { formatLocaleDate, localeFieldSeparator } from '../src/main/localeFormat.ts'
-import { normalizeUsageTargetLanguage, UsageStatsStore, type UsageStatsData } from '../src/main/usageStats.ts'
+} from '../src/main/contexts/core/application/usageReporter.ts'
+import { resolveIpLocation } from '../src/main/contexts/core/infrastructure/ipLocation.ts'
+import { formatLocaleDate, localeFieldSeparator } from '../src/main/contexts/core/domain/localeFormat.ts'
+import { normalizeUsageTargetLanguage, UsageStatsStore, type UsageStatsData } from '../src/main/contexts/core/application/usageStats.ts'
 import { tForTest, translatorForTest } from './helpers/i18n.ts'
 
 /** 测试用统计快照。 */
@@ -143,9 +143,9 @@ test('真实上报入口区分手动、快捷键与划词，并发只发送一�
   const file = join(directory, 'usage-stats.json')
   const sent: SendMailOptions[] = []
   const ts: typeof import('typescript') = createRequire(`${process.cwd()}/package.json`)('typescript')
-  const exports: typeof import('../src/main/usageReporter.ts') = {} as never
+  const exports: typeof import('../src/main/contexts/core/application/usageReporter.ts') = {} as never
   try {
-    const code = ts.transpileModule(readFileSync('src/main/usageReporter.ts', 'utf8'), {
+    const code = ts.transpileModule(readFileSync('src/main/contexts/core/application/usageReporter.ts', 'utf8'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
     }).outputText
     runInNewContext(code, {
@@ -156,9 +156,9 @@ test('真实上报入口区分手动、快捷键与划词，并发只发送一�
           case 'node:fs': return { existsSync: (path: string) => path.endsWith('usage-report-config.json'), readFileSync: () => JSON.stringify(config) }
           case 'node:path': return { join }
           case 'node:os': return { release: () => 'test' }
-          case '../shared/i18n/index.ts': return { createTranslator: translatorForTest }
-          case './localeFormat.ts': return { formatLocaleDate, localeFieldSeparator, detectMainProcessLocale: () => 'zh-CN' }
-          case './ipLocation.ts': return { resolvePublicIpAddress: async () => null }
+          case '../../../../shared/i18n/index.ts': return { createTranslator: translatorForTest }
+          case '../domain/localeFormat.ts': return { formatLocaleDate, localeFieldSeparator, detectMainProcessLocale: () => 'zh-CN' }
+          case '../infrastructure/ipLocation.ts': return { resolvePublicIpAddress: async () => null }
           case './usageStats.ts': return { normalizeUsageTargetLanguage, UsageStatsStore }
           case 'electron': return { app: { getPath: () => directory, getAppPath: () => directory, getVersion: () => 'test' } }
           case 'nodemailer': return { createTransport: () => ({

@@ -1,8 +1,16 @@
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readPreloadSource } from './helpers/preloadSource.ts'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
-import { readDocumentSource } from './helpers/documentSource.ts'
+import {
+  readDocumentPipelineSource,
+  readDocumentSource,
+  readDocumentTaskServiceSource
+} from './helpers/documentSource.ts'
 import { extractIpcRegistration, readMainSource } from './helpers/mainSource.ts'
+import { readPopupSource } from './helpers/popupSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import { parseMarkdownDocument } from '../src/main/documentTextParser.ts'
 import {
   occupiesDocumentTranslationFlow,
@@ -13,13 +21,13 @@ import {
   resolveTranslationFlowGroupGeometry,
   resolveTranslationWatermarkHorizontalOffset,
   resolveTranslationTableColumnWidths
-} from '../src/renderer/src/documentPdfLayout.ts'
+} from '../src/renderer/src/contexts/documentWorkspace/domain/documentPdfLayout.ts'
 import {
   resolveDocumentTabScrollState,
   resolveDocumentTabScrollTarget,
   shouldRevealActiveDocumentTab
-} from '../src/renderer/src/documentTabScroll.ts'
-import type { DocumentBlock } from '../src/shared/documentTypes.ts'
+} from '../src/renderer/src/contexts/documentWorkspace/presentation/documentTabScroll.ts'
+import type { DocumentBlock } from '../src/shared/contexts/document/domain/documentTypes.ts'
 
 /**
  * 读取项目内文本文件。
@@ -33,6 +41,24 @@ function read(path: string): string {
   }
   if (path === 'src/renderer/src/document.ts') {
     return readDocumentSource()
+  }
+  if (path === 'src/renderer/src/popup.ts') {
+    return readPopupSource()
+  }
+  if (path === 'src/renderer/src/settings.ts') {
+    return readSettingsSource()
+  }
+  if (path === 'src/preload/index.ts') {
+    return readPreloadSource()
+  }
+  if (path === 'src/shared/types.ts') {
+    return readSharedTypesSource()
+  }
+  if (path === 'src/main/documentTranslationPipeline.ts') {
+    return readDocumentPipelineSource()
+  }
+  if (path === 'src/main/documentWorkspaceTaskService.ts') {
+    return readDocumentTaskServiceSource()
   }
   return readFileSync(path, 'utf8')
 }
@@ -537,8 +563,9 @@ test('多 Tab 原文预览身份必须同时绑定 Tab 与文件 SHA-256', () =>
   const clearStart = source.indexOf('function clearActiveTabPreview()')
   const clearSource = source.slice(clearStart, source.indexOf('/**', clearStart + 1))
 
-  assert.match(source, /let renderedSourcePreviewTabId: string \| null = null/u)
-  assert.match(source, /let renderedSourcePreviewSha256 = ''/u)
+  assert.match(source, /renderedSourcePreviewTabId: string \| null/u)
+  assert.match(source, /renderedSourcePreviewTabId: null,/u)
+  assert.match(source, /renderedSourcePreviewSha256: ''/u)
   assert.match(
     renderSource,
     /function renderSnapshot\(\s*snapshot: DocumentWorkspaceSnapshot,\s*tab: DocumentWorkspaceTab,\s*options: DocumentSnapshotRenderOptions = \{\}\s*\): void/u,
@@ -690,7 +717,7 @@ test('文档工作台上传面板必须提供可访问的主操作、隐私边�
 })
 
 test('文档工作台窗口必须限制为安全本地页面并只允许单实例复用', () => {
-  const manager = read('src/main/documentWorkspaceWindow.ts')
+  const manager = read('src/main/contexts/document/application/documentWorkspaceWindow.ts')
   const createStart = manager.indexOf('private async ensureWindow()')
   const createEnd = manager.indexOf('private resolveInitialBounds()', createStart)
   const createSource = manager.slice(createStart, createEnd)
@@ -738,7 +765,11 @@ test('文档翻译顶部栏必须提供仅重试失败项的重新翻译按钮',
 
 test('文档翻译顶部栏必须提供与页面翻译一致的源语言和目标语言切换', () => {
   const html = read('src/renderer/document.html')
-  const source = read('src/renderer/src/document.ts')
+  const source = [
+    read('src/renderer/src/document.ts'),
+    read('src/renderer/src/contexts/documentWorkspace/application/documentWorkspaceLanguage.ts'),
+    read('src/renderer/src/contexts/documentWorkspace/infrastructure/documentWorkspaceState.ts')
+  ].join('\n')
   const css = read('src/renderer/src/document.css')
   const theme = read('src/renderer/src/theme.css')
   const sourceControl = html.indexOf('id="document-source-lang"')
@@ -750,7 +781,7 @@ test('文档翻译顶部栏必须提供与页面翻译一致的源语言和目�
   assert.match(html, /id="document-target-lang"[^>]*data-i18n-attr="aria-label:menu\.targetLanguage"/u)
   assert.match(html, /data-i18n="menu\.sourceLanguage"/u)
   assert.match(html, /data-i18n="menu\.targetLanguage"/u)
-  assert.match(source, /import \{ LANGUAGES, langLabel \} from '\.\.\/\.\.\/shared\/langs'/u)
+  assert.match(source, /import \{\s*LANGUAGES,\s*langLabel\s*\} from '(?:\.\.\/)+shared\/(?:contexts\/core\/domain\/)?langs'/su)
   assert.match(source, /function populateDocumentLanguages\(/u)
   assert.match(source, /sourceLanguageSelect\.add\(new Option\(t\('popup\.autoDetect'\), 'auto'\)\)/u)
   assert.match(source, /targetLanguageSelect\.add\(new Option\(t\('popup\.autoBilingual'\), 'auto'\)\)/u)
@@ -758,7 +789,8 @@ test('文档翻译顶部栏必须提供与页面翻译一致的源语言和目�
   assert.match(source, /currentSettings = await window\.api\.getSettings\(\)/u)
   assert.match(source, /sourceLanguageSelect\.addEventListener\('change'/u)
   assert.match(source, /targetLanguageSelect\.addEventListener\('change'/u)
-  assert.match(source, /let documentStartInFlight = false/u)
+  assert.match(source, /documentStartInFlight: boolean/u)
+  assert.match(source, /documentStartInFlight: false,/u)
   assert.match(source, /pendingLanguageRetranslation = true/u)
   assert.match(css, /\.document-language-controls\b/u)
   assert.match(css, /\.document-language-control\b/u)
@@ -783,7 +815,7 @@ test('文档翻译必须在文档级解析一次语言对并让任务服务冻�
   const pipeline = read('src/main/documentTranslationPipeline.ts')
   const service = read('src/main/documentWorkspaceTaskService.ts')
   const serviceStart = main.indexOf('function createDocumentWorkspaceTaskService')
-  const serviceEnd = main.indexOf('\nasync function validateApprovedDocumentPath', serviceStart + 1)
+  const serviceEnd = main.search(/\n(?:export\s+)?async function validateApprovedDocumentPath/u)
   const serviceSource = main.slice(serviceStart, serviceEnd)
 
   assert.match(source, /targetLanguageSelect\.value = selectedTarget \|\| 'auto'/u)
@@ -858,7 +890,7 @@ test('文档工作台必须保留语言偏好并单独展示文档级实际语�
 test('文件翻译必须使用流式翻译通道，并持续展示增量译文', () => {
   const main = read('src/main/index.ts')
   const serviceStart = main.indexOf('function createDocumentWorkspaceTaskService')
-  const serviceEnd = main.indexOf('\nasync function validateApprovedDocumentPath', serviceStart + 1)
+  const serviceEnd = main.search(/\n(?:export\s+)?async function validateApprovedDocumentPath/u)
   const serviceSource = main.slice(serviceStart, serviceEnd)
 
   assert.match(serviceSource, /const output = await translateStream\(/u)
@@ -869,7 +901,7 @@ test('文件翻译必须使用流式翻译通道，并持续展示增量译文',
 test('文档任务生产接线必须注入动态限制、缓存和受控翻译上下文', () => {
   const main = read('src/main/index.ts')
   const serviceStart = main.indexOf('function createDocumentWorkspaceTaskService')
-  const serviceEnd = main.indexOf('\nasync function validateApprovedDocumentPath', serviceStart + 1)
+  const serviceEnd = main.search(/\n(?:export\s+)?async function validateApprovedDocumentPath/u)
   const serviceSource = main.slice(serviceStart, serviceEnd)
   const validationStart = main.indexOf('async function validateApprovedDocumentPath')
   const validationEnd = main.indexOf('/**', validationStart + 1)
@@ -918,7 +950,7 @@ test('文档翻译功能开关必须控制入口和任务执行', () => {
 test('文件翻译流式更新必须原位更新变化内容，不能重建整份译文 DOM', () => {
   const source = read('src/renderer/src/document.ts')
 
-  assert.match(source, /let renderedTranslationPreviewKind/u)
+  assert.match(source, /renderedTranslationPreviewKind: DocumentPreviewKind \| null/u)
   assert.match(source, /function patchTranslationPreview\(/u)
   assert.match(source, /function patchTranslationTextBlock\(/u)
   assert.match(source, /function patchTranslationOcrLayer\(/u)
@@ -982,11 +1014,15 @@ test('恢复的只读图片必须忽略运行期 renderPending 并立即尝试�
 })
 
 test('文件翻译流式滚动同步必须区分用户滚动与程序性滚动，不能形成双向回环', () => {
-  const source = read('src/renderer/src/document.ts')
+  const source = [
+    read('src/renderer/src/document.ts'),
+    read('src/renderer/src/contexts/documentWorkspace/presentation/documentWorkspaceTranslationLayout.ts'),
+    read('src/renderer/src/contexts/documentWorkspace/infrastructure/documentWorkspaceState.ts')
+  ].join('\n')
 
-  assert.match(source, /type DocumentScrollSide/u)
-  assert.match(source, /from '\.\/documentScrollSync'/u)
-  assert.match(source, /const pendingProgrammaticScrollTops = new WeakMap<HTMLElement, number>\(\)/u)
+  assert.match(source, /import type \{ DocumentScrollSide \} from '(?:\.\.?\/)+(?:[\w-]+\/)*documentScrollSync'/u)
+  assert.match(source, /from '(?:\.\.?\/)+(?:[\w-]+\/)*documentScrollSync'/u)
+  assert.match(source, /pendingProgrammaticScrollTops: new WeakMap<HTMLElement, number>\(\)/u)
   assert.match(source, /function consumeProgrammaticScroll\(/u)
   assert.match(source, /function markUserScrollIntent\(/u)
   assert.match(source, /function handleDocumentScroll\(/u)
@@ -1152,7 +1188,7 @@ test('PDF 横竖混排译文必须在每页首次挂载时使用自己的宽度�
 })
 
 test('PDF 译文流式重排不得重复写入未变化的间距样式', () => {
-  const source = read('src/renderer/src/documentImageStackLayout.ts')
+  const source = read('src/renderer/src/contexts/documentWorkspace/domain/documentImageStackLayout.ts')
   const helperStart = source.indexOf('function setCssPixelPropertyIfChanged(')
   const normalizeStart = source.indexOf('function normalizeImageStackLayout(')
   const helperSource = source.slice(helperStart, normalizeStart)
@@ -1182,7 +1218,7 @@ test('文件翻译译文滚动容器必须禁用浏览器滚动锚定', () => {
 })
 
 test('文档扫描页 OCR 必须使用保留原始栅格尺寸的文档预处理配置', () => {
-  const dependencies = read('src/main/documentWorkerProductionDependencies.ts')
+  const dependencies = read('src/main/contexts/document/application/worker/documentWorkerProductionDependenciesFactory.ts')
 
   assert.match(dependencies, /preprocessingProfile:\s*'document'/u)
 })
@@ -1242,8 +1278,8 @@ test('上传态必须通过可键盘操作的拖放区和文件选择器读取�
 })
 
 test('文档窗口必须复用单实例并接入窗口控制与 Dock 可见性', () => {
-  assert.equal(existsSync('src/main/documentWorkspaceWindow.ts'), true)
-  const manager = read('src/main/documentWorkspaceWindow.ts')
+  assert.equal(existsSync('src/main/contexts/document/application/documentWorkspaceWindow.ts'), true)
+  const manager = read('src/main/contexts/document/application/documentWorkspaceWindow.ts')
   assert.match(manager, /export class DocumentWorkspaceManager/u)
   assert.match(manager, /async open\(/u)
   assert.match(manager, /focusOrOpenExistingWindow/u)
@@ -1255,7 +1291,7 @@ test('文档窗口必须复用单实例并接入窗口控制与 Dock 可见性',
   const main = read('src/main/index.ts')
   assert.match(main, /new DocumentWorkspaceManager/u)
   assert.match(main, /documentWorkspaceOpen/u)
-  assert.match(read('src/main/dockVisibility.ts'), /documentWorkspaceOpen/u)
+  assert.match(read('src/main/contexts/platform/application/dockVisibility.ts'), /documentWorkspaceOpen/u)
 })
 
 test('文档工作台必须使用主题变量、自适应布局和可访问进度区域', () => {
@@ -1319,7 +1355,7 @@ test('翻译弹窗、托盘与设置页都必须提供受能力约束的文档�
 
 test('文档窗口必须接入主进程生命周期、窗口控制与状态持久化', () => {
   const main = read('src/main/index.ts')
-  const manager = read('src/main/documentWorkspaceWindow.ts')
+  const manager = read('src/main/contexts/document/application/documentWorkspaceWindow.ts')
   assert.match(main, /new DocumentWorkspaceManager/u)
   assert.match(main, /documentWorkspace\.setTitle/u)
   assert.match(main, /documentWorkspace\?\.dispose\(\)/u)
@@ -1331,7 +1367,7 @@ test('文档窗口必须接入主进程生命周期、窗口控制与状态持�
 })
 
 test('文档窗口管理器必须提供受控窗口读取与事件发送入口', () => {
-  const manager = read('src/main/documentWorkspaceWindow.ts')
+  const manager = read('src/main/contexts/document/application/documentWorkspaceWindow.ts')
   assert.match(manager, /getWindow\(\): BrowserWindow \| null/u)
   assert.match(manager, /send\(channel: string, payload: unknown\): boolean/u)
   assert.match(manager, /webContents\.send\(channel, payload\)/u)
@@ -1415,12 +1451,12 @@ test('文档块级翻译增量必须通过受控 IPC 原位更新当前任务界
 
 test('译文块必须支持菜单手改与单目标重新翻译，并显示可定位状态', () => {
   const source = read('src/renderer/src/document.ts')
-  const interactionSource = read('src/renderer/src/documentBlockActionController.ts')
+  const interactionSource = read('src/renderer/src/contexts/documentWorkspace/application/documentBlockActionController.ts')
   const css = read('src/renderer/src/document.css')
   const types = read('src/shared/types.ts')
   const preload = read('src/preload/index.ts')
   const main = read('src/main/index.ts')
-  const channels = read('src/shared/documentWorkspace.ts')
+  const channels = read('src/shared/contexts/document/domain/documentWorkspace.ts')
   const zh = read('src/shared/i18n/catalog.zh-CN.document.ts')
   const en = read('src/shared/i18n/catalog.en-US.document.ts')
 
@@ -1473,16 +1509,16 @@ test('译文块必须支持菜单手改与单目标重新翻译，并显示可�
 })
 
 test('生产 PDF 导出必须统一按文档模型合成，普通译文不得走页面打印', () => {
-  const main = read('src/main/index.ts')
+  const main = read('src/main/contexts/document/application/documentRuntime.ts')
 
   assert.match(
     main,
-    /import\('\.\/documentPdfExport'\)/u,
+    /import\('(?:\.\.\/)+documentPdfExport'\)/u,
     'PDF 导出模块必须动态加载，避免 Win7 主进程启动时加载被裁剪的依赖'
   )
   assert.doesNotMatch(main, /printDocumentPreviewToPdf/u)
   assert.match(
-    read('src/main/documentWorkerProductionDependencies.ts'),
+    read('src/main/contexts/document/application/worker/documentWorkerProductionDependenciesFactory.ts'),
     /exportPdf:\s*\(model,\s*dependencies,\s*exportOptions\)\s*=>\s*exportDocument\([\s\S]*?includeOcrTextLayer:\s*exportOptions\.textLayer[\s\S]*?exportOptions\.signal[\s\S]*?exportOptions\.onProgress/u
   )
   assert.doesNotMatch(main, /exportOptions\.layout/u)
@@ -1700,7 +1736,7 @@ test('译文栏首次快照必须立即渲染等待状态，避免初始签名�
   const renderEnd = source.indexOf('/**', renderStart + 1)
   const renderSource = source.slice(renderStart, renderEnd)
 
-  assert.match(source, /let hasRenderedTranslation = false/u)
+  assert.match(source, /hasRenderedTranslation: false,/u)
   assert.match(renderSource, /!hasRenderedTranslation\s*\|\|/u)
   assert.match(renderSource, /hasRenderedTranslation = true/u)
 })
@@ -1717,8 +1753,9 @@ test('译文预览缓存必须绑定 Tab 与文件指纹，切换 Tab 后不得�
     source.indexOf('/**', translationClearStart + 1)
   )
 
-  assert.match(source, /let renderedTranslationTabId: string \| null = null/u)
-  assert.match(source, /let renderedTranslationSha256 = ''/u)
+  assert.match(source, /renderedTranslationTabId: string \| null/u)
+  assert.match(source, /renderedTranslationTabId: null,/u)
+  assert.match(source, /renderedTranslationSha256: ''/u)
   assert.match(
     renderSource,
     /const canReuseRenderedTranslation =[\s\S]*?renderedTranslationTabId === tab\.id[\s\S]*?renderedTranslationSha256 === tab\.selection\.sha256/u,
@@ -1862,7 +1899,7 @@ test('终态完成后迟到的进度快照不得覆盖最终译文', () => {
 
 test('PDF 预览必须使用 PDF.js 原生页面渲染而不是重建绝对定位文本', () => {
   const source = read('src/renderer/src/document.ts')
-  const textStyleSource = read('src/renderer/src/documentTextStyle.ts')
+  const textStyleSource = read('src/renderer/src/contexts/documentWorkspace/domain/documentTextStyle.ts')
   const css = read('src/renderer/src/document.css')
   const html = read('src/renderer/document.html')
 
@@ -1933,7 +1970,7 @@ test('PDF 译文流式布局应使用基线推进，避免行盒高度与坐标�
 
 test('PDF 原文与译文必须共用同一页面可用宽度计算', () => {
   const source = read('src/renderer/src/document.ts')
-  const textStyleSource = read('src/renderer/src/documentTextStyle.ts')
+  const textStyleSource = read('src/renderer/src/contexts/documentWorkspace/domain/documentTextStyle.ts')
   assert.match(source, /function documentPageAvailableWidth\(/u)
   assert.match(source, /function documentPageContentWidth\(/u)
   assert.equal((source.match(/documentPageAvailableWidth\(container\)/gu) ?? []).length >= 1, true)
@@ -1951,7 +1988,7 @@ test('PDF 原文与译文必须共用同一页面可用宽度计算', () => {
 
 test('PDF 译文必须合并区块与 run 样式，保留原文字号、颜色、粗细、斜体、下划线和行高', () => {
   const source = read('src/renderer/src/document.ts')
-  const textStyleSource = read('src/renderer/src/documentTextStyle.ts')
+  const textStyleSource = read('src/renderer/src/contexts/documentWorkspace/domain/documentTextStyle.ts')
   const css = read('src/renderer/src/document.css')
   const helperStart = textStyleSource.indexOf('export function effectiveTextStyle(')
   const helperEnd = textStyleSource.indexOf('/**', helperStart + 1)
@@ -2078,7 +2115,7 @@ test('PDF 原文必须在解析模型到达前使用已授权原始字节渲染'
 
 test('PDF 文件打开后必须立即渲染原文，不能等待任务接受或首条进度快照', () => {
   const source = read('src/renderer/src/document.ts')
-  const sourceAccess = read('src/renderer/src/documentSourceAccess.ts')
+  const sourceAccess = read('src/renderer/src/contexts/documentWorkspace/infrastructure/documentSourceAccess.ts')
   const start = source.indexOf('async function startDocumentTabTranslation(')
   const startSource = source.slice(start, source.indexOf('/**', start + 1))
   const activeStart = source.indexOf('function renderActiveDocumentTab(')
@@ -2261,7 +2298,7 @@ test('PDF 左对齐译文扩展宽度时必须保留原文左右页边距，不�
 
 test('PDF 译文必须为内部字体名追加可用的浏览器字体回退', () => {
   const source = read('src/renderer/src/document.ts')
-  const textStyleSource = read('src/renderer/src/documentTextStyle.ts')
+  const textStyleSource = read('src/renderer/src/contexts/documentWorkspace/domain/documentTextStyle.ts')
 
   assert.match(source, /pdfPreviewFontFamily/u)
   assert.match(textStyleSource, /export function pdfPreviewFontFamily\(/u)
@@ -2276,7 +2313,7 @@ test('PDF 译文必须为内部字体名追加可用的浏览器字体回退', (
 })
 
 test('PDF 译文必须按真实字体名区分宋体、黑体与等宽字体回退', () => {
-  const textStyleSource = read('src/renderer/src/documentTextStyle.ts')
+  const textStyleSource = read('src/renderer/src/contexts/documentWorkspace/domain/documentTextStyle.ts')
   const familyStart = textStyleSource.indexOf('export function pdfPreviewFontFamily(')
   const familyEnd = textStyleSource.indexOf('/**', familyStart + 1)
   const familySource = textStyleSource.slice(familyStart, familyEnd)
@@ -2403,7 +2440,7 @@ test('PDF 译文叠放图片必须聚合成单一流式占位并保留成员绝�
   )
   assert.match(stackSource, /--document-image-stack-member-left/u)
   assert.match(stackSource, /--document-image-stack-member-top/u)
-  assert.match(read('src/renderer/src/documentImageStackLayout.ts') + source, /data-image-stack-member/u)
+  assert.match(read('src/renderer/src/contexts/documentWorkspace/domain/documentImageStackLayout.ts') + source, /data-image-stack-member/u)
   assert.match(source, /stackOrder/u)
   assert.match(normalizeSource, /document-image-stack/u)
   assert.match(css, /\.document-page\[data-layout='translation-flow'\]\s+\.document-image-stack\s*\{/u)
@@ -2511,7 +2548,7 @@ test('PDF 图内原生文字必须和叠放图片渲染为同一覆盖组', () =
     '遮罩高度必须包含 bbox 高度和上下两侧安全边'
   )
   const normalizeSource = /export function normalizeImageOverlayLayout[\s\S]*?\n\}/u.exec(
-    read('src/renderer/src/documentImageOverlayLayout.ts')
+    read('src/renderer/src/contexts/documentWorkspace/domain/documentImageOverlayLayout.ts')
   )?.[0] ?? ''
   assert.match(normalizeSource, /data-image-overlay-member/u)
   assert.match(
@@ -2520,7 +2557,7 @@ test('PDF 图内原生文字必须和叠放图片渲染为同一覆盖组', () =
     '覆盖文字译文换行超出原始 bbox 底边时必须扩展覆盖组高度，避免压到后续正文'
   )
   assert.match(
-    read('src/renderer/src/documentImageOverlayLayout.ts'),
+    read('src/renderer/src/contexts/documentWorkspace/domain/documentImageOverlayLayout.ts'),
     /applyImageOverlayTextMasks/u,
     '覆盖文字必须从实际底图采样局部背景并写入遮罩变量'
   )
@@ -2698,7 +2735,7 @@ test('PDF 图片异步资源在节点插入页面前解析完成时不得被丢�
 
   assert.match(imageRenderSource, /loadDocumentImageAsset\(wrapper, image, block, jobId, tab, pageIndex\)/u)
   assert.doesNotMatch(imageRenderSource, /image\.isConnected/u)
-  assert.match(source, /assetRequests = new Map<string, Promise<string \| null>>/u)
+  assert.match(source, /assetRequests: new Map<string, Promise<string \| null>>/u)
   assert.match(source, /assetUrlEpoch/u)
   assert.match(source, /for \(let attempt = 0; attempt < 3; attempt \+= 1\)/u)
   assert.match(source, /assetRequests\.set\(cacheKey, request\)/u)
@@ -2802,7 +2839,7 @@ test('文档工作台必须补齐任务、OCR、导出和页面提示词条', ()
 
 test('HTML 源文预览必须加载净化结果，并禁止远程导航、权限与网络请求', () => {
   const source = read('src/renderer/src/document.ts')
-  const manager = read('src/main/documentWorkspaceWindow.ts')
+  const manager = read('src/main/contexts/document/application/documentWorkspaceWindow.ts')
   const html = read('src/renderer/document.html')
   const css = read('src/renderer/src/document.css')
 
@@ -2836,11 +2873,11 @@ test('HTML 源文预览必须加载净化结果，并禁止远程导航、权限
 
 test('HTML 原文与译文必须使用独立预览类型，译文保持可滚动流式布局', () => {
   const source = read('src/renderer/src/document.ts')
-  const previewKindSource = read('src/renderer/src/documentPreviewKind.ts')
+  const previewKindSource = read('src/renderer/src/contexts/documentWorkspace/domain/documentPreviewKind.ts')
   const css = read('src/renderer/src/document.css')
 
   assert.match(
-    read('src/renderer/src/documentUiModel.ts'),
+    read('src/renderer/src/contexts/documentWorkspace/domain/documentUiModel.ts'),
     /type DocumentPreviewKind = 'paged' \| 'markdown' \| 'table' \| 'subtitle' \| 'flow' \| 'html-source'/u
   )
   assert.match(previewKindSource, /if \(side === 'source' && format === 'html'\) return 'html-source'/u)
@@ -3025,7 +3062,7 @@ test('文档双栏预览的 OCR 遮罩必须贴合译文文字，并支持在源
 
 test('已识别但译文为空的 OCR 区域必须保留可悬停、右键和手改的交互槽位', () => {
   const source = read('src/renderer/src/document.ts')
-  const interactionSource = read('src/renderer/src/documentBlockActionController.ts')
+  const interactionSource = read('src/renderer/src/contexts/documentWorkspace/application/documentBlockActionController.ts')
   const css = read('src/renderer/src/document.css')
 
   assert.match(source, /shouldRenderDocumentOcrTranslationRegion/u)
@@ -3079,7 +3116,8 @@ test('文档工作台顶栏必须支持双面与仅译文单面显示，并保�
   assert.match(toolbar, /data-document-view-mode="translation"/u)
   assert.match(source, /const documentViewModeControl = document\.getElementById\('document-view-mode'\)/u)
   assert.match(source, /const documentColumns = document\.querySelector<HTMLElement>\('\.document-columns'\)/u)
-  assert.match(source, /let documentViewMode: DocumentViewMode = readDocumentViewMode\(\)/u)
+  assert.match(source, /documentViewMode: DocumentViewMode/u)
+  assert.match(source, /documentViewMode = readDocumentViewMode\(\)/u)
   assert.match(source, /documentColumns\.dataset\.viewMode = documentViewMode/u)
   assert.match(source, /documentViewModeControl\.querySelectorAll<HTMLButtonElement>\('\[data-document-view-mode\]'\)/u)
   assert.match(source, /documentViewMode = nextMode/u)
@@ -3098,10 +3136,10 @@ test('文档工作台顶栏必须支持双面与仅译文单面显示，并保�
 
 test('文档预览必须按文件格式分派并为 Markdown 使用语义渲染', () => {
   const source = read('src/renderer/src/document.ts')
-  const previewKindSource = read('src/renderer/src/documentPreviewKind.ts')
+  const previewKindSource = read('src/renderer/src/contexts/documentWorkspace/domain/documentPreviewKind.ts')
   const css = read('src/renderer/src/document.css')
 
-  assert.match(read('src/renderer/src/documentUiModel.ts'), /type DocumentPreviewKind = 'paged' \| 'markdown' \| 'table' \| 'subtitle' \| 'flow'/u)
+  assert.match(read('src/renderer/src/contexts/documentWorkspace/domain/documentUiModel.ts'), /type DocumentPreviewKind = 'paged' \| 'markdown' \| 'table' \| 'subtitle' \| 'flow'/u)
   assert.match(previewKindSource, /export function resolvePreviewKind\(/u)
   assert.match(previewKindSource, /format === 'markdown'/u)
   assert.match(previewKindSource, /format === 'csv'/u)
@@ -3349,7 +3387,7 @@ test('PDF 表格单元格内重叠图片必须共享一次流式占位并按相�
     /left:\s*calc\(-1\s*\*\s*var\(--document-table-cell-image-text-mask-padding/u,
     '表格图内文字遮罩必须向左扩展安全边')
 
-  const overlayLayoutSource = read('src/renderer/src/documentImageOverlayLayout.ts')
+  const overlayLayoutSource = read('src/renderer/src/contexts/documentWorkspace/domain/documentImageOverlayLayout.ts')
   assert.match(overlayLayoutSource,
     /\.document-image-overlay,\s*\.document-table-cell-image-stack/u,
     '局部背景采样必须覆盖表格单元格内的图片叠放组')
@@ -4115,7 +4153,7 @@ test('文件入口必须调用多文件预检并允许选择图片原文和 OCR 
 test('文档工作台必须提供三模式、同步、页码、目录与缩放控件', () => {
   const html = read('src/renderer/document.html')
   const source = read('src/renderer/src/document.ts')
-  const controller = read('src/renderer/src/documentNavigationController.ts')
+  const controller = read('src/renderer/src/contexts/documentWorkspace/application/documentNavigationController.ts')
   const css = read('src/renderer/src/document.css')
   const zh = read('src/shared/i18n/catalog.zh-CN.document.ts')
   const en = read('src/shared/i18n/catalog.en-US.document.ts')
@@ -4290,7 +4328,7 @@ test('文档历史必须通过受控 IPC 列出、打开、删除并清空缓存
   const types = read('src/shared/types.ts')
   const preload = read('src/preload/index.ts')
   const main = read('src/main/index.ts')
-  const protocol = read('src/shared/documentWorkspace.ts')
+  const protocol = read('src/shared/contexts/document/domain/documentWorkspace.ts')
   const listStart = main.indexOf("ipcMain.handle('document:list-history'")
   const openStart = main.indexOf("ipcMain.handle('document:open-history'")
   const deleteStart = main.indexOf("ipcMain.handle('document:delete-history'")
@@ -4327,7 +4365,7 @@ test('文档历史必须通过受控 IPC 列出、打开、删除并清空缓存
 test('设置页清空文档翻译缓存必须使用独立 IPC 且不删除任务历史', () => {
   const types = read('src/shared/types.ts')
   const preload = read('src/preload/index.ts')
-  const protocol = read('src/shared/documentWorkspace.ts')
+  const protocol = read('src/shared/contexts/document/domain/documentWorkspace.ts')
   const main = readMainSource()
   const clearSource = extractIpcRegistration(main, 'document:clear-translation-cache')
   const html = read('src/renderer/settings.html')
@@ -4345,7 +4383,7 @@ test('设置页清空文档翻译缓存必须使用独立 IPC 且不删除任务
 })
 
 test('文档缓存配置变化必须复用存储实例并立即应用最新设置', () => {
-  const runtime = read('src/main/documentRuntime.ts')
+  const runtime = read('src/main/contexts/document/application/documentRuntime.ts')
   const main = readMainSource()
 
   assert.match(runtime, /translationCache\.configure\(\{/u)
@@ -4357,7 +4395,7 @@ test('文档缓存配置变化必须复用存储实例并立即应用最新设�
 test('文档历史列表必须展示完整摘要并使用对话框确认删除和清空', () => {
   const html = read('src/renderer/document.html')
   const source = read('src/renderer/src/document.ts')
-  const sourceAccess = read('src/renderer/src/documentSourceAccess.ts')
+  const sourceAccess = read('src/renderer/src/contexts/documentWorkspace/infrastructure/documentSourceAccess.ts')
   const css = read('src/renderer/src/document.css')
   const zh = read('src/shared/i18n/catalog.zh-CN.document.ts')
   const en = read('src/shared/i18n/catalog.en-US.document.ts')
@@ -4568,8 +4606,8 @@ test('工作台恢复必须优先渲染上次活动 Tab，剩余历史文件在�
 
 test('恢复态首屏必须等原文首帧完成后再同步构建完整译文 DOM', () => {
   const source = read('src/renderer/src/document.ts')
-  const deferredRenderSource = read('src/renderer/src/documentDeferredTranslationRender.ts')
-  const exportAvailabilitySource = read('src/renderer/src/documentExportAvailability.ts')
+  const deferredRenderSource = read('src/renderer/src/contexts/documentWorkspace/application/documentDeferredTranslationRender.ts')
+  const exportAvailabilitySource = read('src/renderer/src/contexts/documentWorkspace/domain/documentExportAvailability.ts')
   const restoreStart = source.indexOf('async function restoreDocumentViewerState(')
   const restoreSource = source.slice(restoreStart, source.indexOf('/**', restoreStart + 1))
   const activeStart = source.indexOf('function renderActiveDocumentTab(')
@@ -4607,8 +4645,8 @@ test('恢复态首屏必须等原文首帧完成后再同步构建完整译文 D
 
 test('Tab 切换必须复用缓存的 PDF 文档与译文 DOM，避免重复解析与整棵重建', () => {
   const source = read('src/renderer/src/document.ts')
-  const pdfCacheSource = read('src/renderer/src/documentPdfDocumentCache.ts')
-  const domCacheSource = read('src/renderer/src/documentTranslationDomCache.ts')
+  const pdfCacheSource = read('src/renderer/src/contexts/documentWorkspace/infrastructure/documentPdfDocumentCache.ts')
+  const domCacheSource = read('src/renderer/src/contexts/documentWorkspace/infrastructure/documentTranslationDomCache.ts')
   const pdfStart = source.indexOf('async function renderPdfPages(')
   const pdfSource = source.slice(pdfStart, source.indexOf('/**', pdfStart + 1))
   const snapshotStart = source.indexOf('function renderSnapshot(')
@@ -4668,7 +4706,7 @@ test('关闭页面后恢复历史 Tab 时，必须优先恢复活动 Tab 并使�
 
 test('恢复快照不得复用旧任务身份，且必须限制旧任务操作与资源预览', () => {
   const source = read('src/renderer/src/document.ts')
-  const sourceAccess = read('src/renderer/src/documentSourceAccess.ts')
+  const sourceAccess = read('src/renderer/src/contexts/documentWorkspace/infrastructure/documentSourceAccess.ts')
   const renderStart = source.indexOf('function renderDocumentModel(')
   const renderEnd = source.indexOf('/**', renderStart + 1)
   const renderSource = source.slice(renderStart, renderEnd)
@@ -4739,8 +4777,9 @@ test('历史 Tab 译文可用时必须允许导出，并走已批准文档导出
 })
 
 test('历史导出成功后必须显示打开文件位置入口', () => {
-  const source = read('src/renderer/src/document.ts')
-  const main = read('src/main/index.ts')
+  const source = read('src/renderer/src/contexts/documentWorkspace/application/documentExportController.ts')
+  const main = read('src/main/ipc/documentIpc.ts')
+  const exportFolderService = read('src/main/contexts/document/application/documentMainService.ts')
   const zh = read('src/shared/i18n/catalog.zh-CN.document.ts')
   const en = read('src/shared/i18n/catalog.en-US.document.ts')
   const confirmStart = source.indexOf('const confirmExport = async (): Promise<void> => {')
@@ -4768,13 +4807,17 @@ test('历史导出成功后必须显示打开文件位置入口', () => {
   )
   assert.doesNotMatch(explicitPathBranch, /taskService\.openExportFolder\(/u,
     '指定历史路径失败时不得改开当前任务最近导出的另一份文件')
-  assert.match(main, /import \{ openDocumentExportFolder \} from '\.\/documentExportFolder'/u)
-  assert.match(main, /showItemInFolder: \([^)]*\) => shell\.showItemInFolder\([^)]*\)/u,
+  assert.match(exportFolderService, /import \{ openDocumentExportFolder \} from '\.\.\/infrastructure\/documentExportFolder'/u)
+  assert.match(exportFolderService, /showItemInFolder: \([^)]*\) => shell\.showItemInFolder\([^)]*\)/u,
     'macOS 下必须优先使用可稳定定位文件的 showItemInFolder')
-  assert.match(main, /openPath: \(path\) => shell\.openPath\(path\)/u,
+  assert.match(exportFolderService, /openPath: \(path\) => shell\.openPath\(path\)/u,
     '仅在定位异常时才允许回退到打开父目录')
-  assert.doesNotMatch(main, /openDocumentExportFolder\(filePath, \{[\s\S]*?\bstat,/u,
-    '打开导出目录不得用 stat 预检文件，否则会重现历史版本之后出现的定位失败')
+  const openFolderCalls = exportFolderService.match(/openDocumentExportFolder\(filePath, \{[\s\S]*?\}\)/gu) ?? []
+  assert.ok(openFolderCalls.length > 0, '主进程应存在打开导出目录调用')
+  for (const call of openFolderCalls) {
+    assert.doesNotMatch(call, /\bstat,/u,
+      '打开导出目录不得用 stat 预检文件，否则会重现历史版本之后出现的定位失败')
+  }
   assert.match(source, /const opened = await dependencies\.getApi\(\)\.openDocumentExportFolder\(\s*exportTarget\.jobId,\s*exportTarget\.generation,\s*exportTarget\.filePath\s*\)/u,
     '打开目录按钮必须等待主进程返回实际打开结果')
   assert.match(source, /document\.export\.openFolderFailed/u,
@@ -4784,7 +4827,10 @@ test('历史导出成功后必须显示打开文件位置入口', () => {
 })
 
 test('完整导出与进度展示必须使用完成报告而不是滞后的任务计数', () => {
-  const source = read('src/renderer/src/document.ts')
+  const source = [
+    read('src/renderer/src/contexts/documentWorkspace/application/documentExportController.ts'),
+    read('src/renderer/src/contexts/documentWorkspace/application/documentWorkspaceTaskStatus.ts')
+  ].join('\n')
   const taskStart = source.indexOf('function renderTaskState(')
   const taskSource = source.slice(taskStart, source.indexOf('/**', taskStart + 1))
   const confirmStart = source.indexOf('const confirmExport = async (): Promise<void> => {')
@@ -4794,7 +4840,7 @@ test('完整导出与进度展示必须使用完成报告而不是滞后的任�
   const openEnd = source.indexOf('\n  }\n', openStart + 1) + 4
   const openSource = source.slice(openStart, openEnd)
 
-  assert.match(source, /import \{\s*isDocumentSnapshotCompleteForExport,\s*resolveDocumentRetryActionState\s*\} from '\.\.\/\.\.\/shared\/documentCompletion'/u)
+  assert.match(source, /import \{\s*isDocumentSnapshotCompleteForExport,\s*resolveDocumentRetryActionState\s*\} from '(?:\.\.\/)+shared\/(?:contexts\/document\/domain\/)?documentCompletion'/u)
   assert.match(taskSource, /const progressCompleted = report\s*\? report\.translated \+ report\.unchanged/u)
   assert.match(taskSource, /const progressTotal = report \? report\.total : snapshot\.task\.progress\.total/u)
   assert.match(taskSource, /progressCount\.textContent = progressTotal > 0[\s\S]*?\$\{progressCompleted\} \/ \$\{progressTotal\}/u)
@@ -4861,7 +4907,7 @@ test('工作台必须在滚动、缩放、模式、语言与译文变化后节�
 
 test('译文手改必须只标记译文检测试目标并保护活动编辑不被流式补丁覆盖', () => {
   const source = read('src/renderer/src/document.ts')
-  const manual = read('src/renderer/src/documentManualEditController.ts')
+  const manual = read('src/renderer/src/contexts/documentWorkspace/application/documentManualEditController.ts')
   const css = read('src/renderer/src/document.css')
 
   assert.match(source, /createDocumentManualEditController/u)
@@ -4900,7 +4946,7 @@ test('译文手改必须只标记译文检测试目标并保护活动编辑不�
 })
 
 test('部分导出回退必须保留手动标记的 run 与 OCR 区域', () => {
-  const partial = read('src/shared/documentPartialExport.ts')
+  const partial = read('src/shared/contexts/document/domain/documentPartialExport.ts')
 
   assert.match(partial, /manuallyEdited/u)
 })
@@ -4908,7 +4954,7 @@ test('部分导出回退必须保留手动标记的 run 与 OCR 区域', () => {
 test('文档正文检索必须提供输入框、状态与上下导航控件', () => {
   const html = read('src/renderer/document.html')
   const source = read('src/renderer/src/document.ts')
-  const elements = read('src/renderer/src/documentElements.ts')
+  const elements = read('src/renderer/src/contexts/documentWorkspace/infrastructure/documentElements.ts')
   const css = read('src/renderer/src/document.css')
   const zh = read('src/shared/i18n/catalog.zh-CN.document.ts')
   const en = read('src/shared/i18n/catalog.en-US.document.ts')

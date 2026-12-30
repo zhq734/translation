@@ -4,7 +4,7 @@ import test from 'node:test'
 
 const html = readFileSync('src/renderer/document.html', 'utf8')
 const css = readFileSync('src/renderer/src/document.css', 'utf8')
-const elements = readFileSync('src/renderer/src/documentElements.ts', 'utf8')
+const elements = readFileSync('src/renderer/src/contexts/documentWorkspace/infrastructure/documentElements.ts', 'utf8')
 
 /**
  * 提取指定选择器的首个声明块，避免媒体查询中的覆盖掩盖默认布局缺陷。

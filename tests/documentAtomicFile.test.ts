@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { writeDocumentFileAtomically } from '../src/main/documentAtomicFile.ts'
+import { writeDocumentFileAtomically } from '../src/main/contexts/document/infrastructure/documentAtomicFile.ts'
 
 test('原子写入在写入前取消时必须保留原目标文件且不创建临时文件', async () => {
   const writes: string[] = []

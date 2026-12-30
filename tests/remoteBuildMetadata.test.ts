@@ -6,9 +6,9 @@ import {
   fetchRemoteBuildMetadata,
   selectBuildMetadataAsset,
   type ReleaseBuildMetadataAsset
-} from '../src/main/remoteBuildMetadata.ts'
-import { createBuildMetadata, serializeBuildMetadata } from '../src/shared/buildMetadata.ts'
-import { decideUpdateAvailability } from '../src/shared/updateAvailability.ts'
+} from '../src/main/contexts/core/infrastructure/remoteBuildMetadata.ts'
+import { createBuildMetadata, serializeBuildMetadata } from '../src/shared/contexts/core/domain/buildMetadata.ts'
+import { decideUpdateAvailability } from '../src/shared/contexts/update/domain/updateAvailability.ts'
 
 const metadata = createBuildMetadata({
   version: '1.1.2',

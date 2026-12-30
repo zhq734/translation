@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
-import { LANGUAGES, langLabel } from '../src/shared/langs.ts'
+import { LANGUAGES, langLabel } from '../src/shared/contexts/core/domain/langs.ts'
 import { tForTest } from './helpers/i18n.ts'
 
 const html = readFileSync('src/renderer/web-reader.html', 'utf8')

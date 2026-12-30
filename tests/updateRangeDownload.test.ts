@@ -9,9 +9,9 @@ import {
   planDownloadSegments,
   MAX_DOWNLOAD_CONCURRENCY,
   MINIMUM_SEGMENT_SIZE
-} from '../src/main/updateRangeDownload.ts'
-import type { DownloadResumeSegment } from '../src/main/updateDownloadResume.ts'
-import { setMainMessageTranslator } from '../src/main/messages.ts'
+} from '../src/main/contexts/update/infrastructure/updateRangeDownload.ts'
+import type { DownloadResumeSegment } from '../src/main/contexts/update/application/updateDownloadResume.ts'
+import { setMainMessageTranslator } from '../src/main/contexts/core/application/messages.ts'
 import { translatorForTest } from './helpers/i18n.ts'
 
 // 更新下载错误文案默认跟随主进程界面语言；这里固定为中文以覆盖原有断言。

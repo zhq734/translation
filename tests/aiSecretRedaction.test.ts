@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { normalizeSettings } from '../src/shared/settingsDefaults.ts'
-import { AiConfigurationService } from '../src/main/aiConfig.ts'
+import { normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
+import { AiConfigurationService } from '../src/main/contexts/ai/infrastructure/aiConfig.ts'
 import type { Settings } from '../src/shared/types.ts'
 
 /**

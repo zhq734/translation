@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { tForTest } from './helpers/i18n.ts'
-import type { ExtractedWebTextUnit } from '../src/shared/webPageTranslation.ts'
+import type { ExtractedWebTextUnit } from '../src/shared/contexts/webReader/domain/webPageTranslation.ts'
 import {
   aggregatePageTranslationUnits,
   PageTranslationCoordinator,
   type PageTranslationJob
-} from '../src/main/pageTranslationCoordinator.ts'
+} from '../src/main/contexts/webReader/application/pageTranslationCoordinator.ts'
 
 /**
  * 创建跨块合并测试用文本单元。

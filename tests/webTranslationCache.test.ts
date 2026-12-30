@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { BoundedLruCache } from '../src/main/boundedLruCache.ts'
+import { BoundedLruCache } from '../src/main/contexts/core/domain/boundedLruCache.ts'
 import {
   createWebPageContentFingerprint,
   WebPageTranslationCache,
   type WebPageTranslationCacheContext
-} from '../src/main/webPageTranslationCache.ts'
-import type { ExtractedWebTextUnit } from '../src/shared/webPageTranslation.ts'
+} from '../src/main/contexts/webReader/infrastructure/webPageTranslationCache.ts'
+import type { ExtractedWebTextUnit } from '../src/shared/contexts/webReader/domain/webPageTranslation.ts'
 import { legacyTranslationSettings } from '../src/main/translate.ts'
-import { DEFAULT_SETTINGS } from '../src/shared/settingsDefaults.ts'
+import { DEFAULT_SETTINGS } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 /**
  * 创建页面缓存测试上下文。

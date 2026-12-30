@@ -6,8 +6,8 @@ import {
   buildOcrSessionResultKey,
   OcrSessionResultCache,
   type OcrSessionOcrSettings
-} from '../src/main/ocrSessionResultCache.ts'
-import type { OcrRecognizeResult } from '../src/shared/ocrEngine.ts'
+} from '../src/main/contexts/ocr/infrastructure/ocrSessionResultCache.ts'
+import type { OcrRecognizeResult } from '../src/shared/contexts/ocr/domain/ocrEngine.ts'
 
 const main = readMainSource()
 

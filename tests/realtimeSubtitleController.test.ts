@@ -9,15 +9,15 @@ import type {
   RealtimeSubtitleSessionState,
   RealtimeSubtitleSnapshot,
   SubtitleSidecarEvent
-} from '../src/shared/subtitleSession.ts'
-import { normalizeSettings, SETTINGS_SCHEMA_VERSION } from '../src/shared/settingsDefaults.ts'
-import { splitSubtitleCue } from '../src/shared/subtitleSession.ts'
+} from '../src/shared/contexts/subtitle/domain/subtitleSession.ts'
+import { normalizeSettings, SETTINGS_SCHEMA_VERSION } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
+import { splitSubtitleCue } from '../src/shared/contexts/subtitle/domain/subtitleSession.ts'
 import type { Settings } from '../src/shared/types.ts'
 import {
   resolveSubtitleReconnectDelay,
   shouldReconnectSubtitle,
   SUBTITLE_MAX_NETWORK_RECONNECTS
-} from '../src/shared/subtitleReconnect.ts'
+} from '../src/shared/contexts/subtitle/domain/subtitleReconnect.ts'
 
 /** 控制器测试使用的可脚本化会话宿主。 */
 class FakeHost {

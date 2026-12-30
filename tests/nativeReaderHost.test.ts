@@ -7,8 +7,8 @@ import test from 'node:test'
  * @returns 宿主模块导出。
  * @author zhenghq
  */
-async function loadHost(): Promise<typeof import('../src/main/nativeReaderHost')> {
-  const module = await import('../src/main/nativeReaderHost.ts')
+async function loadHost(): Promise<typeof import('../src/main/contexts/capture/infrastructure/nativeReaderHost')> {
+  const module = await import('../src/main/contexts/capture/infrastructure/nativeReaderHost.ts')
   assert.ok(module, '缺少宿主模块: src/main/nativeReaderHost.ts')
   return module
 }

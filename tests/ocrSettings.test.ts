@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DEFAULT_SETTINGS, normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { DEFAULT_SETTINGS, normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 import { isOcrEnginePreference, normalizeOcrScale } from '../src/shared/types.ts'
 
 /**

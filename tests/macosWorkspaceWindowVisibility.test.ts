@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { ALL_WORKSPACES_VISIBILITY_OPTIONS } from '../src/main/windowWorkspaceVisibility.ts'
+import { readWebReaderSource } from './helpers/webReaderSource.ts'
+import { ALL_WORKSPACES_VISIBILITY_OPTIONS } from '../src/main/contexts/platform/infrastructure/windowWorkspaceVisibility.ts'
 
 /**
  * 列出主进程源码文件，用于扫描所有跨工作区窗口的创建点。
@@ -10,9 +11,31 @@ import { ALL_WORKSPACES_VISIBILITY_OPTIONS } from '../src/main/windowWorkspaceVi
  * @author zhenghq
  */
 function listMainSourceFiles(): string[] {
-  return readdirSync('src/main')
-    .filter((file) => file.endsWith('.ts'))
-    .map((file) => join('src/main', file))
+  const files: string[] = []
+  for (const entry of readdirSync('src/main', { withFileTypes: true })) {
+    if (entry.isDirectory() && entry.name !== 'node_modules') {
+      for (const file of listMainSourceFilesIn(join('src/main', entry.name))) files.push(file)
+    } else if (entry.name.endsWith('.ts')) {
+      files.push(join('src/main', entry.name))
+    }
+  }
+  return files
+}
+
+/**
+ * 递归列出主进程子目录中的源码文件。
+ * @param directory 待扫描目录。
+ * @returns 子目录源码文件的相对路径列表。
+ * @author zhenghq
+ */
+function listMainSourceFilesIn(directory: string): string[] {
+  const files: string[] = []
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name)
+    if (entry.isDirectory()) files.push(...listMainSourceFilesIn(path))
+    else if (entry.name.endsWith('.ts')) files.push(path)
+  }
+  return files
 }
 
 /**
@@ -40,7 +63,7 @@ test('macOS 跨工作区窗口必须跳过会隐藏窗口与 Dock 图标的进�
     skipTransformProcessType: true
   })
 
-  const optionSource = readFileSync('src/main/windowWorkspaceVisibility.ts', 'utf8')
+  const optionSource = readFileSync('src/main/contexts/platform/infrastructure/windowWorkspaceVisibility.ts', 'utf8')
   assert.doesNotMatch(optionSource, /from 'electron'/u)
   assert.match(optionSource, /skipTransformProcessType:\s*true/u)
 })
@@ -71,7 +94,7 @@ test('所有 setVisibleOnAllWorkspaces 调用都应复用统一选项', () => {
     )
     assert.match(
       source,
-      /from '\.\/windowWorkspaceVisibility'/u,
+      /from '(?:\.\/|(?:\.\.\/)+)(?:platform\/infrastructure\/)?windowWorkspaceVisibility'/u,
       `${file} 应显式导入统一选项`
     )
     assert.doesNotMatch(
@@ -91,13 +114,13 @@ test('所有 setVisibleOnAllWorkspaces 调用都应复用统一选项', () => {
  */
 test('跨桌面浮窗和独立 OCR 结果窗都应跳过进程类型转换', () => {
   const expectations: Array<{ file: string; anchor: string }> = [
-    { file: 'src/main/selectionButton.ts', anchor: "'pop-up-menu'" },
-    { file: 'src/main/popup.ts', anchor: "'floating'" },
-    { file: 'src/main/index.ts', anchor: 'ocrSelectionWin.setAlwaysOnTop' },
-    { file: 'src/main/index.ts', anchor: 'screenshotToastWin.setAlwaysOnTop' },
-    { file: 'src/main/screenshotPinWindow.ts', anchor: "win.setAlwaysOnTop(true, 'floating')" },
-    { file: 'src/main/ocrResultWindow.ts', anchor: "win.setAlwaysOnTop(alwaysOnTop, 'screen-saver', topOffset)" },
-    { file: 'src/main/subtitleWindow.ts', anchor: "created.setAlwaysOnTop(true, 'floating')" }
+    { file: 'src/main/contexts/selection/application/selectionButton.ts', anchor: "'pop-up-menu'" },
+    { file: 'src/main/contexts/translation/application/popup.ts', anchor: "'floating'" },
+    { file: 'src/main/contexts/ocr/application/ocrSelectionWindow.ts', anchor: 'ocrSelectionWin.setAlwaysOnTop' },
+    { file: 'src/main/contexts/ocr/application/ocrSelectionWindow.ts', anchor: 'screenshotToastWin.setAlwaysOnTop' },
+    { file: 'src/main/contexts/capture/application/screenshotPinWindow.ts', anchor: "win.setAlwaysOnTop(true, 'floating')" },
+    { file: 'src/main/contexts/ocr/application/ocrResultWindow.ts', anchor: "win.setAlwaysOnTop(alwaysOnTop, 'screen-saver', topOffset)" },
+    { file: 'src/main/contexts/subtitle/application/subtitleWindow.ts', anchor: "created.setAlwaysOnTop(true, 'floating')" }
   ]
 
   for (const { file, anchor } of expectations) {
@@ -115,7 +138,7 @@ test('跨桌面浮窗和独立 OCR 结果窗都应跳过进程类型转换', () 
  * @author zhenghq
  */
 test('网页阅读器必须保持普通窗口并留在当前桌面', () => {
-  const source = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+  const source = readWebReaderSource()
   assert.doesNotMatch(
     source,
     /process\.platform\s*===\s*'darwin'\s*\?\s*\{\s*type:\s*'panel'\s*\}/u,

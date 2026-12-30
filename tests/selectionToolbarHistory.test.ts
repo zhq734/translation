@@ -6,11 +6,26 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import test from 'node:test'
-import { createTranslationHistoryController } from '../src/main/translationHistoryController'
-import { createTranslationRequestLifecycle } from '../src/main/translationRequestLifecycle'
+import { createTranslationHistoryController } from '../src/main/contexts/translation/application/translationHistoryController'
+import { createTranslationRequestLifecycle } from '../src/main/contexts/translation/application/translationRequestLifecycle'
 import type { TranslatePayload, TranslationHistoryEntry } from '../src/shared/types'
 
 const ts = createRequire(`${process.cwd()}/package.json`)('typescript')
+
+/**
+ * 从指定源码文件提取顶层函数声明源码。
+ * @param path 源码文件路径。
+ * @param name 函数名。
+ * @returns 去掉导出修饰符的函数声明文本。
+ * @author zhenghq
+ */
+function extractFunctionSource(path: string, name: string): string {
+  const source = readFileSync(path, 'utf8')
+  const ast = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true)
+  const declaration = ast.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === name)
+  assert.ok(declaration, `未找到函数 ${name}：${path}`)
+  return declaration.getText(ast).replace(/^export\s+/u, '')
+}
 
 test('controller.record 返回持久化稳定记录，相同原文不同语言精确关联', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'selection-toolbar-history-'))
@@ -56,15 +71,14 @@ test('controller.record 存储异常仅告警并返回 null', async () => {
 })
 
 test('弹窗真实关闭开始回调先取消翻译请求并保留既有窗口焦点生命周期', async () => {
-  const { createTranslationRequestLifecycle } = await import('../src/main/translationRequestLifecycle')
+  const { createTranslationRequestLifecycle } = await import('../src/main/contexts/translation/application/translationRequestLifecycle')
   const lifecycle = createTranslationRequestLifecycle()
   const request = lifecycle.begin()
   const order: string[] = []
-  const source = readFileSync('src/main/index.ts', 'utf8')
-  const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
-  const declaration = ast.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === 'handlePopupCloseStart')
-  assert.ok(declaration)
-  const code = ts.transpileModule(declaration.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const code = ts.transpileModule(
+    extractFunctionSource('src/main/contexts/settings/application/settingsWindowLifecycle.ts', 'handlePopupCloseStart'),
+    { compilerOptions: { target: ts.ScriptTarget.ES2022 } }
+  ).outputText
   runInNewContext(`${code}; handlePopupCloseStart(7)`, {
     translationRequestLifecycle: lifecycle,
     handlePopupInternalWindowTransition: () => { assert.equal(request.signal.aborted, true); order.push('transition') },
@@ -82,13 +96,10 @@ test('弹窗真实关闭开始回调先取消翻译请求并保留既有窗口�
  * @author zhenghq
  */
 function createHarness(record: (...args: any[]) => Promise<unknown>, translation = '你好') {
-  const source = readFileSync('src/main/index.ts', 'utf8')
-  const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
-  const declaration = ast.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === 'translateText')
-  const clearDeclaration = ast.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === 'clearSelectionTranslation')
-  assert.ok(declaration)
-  assert.ok(clearDeclaration)
-  const code = ts.transpileModule(`${declaration.getText(ast)}\n${clearDeclaration.getText(ast)}`, {
+  const code = ts.transpileModule([
+    extractFunctionSource('src/main/contexts/translation/application/translationFlow.ts', 'translateText'),
+    extractFunctionSource('src/main/contexts/selection/application/selectionActionFlow.ts', 'clearSelectionTranslation')
+  ].join('\n'), {
     compilerOptions: { target: ts.ScriptTarget.ES2022 }
   }).outputText
   const shown: TranslatePayload[] = []
@@ -221,11 +232,10 @@ test('新请求先完成、旧历史后返回时只关联新请求的历史 ID',
 
 test('真实翻译入口在新请求和关闭弹窗时 abort 在途运行时请求', async () => {
   let firstSignal: AbortSignal | undefined
-  const source = readFileSync('src/main/index.ts', 'utf8')
-  const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
-  const declaration = ast.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === 'translateText')
-  assert.ok(declaration)
-  const code = ts.transpileModule(declaration.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const code = ts.transpileModule(
+    extractFunctionSource('src/main/contexts/translation/application/translationFlow.ts', 'translateText'),
+    { compilerOptions: { target: ts.ScriptTarget.ES2022 } }
+  ).outputText
   const lifecycle = createTranslationRequestLifecycle()
   const harness = runInNewContext(`let latestTranslationRequest=0; let latestTranslationOrigin='selection'; ${code}; ({translateText})`, {
     applicationServicesGate: { isReady: () => true }, getSettings: () => ({ sourceLang: 'EN', targetLang: 'ZH', autoHideMs: 0 }),

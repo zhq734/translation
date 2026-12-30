@@ -4,7 +4,7 @@ import {
   buildWebIncrementalCollectorDrainScript,
   buildWebIncrementalCollectorStartScript,
   buildWebTextExtractionScript
-} from '../src/main/webTextExtractionScript.ts'
+} from '../src/main/contexts/webReader/infrastructure/webTextExtractionScript.ts'
 
 test('增量收集器应收集新增图片候选并去重', () => {
   const start = buildWebIncrementalCollectorStartScript(300)

@@ -11,9 +11,9 @@ import {
   type DisplayInfo,
   type ScreenCaptureDeps,
   type ScreenSource
-} from '../src/main/screenCapture.ts'
-import { encodePng } from '../src/main/pngCodec.ts'
-import type { RgbaImage } from '../src/shared/imagePreprocess.ts'
+} from '../src/main/contexts/capture/infrastructure/screenCapture.ts'
+import { encodePng } from '../src/main/contexts/core/infrastructure/pngCodec.ts'
+import type { RgbaImage } from '../src/shared/contexts/ocr/domain/imagePreprocess.ts'
 
 const display = { id: 7, bounds: { x: 0, y: 0, width: 1000, height: 800 }, scaleFactor: 2 } satisfies DisplayInfo
 

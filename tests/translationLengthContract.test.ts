@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { TranslationRuntime } from '../src/main/translate.ts'
-import { normalizeSettings } from '../src/shared/settingsDefaults.ts'
-import { splitText } from '../src/shared/webBlockSplitter.ts'
+import { normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
+import { splitText } from '../src/shared/contexts/webReader/domain/webBlockSplitter.ts'
 
 const settings = normalizeSettings({
   biliIndexTranslateEnabled: false,

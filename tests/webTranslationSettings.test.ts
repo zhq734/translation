@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULT_SETTINGS, SETTINGS_SCHEMA_VERSION, normalizeSettings } from '../src/shared/settingsDefaults'
+import { DEFAULT_SETTINGS, SETTINGS_SCHEMA_VERSION, normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults'
 
 test('网页翻译设置应提供安全默认值并升级设置版本', () => {
   assert.equal(SETTINGS_SCHEMA_VERSION, 30)

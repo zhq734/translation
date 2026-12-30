@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DeepLxConfigurationService } from '../src/main/deepLxConfig.ts'
-import { normalizeSettings, SETTINGS_SCHEMA_VERSION } from '../src/shared/settingsDefaults.ts'
+import { DeepLxConfigurationService } from '../src/main/contexts/ai/infrastructure/deepLxConfig.ts'
+import { normalizeSettings, SETTINGS_SCHEMA_VERSION } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 import type { Settings } from '../src/shared/types.ts'
 
 test('DeepLX 设置迁移应保留多地址且不包含 Token 状态', () => {

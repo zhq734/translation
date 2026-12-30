@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
-import { createOcrResultWindowManager } from '../ocrResultWindow'
-import { validateAnnotatedExportPayload } from '../screenshotExportPayload'
-import type { ScreenshotPinWindowManager } from '../screenshotPinWindow'
+import { createOcrResultWindowManager } from '../contexts/ocr/application/ocrResultWindow'
+import { validateAnnotatedExportPayload } from '../contexts/capture/application/screenshotExportPayload'
+import type { ScreenshotPinWindowManager } from '../contexts/capture/application/screenshotPinWindow'
 import type {
   ScreenshotExportImageRequest,
   ScreenshotOcrActionRequest,

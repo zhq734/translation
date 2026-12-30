@@ -1,16 +1,17 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { recognizeAdaptiveOcr } from '../src/main/adaptiveOcr.ts'
-import { OcrDispatcher } from '../src/main/ocrDispatcher.ts'
-import { createLazyPaddleEngine } from '../src/main/optionalPaddleOcr.ts'
-import { adaptComponentWorkerPort, createComponentRpcClient, registerComponentRpcHost } from '../src/main/optionalComponentRpc.ts'
-import { OcrEngineError } from '../src/shared/ocrEngine.ts'
+import { recognizeAdaptiveOcr } from '../src/main/contexts/ocr/application/adaptiveOcr.ts'
+import { OcrDispatcher } from '../src/main/contexts/ocr/application/ocrDispatcher.ts'
+import { createLazyPaddleEngine } from '../src/main/contexts/ocr/infrastructure/optionalPaddleOcr.ts'
+import { adaptComponentWorkerPort, createComponentRpcClient, registerComponentRpcHost } from '../src/main/contexts/core/application/optionalComponentRpc.ts'
+import { OcrEngineError } from '../src/shared/contexts/ocr/domain/ocrEngine.ts'
 
 /** 状态和安装共用发布策略，候选必须标明开发用途；无参数、无返回值。@author zhenghq */
 test('Paddle 设置列表复用下载门禁并展示候选提示', () => {
-  const service = readFileSync('src/main/optionalComponentService.ts', 'utf8')
-  const settings = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const service = readFileSync('src/main/contexts/core/application/optionalComponentService.ts', 'utf8')
+  const settings = readSettingsSource()
   assert.match(service, /manager\.unavailableReason\(id\)/u)
   assert.match(service, /components\.runtimeCandidate/u)
   assert.match(service, /state: unavailable \? 'unavailable'/u)
@@ -85,7 +86,7 @@ test('文档组件 RPC 只允许固定 ID 并返回受控结果', async () => {
 /** 复用真实任务协议路由验证资源请求和结果互不干扰；无参数、无返回值。@author zhenghq */
 test('组件 RPC 经 utility 消息适配器不会触发任务协议错误，释放可结束等待', async () => {
   const { DocumentWorkerHost } = await import('../src/main/documentWorker.ts')
-  const { DocumentWorkerClient } = await import('../src/main/documentWorkerClient.ts')
+  const { DocumentWorkerClient } = await import('../src/main/contexts/document/application/worker/documentWorkerClient.ts')
   const hostListeners = new Set<(value: unknown) => void>()
   const workerListeners = new Set<(value: { data: unknown }) => void>()
   const errors: unknown[] = []
@@ -126,7 +127,7 @@ test('组件 RPC 经 utility 消息适配器不会触发任务协议错误，释
 
 /** 自动识别只检查缓存，显式选择才允许准备下载；无参数、无返回值。@author zhenghq */
 test('自动降级不得授权 Paddle 下载，显式选择可以授权', async () => {
-  const { OcrDispatcher } = await import('../src/main/ocrDispatcher.ts')
+  const { OcrDispatcher } = await import('../src/main/contexts/ocr/application/ocrDispatcher.ts')
   const authorizations: boolean[] = []
   const paddle = createLazyPaddleEngine(async allowDownload => {
     authorizations.push(allowDownload)
@@ -141,7 +142,7 @@ test('自动降级不得授权 Paddle 下载，显式选择可以授权', async 
 
 /** 主/文档共用入口必须先准备运行时，再准备模型，拒绝时不继续；无参数、无返回值。@author zhenghq */
 test('Paddle 整套组件入口不再只下载模型且保留下载授权', async () => {
-  const { createOptionalPaddleEngine } = await import('../src/main/paddleRuntime.ts')
+  const { createOptionalPaddleEngine } = await import('../src/main/contexts/ocr/infrastructure/paddleRuntime.ts')
   const requests: Array<[string, boolean]> = []
   const engine = createOptionalPaddleEngine(async (id, allow) => {
     requests.push([id, allow])

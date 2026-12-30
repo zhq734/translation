@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readSelectionSource } from './helpers/selectionSource.ts'
 import {
   ScreenshotAnnotationController,
   SCREENSHOT_ANNOTATION_LIMITS
@@ -11,7 +12,7 @@ import type {
   ScreenshotTextAnnotation
 } from '../src/shared/types.ts'
 
-const selectionRenderer = readFileSync('src/renderer/src/selection.ts', 'utf8')
+const selectionRenderer = readSelectionSource()
 
 /** 测试用选区（截图窗口内逻辑坐标）。 */
 const selection = { x: 100, y: 100, width: 200, height: 150 }

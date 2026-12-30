@@ -7,7 +7,7 @@ import {
   SubtitleSessionHost,
   type SubtitleSessionChildProcess,
   type SubtitleSidecarEvent
-} from '../src/main/subtitleSession.ts'
+} from '../src/main/contexts/subtitle/application/subtitleSession.ts'
 
 /** 可脚本化的 sidecar 子进程。 */
 interface FakeChild extends EventEmitter, SubtitleSessionChildProcess {

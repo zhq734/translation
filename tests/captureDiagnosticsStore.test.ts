@@ -3,8 +3,8 @@ import test from 'node:test'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CaptureDiagnosticsStore } from '../src/main/captureDiagnostics.ts'
-import { buildCaptureDiagnosticRecord } from '../src/shared/captureDiagnostics.ts'
+import { CaptureDiagnosticsStore } from '../src/main/contexts/capture/application/captureDiagnostics.ts'
+import { buildCaptureDiagnosticRecord } from '../src/shared/contexts/capture/domain/captureDiagnostics.ts'
 
 /**
  * 创建基于临时目录的诊断存储实例。

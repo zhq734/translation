@@ -6,7 +6,7 @@ import {
   loadDocumentPdfFontBytes,
   resetDocumentPdfFontCache,
   resolveDocumentPdfFontPath
-} from '../src/main/documentPdfFont.ts'
+} from '../src/main/contexts/document/infrastructure/pdf/documentPdfFont.ts'
 
 const packageJson = JSON.parse(readFileSync('package.json', 'utf8')) as {
   dependencies: Record<string, string>
@@ -112,9 +112,9 @@ test('PDF 画布依赖必须使用带 Windows ARM64 预编译包的实现', () =
 
 test('PDF 生产运行时必须直接加载 N-API Canvas，避免别名包被 bundler 展开', () => {
   for (const sourcePath of [
-    'src/main/documentPdfRuntime.ts',
-    'src/main/documentPdfParser.ts',
-    'src/main/documentPdfParser.debug.ts'
+    'src/main/contexts/document/infrastructure/pdf/documentPdfRuntime.ts',
+    'src/main/contexts/document/infrastructure/pdf/pdfRuntime.ts',
+    'src/main/contexts/document/infrastructure/pdf/debug/pdfRuntime.ts'
   ]) {
     const source = readFileSync(sourcePath, 'utf8')
     assert.match(source, /@napi-rs\/canvas/u, `${sourcePath} 应直接引用 @napi-rs/canvas`)

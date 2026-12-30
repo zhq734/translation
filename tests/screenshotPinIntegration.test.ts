@@ -1,3 +1,5 @@
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readPreloadSource } from './helpers/preloadSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -10,11 +12,21 @@ import {
 } from '../src/renderer/src/screenshotAnnotation.ts'
 import type { ScreenshotPinCreateRequest, ScreenshotPinInitPayload } from '../src/shared/types.ts'
 import { readMainSource } from './helpers/mainSource.ts'
+import { readSelectionSource } from './helpers/selectionSource.ts'
 
 /** 读取源码文件。 */
 function source(path: string): string {
   if (path === 'src/main/index.ts') {
     return readMainSource()
+  }
+  if (path === 'src/renderer/src/selection.ts') {
+    return readSelectionSource()
+  }
+  if (path === 'src/preload/index.ts') {
+    return readPreloadSource()
+  }
+  if (path === 'src/shared/types.ts') {
+    return readSharedTypesSource()
   }
   return readFileSync(path, 'utf8')
 }
@@ -74,11 +86,11 @@ test('贴图应暴露创建与窗口交互 IPC，并限制发送窗口', () => {
   assert.match(main, /ipcMain\.handle\('ocr-selection:create-pin'/u)
   assert.match(main, /isOcrSelectionSender/u)
   assert.match(main, /isScreenshotPinSender/u)
-  assert.match(main, /MAX_SCREENSHOT_PINS/u)
+  assert.match(source('src/main/contexts/capture/application/screenshotPinWindow.ts'), /MAX_SCREENSHOT_PINS/u)
 })
 
 test('贴图窗口应无边框置顶、支持拖动缩放透明度和右键菜单', () => {
-  const manager = source('src/main/screenshotPinWindow.ts')
+  const manager = source('src/main/contexts/capture/application/screenshotPinWindow.ts')
   assert.match(manager, /frame:\s*false/u)
   assert.match(manager, /transparent:\s*true/u)
   assert.match(manager, /alwaysOnTop:\s*true/u)
@@ -90,7 +102,7 @@ test('贴图窗口应无边框置顶、支持拖动缩放透明度和右键菜�
 })
 
 test('贴图保存失败应捕获异常并显示本地化错误提示', () => {
-  const manager = source('src/main/screenshotPinWindow.ts')
+  const manager = source('src/main/contexts/capture/application/screenshotPinWindow.ts')
   assert.match(manager, /screenshot\.pin\.saveFailed/u)
   assert.match(
     manager,
@@ -99,21 +111,21 @@ test('贴图保存失败应捕获异常并显示本地化错误提示', () => {
 })
 
 test('贴图透明度应只由 Renderer 应用，避免窗口与内容透明度叠加', () => {
-  const manager = source('src/main/screenshotPinWindow.ts')
+  const manager = source('src/main/contexts/capture/application/screenshotPinWindow.ts')
   const renderer = source('src/renderer/src/pin.ts')
   assert.match(renderer, /root\.style\.opacity\s*=\s*String\(payload\.opacity\)/u)
   assert.doesNotMatch(manager, /\.setOpacity\(/u)
 })
 
 test('贴图会话应使用初始适配倍率，避免大图首次缩放跳变', () => {
-  const manager = source('src/main/screenshotPinWindow.ts')
+  const manager = source('src/main/contexts/capture/application/screenshotPinWindow.ts')
   assert.match(manager, /const initialView = computePinInitialView\(/u)
   assert.match(manager, /scale:\s*initialView\.scale/u)
 })
 
 /** 校验贴图窗口按选区逻辑尺寸而非 PNG 像素尺寸适配；无返回值。@author zhenghq */
 test('贴图窗口应使用逻辑尺寸适配', () => {
-  const manager = source('src/main/screenshotPinWindow.ts')
+  const manager = source('src/main/contexts/capture/application/screenshotPinWindow.ts')
   assert.match(manager, /width:\s*request\.displayWidth,\s*height:\s*request\.displayHeight/u)
   assert.match(manager, /computePinInitialView\(/u)
   assert.doesNotMatch(
@@ -143,10 +155,12 @@ test('普通和带标注截图均应打包为贴图，保留逻辑尺寸并避�
     const drawAnnotations = mock.fn<(...args: unknown[]) => void>()
     const click = runInNewContext(program, {
       Uint8Array,
-      currentRect: bounds,
-      ocrSnapshotLoadToken: 1,
-      pendingScreenshotRequestId: null,
-      screenshotActionPending: null,
+      selectionState: {
+        currentRect: bounds,
+        ocrSnapshotLoadToken: 1,
+        pendingScreenshotRequestId: null,
+        screenshotActionPending: null
+      },
       annotationController: { annotations },
       hasOcrSnapshotImage: () => true,
       buildScreenshotActionRequest: (action: string) => ({ action, sessionId: 1, requestId: 'pin-1', bounds }),

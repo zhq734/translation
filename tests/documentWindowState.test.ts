@@ -7,7 +7,7 @@ import {
   DOCUMENT_WINDOW_STATE_FILE,
   loadDocumentWindowState,
   saveDocumentWindowState
-} from '../src/main/documentWindowState.ts'
+} from '../src/main/contexts/document/application/documentWindowState.ts'
 
 test('文档窗口状态文件必须使用固定名称且只持久化窗口边界', () => {
   assert.equal(DOCUMENT_WINDOW_STATE_FILE, 'document-workspace-window.json')

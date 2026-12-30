@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { GeminiLiveConfigurationService } from '../src/main/geminiLiveConfig.ts'
+import { GeminiLiveConfigurationService } from '../src/main/contexts/ai/infrastructure/geminiLiveConfig.ts'
 import type { Settings } from '../src/shared/types.ts'
-import { normalizeSettings, SETTINGS_SCHEMA_VERSION } from '../src/shared/settingsDefaults.ts'
+import { normalizeSettings, SETTINGS_SCHEMA_VERSION } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 /**
  * 构造内存态 Gemini Live 配置依赖。

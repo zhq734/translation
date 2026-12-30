@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { parsePaddleRuntimeCatalog } from '../src/main/optionalComponents.ts'
+import { parsePaddleRuntimeCatalog } from '../src/main/contexts/core/application/optionalComponents.ts'
 
 /** 真实构建候选包验证平台闭包和许可不被瘦身丢弃；无参数、无返回值。@author zhenghq */
 test('Paddle 候选包保留 libvips 第三方归属且永远不会自动获准发布', async () => {

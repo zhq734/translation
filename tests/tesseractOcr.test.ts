@@ -14,10 +14,10 @@ import {
   normalizeTesseractLines,
   TesseractOcrEngine,
   type TesseractOcrDeps
-} from '../src/main/tesseractOcr.ts'
-import { setMainMessageTranslator } from '../src/main/messages.ts'
+} from '../src/main/contexts/ocr/infrastructure/tesseractOcr.ts'
+import { setMainMessageTranslator } from '../src/main/contexts/core/application/messages.ts'
 import { createTranslator } from '../src/shared/i18n/index.ts'
-import { OcrEngineError } from '../src/shared/ocrEngine.ts'
+import { OcrEngineError } from '../src/shared/contexts/ocr/domain/ocrEngine.ts'
 import { tForTest } from './helpers/i18n.ts'
 
 setMainMessageTranslator(createTranslator('zh-CN'))
@@ -255,7 +255,7 @@ test('resolveTesseractWorkerPath 应仅对打包应用返回 asar.unpacked 路�
  * @author zhenghq
  */
 test('TesseractOcrEngine 正常识别应返回文本行', async () => {
-  const { TesseractOcrEngine } = await import('../src/main/tesseractOcr.ts')
+  const { TesseractOcrEngine } = await import('../src/main/contexts/ocr/infrastructure/tesseractOcr.ts')
   const engine = new TesseractOcrEngine({
     tessDataPath: '/tmp/tessdata',
     createWorker: async (_lang: string) => ({
@@ -357,7 +357,7 @@ test('TesseractOcrEngine 应请求并返回结构化行框', async () => {
  * @author zhenghq
  */
 test('TesseractOcrEngine 缺少图片应抛出错误', async () => {
-  const { TesseractOcrEngine } = await import('../src/main/tesseractOcr.ts')
+  const { TesseractOcrEngine } = await import('../src/main/contexts/ocr/infrastructure/tesseractOcr.ts')
   const engine = new TesseractOcrEngine({
     tessDataPath: '/tmp/tessdata',
     createWorker: async (_lang: string) => ({
@@ -383,7 +383,7 @@ test('TesseractOcrEngine 缺少图片应抛出错误', async () => {
  * @author zhenghq
  */
 test('TesseractOcrEngine worker terminated 应转换为引擎不可用错误', async () => {
-  const { TesseractOcrEngine } = await import('../src/main/tesseractOcr.ts')
+  const { TesseractOcrEngine } = await import('../src/main/contexts/ocr/infrastructure/tesseractOcr.ts')
   const engine = new TesseractOcrEngine({
     tessDataPath: '/tmp/tessdata',
     createWorker: async (_lang: string) => ({
@@ -412,7 +412,7 @@ test('TesseractOcrEngine worker terminated 应转换为引擎不可用错误', a
  * @author zhenghq
  */
 test('TesseractOcrEngine worker 创建失败后应允许重试', async () => {
-  const { TesseractOcrEngine } = await import('../src/main/tesseractOcr.ts')
+  const { TesseractOcrEngine } = await import('../src/main/contexts/ocr/infrastructure/tesseractOcr.ts')
   let createCount = 0
   const engine = new TesseractOcrEngine({
     tessDataPath: '/tmp/tessdata',
@@ -448,7 +448,7 @@ test('TesseractOcrEngine worker 创建失败后应允许重试', async () => {
  * @author zhenghq
  */
 test('TesseractOcrEngine worker 创建失败应转换为引擎不可用错误', async () => {
-  const { TesseractOcrEngine } = await import('../src/main/tesseractOcr.ts')
+  const { TesseractOcrEngine } = await import('../src/main/contexts/ocr/infrastructure/tesseractOcr.ts')
   const engine = new TesseractOcrEngine({
     tessDataPath: '/tmp/tessdata',
     createWorker: async (_lang: string) => {

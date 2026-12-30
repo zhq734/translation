@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readWebReaderSource } from './helpers/webReaderSource.ts'
+import { readMacForegroundSource } from './helpers/macForegroundSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 
 /**
@@ -18,10 +20,10 @@ function extractFunction(source: string, signature: string): string {
   return source.slice(start, end)
 }
 
-const webReaderSource = readFileSync('src/main/webReaderWindow.ts', 'utf8')
+const webReaderSource = readWebReaderSource()
 const mainSource = readMainSource()
-const windowControlsSource = readFileSync('src/main/windowControls.ts', 'utf8')
-const macForegroundSource = readFileSync('src/main/macForeground.ts', 'utf8')
+const windowControlsSource = readFileSync('src/main/contexts/platform/infrastructure/windowControls.ts', 'utf8')
+const macForegroundSource = readMacForegroundSource()
 
 test('网页翻译关闭前先把 macOS 前台交还给原应用', () => {
   const closeSource = extractFunction(webReaderSource, 'close(): void {')
@@ -52,7 +54,7 @@ test('设置页仍可见时关闭网页翻译不得走应用级隐藏', () => {
 })
 
 test('网页翻译窗口关闭事件统一走交还前台逻辑', () => {
-  const ensureWindowSource = extractFunction(webReaderSource, 'private async ensureWindow(): Promise<void> {')
+  const ensureWindowSource = extractFunction(webReaderSource, 'protected async ensureWindow(): Promise<void> {')
 
   assert.match(
     ensureWindowSource,

@@ -1,7 +1,10 @@
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readPreloadSource } from './helpers/preloadSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 
 /**
  * 读取设置页相关文件。
@@ -12,6 +15,15 @@ import { readMainSource } from './helpers/mainSource.ts'
 function read(path: string): string {
   if (path === 'src/main/index.ts') {
     return readMainSource()
+  }
+  if (path === 'src/renderer/src/settings.ts') {
+    return readSettingsSource()
+  }
+  if (path === 'src/preload/index.ts') {
+    return readPreloadSource()
+  }
+  if (path === 'src/shared/types.ts') {
+    return readSharedTypesSource()
   }
   return readFileSync(path, 'utf8')
 }

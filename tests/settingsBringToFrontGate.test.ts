@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { shouldCompleteSettingsBringToFront } from '../src/main/settingsBringToFrontGate.ts'
+import { shouldCompleteSettingsBringToFront } from '../src/main/contexts/settings/application/settingsBringToFrontGate.ts'
 
 /** 构造一个允许完成置前的空闲状态，供各用例只覆盖目标条件。 */
 const idleState = {

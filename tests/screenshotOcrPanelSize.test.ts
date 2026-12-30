@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { resolveScreenshotOcrPanelAutoSize } from '../src/renderer/src/screenshotOcrPanelSize.ts'
+import { resolveScreenshotOcrPanelAutoSize } from '../src/renderer/src/contexts/screenshot/domain/screenshotOcrPanelSize.ts'
+import { readSelectionSource } from './helpers/selectionSource.ts'
 
-const selectionRenderer = readFileSync('src/renderer/src/selection.ts', 'utf8')
+const selectionRenderer = readSelectionSource()
 const selectionCss = readFileSync('src/renderer/src/selection.css', 'utf8')
 const selectionHtml = readFileSync('src/renderer/selection.html', 'utf8')
 

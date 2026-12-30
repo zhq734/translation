@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { enumerateWindowsScreenshotWindowsInWorker } from '../src/main/screenshotWindowWorkerClient.ts'
+import { enumerateWindowsScreenshotWindowsInWorker } from '../src/main/contexts/capture/infrastructure/screenshotWindowWorkerClient.ts'
 
 /** 校验无响应线程超时退出且不会堵住调用方；无参数，返回异步断言结果。@author zhenghq */
 test('原生窗口线程无响应时终止并回退到拖拽', async () => {

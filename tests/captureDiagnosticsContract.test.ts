@@ -1,3 +1,5 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -21,7 +23,7 @@ test('主进程应注册 capture-diagnostics IPC', () => {
  * @author zhenghq
  */
 test('preload 应暴露 getCaptureDiagnosticsSummary 与 exportCaptureDiagnostics', () => {
-  const source = readFileSync('src/preload/index.ts', 'utf8')
+  const source = readPreloadSource()
   assert.match(source, /getCaptureDiagnosticsSummary/)
   assert.match(source, /exportCaptureDiagnostics/)
   assert.match(source, /ipcRenderer\.invoke\('capture-diagnostics:get-summary'\)/u)
@@ -58,7 +60,7 @@ test('设置页应包含取词诊断卡片与导出按钮', () => {
  * @author zhenghq
  */
 test('诊断字段白名单不应包含文本内容字段', () => {
-  const source = readFileSync('src/shared/captureDiagnostics.ts', 'utf8')
+  const source = readFileSync('src/shared/contexts/capture/domain/captureDiagnostics.ts', 'utf8')
   assert.match(source, /CAPTURE_DIAGNOSTIC_WHITELIST/u)
   assert.doesNotMatch(source, /text|content|selectedText|clipboardData/iu)
 })
@@ -76,7 +78,7 @@ test('取词诊断面板应支持收起与展开', () => {
   assert.match(html, /aria-expanded="true"/u)
   assert.match(html, /id="diagnostics-body"/u)
 
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
   assert.match(source, /diagnostics-toggle/u)
   assert.match(source, /diagnostics-collapsed/u)
   assert.match(source, /aria-expanded/u)

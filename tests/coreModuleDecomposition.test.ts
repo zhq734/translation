@@ -31,9 +31,9 @@ test('主进程入口应按 IPC 领域拆分，避免继续承载全部注册逻
 test('文档工作台入口应按历史、导出和导航职责拆分', () => {
   assert.ok(sourceLineCount('src/renderer/src/document.ts') < 7_000, 'document.ts 应低于 7000 行')
   for (const path of [
-    'src/renderer/src/documentHistoryController.ts',
-    'src/renderer/src/documentNavigationController.ts',
-    'src/renderer/src/documentExportController.ts'
+    'src/renderer/src/contexts/documentWorkspace/application/documentHistoryController.ts',
+    'src/renderer/src/contexts/documentWorkspace/application/documentNavigationController.ts',
+    'src/renderer/src/contexts/documentWorkspace/application/documentExportController.ts'
   ]) {
     assert.equal(existsSync(path), true, `${path} 应存在`)
   }

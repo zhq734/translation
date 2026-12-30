@@ -2,7 +2,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createInstallEventService } from '../src/main/installUpgradeNotification.ts'
+import { createInstallEventService } from '../src/main/contexts/update/application/installUpgradeNotification.ts'
 
 /**
  * 本地调试安装升级通知：使用 mock transporter 打印模拟邮件，不访问真实 SMTP。

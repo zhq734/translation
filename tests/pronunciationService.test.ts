@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PronunciationService } from '../src/main/pronunciationService.ts'
+import { PronunciationService } from '../src/main/contexts/pronunciation/application/pronunciationService.ts'
 
 const helloPayload = [
   {

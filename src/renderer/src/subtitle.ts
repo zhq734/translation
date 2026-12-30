@@ -1,9 +1,9 @@
-import type { RealtimeSubtitleViewModel } from '../../shared/subtitleSession'
+import type { RealtimeSubtitleViewModel } from '../../shared/contexts/subtitle/domain/subtitleSession'
 import type { RealtimeSubtitleDragHitArea } from '../../shared/types'
-import { localizedLanguages } from '../../shared/langs'
-import { StabilizedTextController } from '../../shared/subtitleTextStabilizer'
-import { startLocaleRuntime } from './locale'
-import { startThemeRuntime } from './theme'
+import { localizedLanguages } from '../../shared/contexts/core/domain/langs'
+import { StabilizedTextController } from '../../shared/contexts/subtitle/domain/subtitleTextStabilizer'
+import { startLocaleRuntime } from './contexts/core/infrastructure/locale'
+import { startThemeRuntime } from './contexts/core/infrastructure/theme'
 
 /** 原文停止增长后的稳定等待时间。 */
 const SOURCE_SETTLE_MS = 180

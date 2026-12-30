@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { sanitizeAiTranslation } from '../src/shared/aiTranslationSanitize.ts'
-import { parseAiTranslationResponse } from '../src/main/aiProtocol.ts'
+import { sanitizeAiTranslation } from '../src/shared/contexts/translation/domain/aiTranslationSanitize.ts'
+import { parseAiTranslationResponse } from '../src/main/contexts/ai/infrastructure/aiProtocol.ts'
 
 test('应移除工具调用与其后的调度指令片段，只保留译文', () => {
   const raw = 'search("Auto-reviewer approved codex to run")fast|translate phrase 你好，世界'

@@ -7,14 +7,14 @@ import {
   resolveDocumentImageStackBounds,
   resolveDocumentImageStackMemberOffset,
   setCssPixelPropertyIfChanged
-} from '../src/renderer/src/documentImageStackLayout.ts'
+} from '../src/renderer/src/contexts/documentWorkspace/domain/documentImageStackLayout.ts'
 import {
   createDocumentImageOverlayGroup,
   normalizeImageOverlayLayout,
   resolveDocumentImageOverlayBounds,
   resolveImageOverlayTextMaskColor
-} from '../src/renderer/src/documentImageOverlayLayout.ts'
-import type { DocumentImageBlock, DocumentTextBlock } from '../src/shared/documentTypes.ts'
+} from '../src/renderer/src/contexts/documentWorkspace/domain/documentImageOverlayLayout.ts'
+import type { DocumentImageBlock, DocumentTextBlock } from '../src/shared/contexts/document/domain/documentTypes.ts'
 
 /**
  * 构造叠放测试图片。

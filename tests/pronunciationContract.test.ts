@@ -1,13 +1,16 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
 
 const html = readFileSync('src/renderer/index.html', 'utf8')
-const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+const renderer = readPopupSource()
 const styles = readFileSync('src/renderer/src/style.css', 'utf8')
-const preload = readFileSync('src/preload/index.ts', 'utf8')
-const types = readFileSync('src/shared/types.ts', 'utf8')
+const preload = readPreloadSource()
+const types = readSharedTypesSource()
 const main = readMainSource()
 
 test('原文区应提供朗读原文入口和固定音标卡结构', () => {
@@ -161,7 +164,7 @@ test('雅思词汇应作为本地补充来源且运行时不下载整页词表',
 })
 
 test('主进程外部隐藏弹窗时应通知 Renderer 清理全部发音资源', () => {
-  const popup = readFileSync('src/main/popup.ts', 'utf8')
+  const popup = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
   const hidePopupBlock = popup.match(/export function hidePopup\([\s\S]*?\n\}/u)?.[0] ?? ''
   const hiddenHandler = renderer.match(/function handlePopupHidden\(\): void \{[\s\S]*?\n\}/u)?.[0] ?? ''
 
@@ -175,7 +178,7 @@ test('主进程外部隐藏弹窗时应通知 Renderer 清理全部发音资源'
 })
 
 test('Renderer 主动隐藏弹窗时必须在异步前台交还前广播清理事件', () => {
-  const popup = readFileSync('src/main/popup.ts', 'utf8')
+  const popup = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
   const hidePopupBlock = popup.match(/export function hidePopup\([\s\S]*?\n\}/u)?.[0] ?? ''
   const hideIndex = hidePopupBlock.indexOf('win?.hide()')
   const sendIndex = hidePopupBlock.indexOf("webContents.send('popup:hidden')")

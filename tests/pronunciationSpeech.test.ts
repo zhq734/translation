@@ -1,8 +1,9 @@
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { createPronunciationPlaybackCoordinator } from '../src/renderer/src/pronunciationPlayback.ts'
-import { startPronunciationSpeechFallback } from '../src/renderer/src/pronunciationSpeechFallback.ts'
+import { createPronunciationPlaybackCoordinator } from '../src/renderer/src/contexts/translation/presentation/pronunciationPlayback.ts'
+import { startPronunciationSpeechFallback } from '../src/renderer/src/contexts/translation/presentation/pronunciationSpeechFallback.ts'
 
 test('原文段落、原文单词和译文播放应共享互斥会话', () => {
   const stopped: string[] = []
@@ -52,7 +53,7 @@ test('新翻译应停止旧会话并使迟到回调失效', () => {
 })
 
 test('Renderer 应把三种播放入口接入统一协调器并在关闭时清理', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
 
   assert.match(renderer, /createPronunciationPlaybackCoordinator/u)
   assert.match(renderer, /togglePronunciationPlayback\(['"]translation['"]\)/u)
@@ -63,7 +64,7 @@ test('Renderer 应把三种播放入口接入统一协调器并在关闭时清�
 })
 
 test('Renderer 应在语音自然结束、模式切换和原文变化时清理旧播放会话', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
 
   assert.match(renderer, /function startTranslationPlayback[\s\S]{0,300}startTextPlayback\([^)]*['"]translation['"]/u)
   assert.match(renderer, /finishPronunciationPlayback\(target,\s*lease\)/u)
@@ -76,7 +77,7 @@ test('Renderer 应在语音自然结束、模式切换和原文变化时清理�
 
 /** 验证原文朗读在两种模式下均不读取译文目标语言；无参数、无返回值。@author zhenghq */
 test('原文朗读优先使用当前原文的检测语言，不读取译文目标语言', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
   const sourcePlayback = renderer.match(/function toggleSourcePlayback\(\)[\s\S]*?\n\}/u)?.[0] ?? ''
 
   assert.match(renderer, /selectionOriginalSpeechLanguage\s*=\s*payload\.detectedLang\s*\?\?\s*payload\.sourceLang/u)
@@ -86,7 +87,7 @@ test('原文朗读优先使用当前原文的检测语言，不读取译文目�
 })
 
 test('原文整段朗读应与译文共用 Edge 优先、系统语音兜底的播放策略', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
   const toggleSourcePlayback = renderer.match(/function toggleSourcePlayback\(\)[\s\S]*?\n\}/u)?.[0] ?? ''
 
   assert.match(toggleSourcePlayback, /void startTextPlayback\(/u)
@@ -97,7 +98,7 @@ test('原文整段朗读应与译文共用 Edge 优先、系统语音兜底的�
 })
 
 test('Edge 朗读取消时应结束当前原文或译文播放会话', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
   const startTextPlayback = renderer.match(/async function startTextPlayback[\s\S]*?\n\}/u)?.[0] ?? ''
 
   assert.match(
@@ -107,7 +108,7 @@ test('Edge 朗读取消时应结束当前原文或译文播放会话', () => {
 })
 
 test('原文和译文停止朗读时应共用同一会话失效逻辑', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
   const sourceStop = renderer.match(/if \(target === ['"]source['"]\) \{[\s\S]*?\n\s*\}/u)?.[0] ?? ''
   const stopTextPlayback = renderer.match(/function stopTextPlayback\(\)[\s\S]*?\n\}/u)?.[0] ?? ''
 
@@ -120,7 +121,7 @@ test('原文和译文停止朗读时应共用同一会话失效逻辑', () => {
 })
 
 test('原文和译文启动朗读时应统一解析语言并走同一播放函数', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
   const startTextPlayback = renderer.match(/async function startTextPlayback[\s\S]*?\n\}/u)?.[0] ?? ''
 
   assert.match(renderer, /resolveSpeechLanguage/u)
@@ -349,7 +350,7 @@ test('系统语音启动成功后不得因瞬时 isSpeaking=false 判定失败�
 })
 
 test('Renderer 在系统语音刚启动时不得用瞬时播放状态停止原文或译文会话', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
   const startTranslationPlayback =
     renderer.match(/async function startTranslationPlayback[\s\S]*?\n\}/u)?.[0] ?? ''
   const toggleSourcePlayback = renderer.match(/function toggleSourcePlayback[\s\S]*?\n\}/u)?.[0] ?? ''
@@ -370,7 +371,7 @@ test('Renderer 在系统语音刚启动时不得用瞬时播放状态停止原�
 })
 
 test('Renderer 单词发音必须通过统一兜底函数选择 Edge 或系统语音', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
   const toggleWordPlayback = renderer.match(/async function toggleWordPlayback[\s\S]*?\n\}/u)?.[0] ?? ''
   const playWordAudio = renderer.match(/function playWordAudio[\s\S]*?\n\}/u)?.[0] ?? ''
 
@@ -382,7 +383,7 @@ test('Renderer 单词发音必须通过统一兜底函数选择 Edge 或系统�
 })
 
 test('Renderer 单词词典音频失败后应保留当前音标变体供 TTS 兜底', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
   const toggleWordPlayback = renderer.match(/async function toggleWordPlayback[\s\S]*?\n\}/u)?.[0] ?? ''
   const playWordAudio = renderer.match(/function playWordAudio[\s\S]*?\n\}/u)?.[0] ?? ''
   const fallbackWordSpeech = renderer.match(/async function fallbackWordSpeech[\s\S]*?\n\}/u)?.[0] ?? ''
@@ -394,7 +395,7 @@ test('Renderer 单词词典音频失败后应保留当前音标变体供 TTS 兜
 })
 
 test('Renderer 单词播放应绑定会话有效性，且词典音频失败只兜底一次', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
   const playWordAudio = renderer.match(/function playWordAudio[\s\S]*?\n\}/u)?.[0] ?? ''
 
   assert.match(renderer, /isCurrent:\s*\(\)\s*=>\s*lease\.isCurrent\(\)/u)

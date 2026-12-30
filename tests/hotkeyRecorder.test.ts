@@ -1,9 +1,10 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
-import { formatKeyboardAccelerator } from '../src/shared/keyboardAccelerator'
-import { resolveHotkeyCaptureDelay } from '../src/shared/hotkeyCaptureTiming'
+import { formatKeyboardAccelerator } from '../src/shared/contexts/core/domain/keyboardAccelerator'
+import { resolveHotkeyCaptureDelay } from '../src/shared/contexts/settings/domain/hotkeyCaptureTiming'
 
 test('快捷键录入应把键盘组合转换为 Electron Accelerator', () => {
   assert.equal(
@@ -49,7 +50,7 @@ test('快捷键录入应忽略仅修饰键、重复按键和不支持的按键',
 
 test('设置页应通过按键直接录入翻译与 OCR 快捷键', () => {
   const html = readFileSync('src/renderer/settings.html', 'utf8')
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
 
   assert.match(html, /id="hotkey"[^>]*readonly[^>]*data-hotkey-recorder/u)
   assert.match(html, /id="ocr-hotkey"[^>]*readonly[^>]*data-hotkey-recorder/u)

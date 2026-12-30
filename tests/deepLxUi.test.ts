@@ -1,3 +1,5 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -5,8 +7,8 @@ import { readMainSource } from './helpers/mainSource.ts'
 import { tForTest } from './helpers/i18n.ts'
 
 const html = readFileSync('src/renderer/settings.html', 'utf8')
-const renderer = readFileSync('src/renderer/src/settings.ts', 'utf8')
-const preload = readFileSync('src/preload/index.ts', 'utf8')
+const renderer = readSettingsSource()
+const preload = readPreloadSource()
 const main = readMainSource()
 
 test('DeepLX 设置页应提供多地址说明和保存操作，不提供 Token 配置', () => {

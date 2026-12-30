@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import test from 'node:test'
-import { OptionalComponents, parseComponentCatalog } from '../src/main/optionalComponents.ts'
+import { OptionalComponents, parseComponentCatalog } from '../src/main/contexts/core/application/optionalComponents.ts'
 
 const bytes = Buffer.from('test-model')
 const fixture = {

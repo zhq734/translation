@@ -1,7 +1,10 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
+import { readSelectionSource } from './helpers/selectionSource.ts'
 import {
   findOpeningTagById,
   readAttributeI18nKey,
@@ -9,10 +12,10 @@ import {
 } from './helpers/i18n.ts'
 
 const main = readMainSource()
-const preload = readFileSync('src/preload/index.ts', 'utf8')
-const types = readFileSync('src/shared/types.ts', 'utf8')
+const preload = readPreloadSource()
+const types = readSharedTypesSource()
 const selectionHtml = readFileSync('src/renderer/selection.html', 'utf8')
-const selectionRenderer = readFileSync('src/renderer/src/selection.ts', 'utf8')
+const selectionRenderer = readSelectionSource()
 const selectionCss = readFileSync('src/renderer/src/selection.css', 'utf8')
 const toastHtml = readFileSync('src/renderer/toast.html', 'utf8')
 const toastRenderer = readFileSync('src/renderer/src/toast.ts', 'utf8')
@@ -60,7 +63,7 @@ test('普通划词“译”按钮行为应保持不变', () => {
   assert.match(selectionHtml, /<button[^>]+id="translate"[^>]*>译<\/button>/u)
   assert.match(selectionRenderer, /window\.api\.translateSelection\(\)/u)
   // 普通划词模式下不显示截图动作工具条
-  assert.match(selectionRenderer, /if \(!ocrMode \|\| !currentRect\) return null/u)
+  assert.match(selectionRenderer, /if \(!selectionState\.ocrMode \|\| !selectionState\.currentRect\) return null/u)
 })
 
 /**
@@ -444,9 +447,9 @@ test('复制和保存点击应先显示处理中提示并立即建立重复提�
     const exportIndex = source.indexOf(`await ${exportCall}`)
     assert.ok(pendingIndex >= 0 && pendingIndex < exportIndex, '应在导出前建立动作状态')
     assert.ok(tipIndex >= 0 && tipIndex < exportIndex, '应在导出前显示处理中提示')
-    assert.match(source, /if \(pendingScreenshotRequestId \|\| screenshotActionPending\) return/u)
+    assert.match(source, /if \(selectionState\.pendingScreenshotRequestId \|\| selectionState\.screenshotActionPending\) return/u)
   }
-  assert.match(selectionRenderer, /const exportPending = screenshotActionPending !== null \|\| pendingScreenshotRequestId !== null/u)
+  assert.match(selectionRenderer, /const exportPending = selectionState\.screenshotActionPending !== null \|\| selectionState\.pendingScreenshotRequestId !== null/u)
   assert.match(selectionRenderer, /ocrCopyImageButton\.disabled = blocked \|\| exportPending/u)
   assert.match(selectionRenderer, /ocrSaveImageButton\.disabled = blocked \|\| exportPending/u)
   assert.match(selectionRenderer, /ocrPinImageButton\.disabled = blocked \|\| exportPending/u)

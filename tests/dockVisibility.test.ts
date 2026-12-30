@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { resolveMacOSDockPresentation } from '../src/main/dockVisibility.ts'
+import { resolveMacOSDockPresentation } from '../src/main/contexts/platform/application/dockVisibility.ts'
 
 const windowStates = [
   { settingsOpen: false, webReaderOpen: false, documentWorkspaceOpen: false },

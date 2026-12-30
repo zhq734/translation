@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { restorePaddleOcrUnderlines } from '../src/main/paddleOcrUnderline.ts'
-import { PaddleOcrEngine } from '../src/main/paddleOcr.ts'
-import { decodePng, encodePng } from '../src/main/pngCodec.ts'
-import type { RgbaImage } from '../src/shared/imagePreprocess.ts'
+import { restorePaddleOcrUnderlines } from '../src/main/contexts/ocr/infrastructure/paddleOcrUnderline.ts'
+import { PaddleOcrEngine } from '../src/main/contexts/ocr/infrastructure/paddleOcr.ts'
+import { decodePng, encodePng } from '../src/main/contexts/core/infrastructure/pngCodec.ts'
+import type { RgbaImage } from '../src/shared/contexts/ocr/domain/imagePreprocess.ts'
 
 /**
  * 创建指定尺寸的纯色 RGBA 测试图像。

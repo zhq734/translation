@@ -4,11 +4,11 @@ import {
   buildWebBilingualOperations,
   composeWebBilingualText,
   resolveWebBilingualRenderKind
-} from '../src/shared/webBilingualRender.ts'
+} from '../src/shared/contexts/webReader/domain/webBilingualRender.ts'
 import type {
   ExtractedWebTextBlock,
   ExtractedWebTextUnit
-} from '../src/shared/webPageTranslation.ts'
+} from '../src/shared/contexts/webReader/domain/webPageTranslation.ts'
 
 /**
  * 构造测试用语义块。

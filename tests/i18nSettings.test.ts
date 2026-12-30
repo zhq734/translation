@@ -4,7 +4,7 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_SCHEMA_VERSION,
   normalizeSettings
-} from '../src/shared/settingsDefaults.ts'
+} from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 test('新安装默认跟随系统，schema 升级到 21', () => {
   assert.equal(SETTINGS_SCHEMA_VERSION, 30)

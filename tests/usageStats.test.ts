@@ -3,7 +3,7 @@ import test from 'node:test'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { UsageStatsStore } from '../src/main/usageStats.ts'
+import { UsageStatsStore } from '../src/main/contexts/core/application/usageStats.ts'
 
 /**
  * 创建基于临时目录的统计存储实例。

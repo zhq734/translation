@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { setupSettingsBrandEgg } from '../src/renderer/src/settingsBrandEgg'
+import { setupSettingsBrandEgg } from '../src/renderer/src/contexts/settings/presentation/settingsBrandEgg'
 
 class MotionPreference extends EventTarget {
   matches = false

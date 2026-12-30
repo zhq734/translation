@@ -3,14 +3,14 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type * as PdfJsTypes from 'pdfjs-dist/legacy/build/pdf.js'
-import { configureCapabilityRuntime, loadCapabilityModule } from '../src/main/optionalCapabilityRuntime'
-import { createWorkerPdfAssetParseRunner } from '../src/main/documentApprovedAssetParseWorkerRunner'
+import { configureCapabilityRuntime, loadCapabilityModule } from '../src/main/contexts/core/application/optionalCapabilityRuntime'
+import { createWorkerPdfAssetParseRunner } from '../src/main/contexts/document/application/worker/documentApprovedAssetParseWorkerRunner'
 import { Worker } from 'node:worker_threads'
 import { join } from 'node:path'
 import { parsePdfDocument } from '../src/main/documentPdfParser.ts'
-import { createProductionPdfRasterizer } from '../src/main/documentPdfRuntime.ts'
+import { createProductionPdfRasterizer } from '../src/main/contexts/document/infrastructure/pdf/documentPdfRuntime.ts'
 import { exportDocumentToPdf } from '../src/main/documentPdfExport.ts'
-import type { DocumentImageBlock, DocumentTextBlock } from '../src/shared/documentTypes.ts'
+import type { DocumentImageBlock, DocumentTextBlock } from '../src/shared/contexts/document/domain/documentTypes.ts'
 
 const externalDirectory = process.env['PDF_CAPABILITY_DIRECTORY']
 configureCapabilityRuntime(async () => externalDirectory ?? null, Boolean(externalDirectory))

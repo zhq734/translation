@@ -4,8 +4,8 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_SCHEMA_VERSION,
   normalizeSettings
-} from '../src/shared/settingsDefaults.ts'
-import { TRANSLATION_PROVIDERS, isTranslationProviderAvailable } from '../src/shared/translationProviders.ts'
+} from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
+import { TRANSLATION_PROVIDERS, isTranslationProviderAvailable } from '../src/shared/contexts/translation/domain/translationProviders.ts'
 
 test('Bilibili Index-Translate 设置应默认启用并使用 9B 均衡模型', () => {
   assert.equal(SETTINGS_SCHEMA_VERSION, 30)

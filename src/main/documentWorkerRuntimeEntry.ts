@@ -1,5 +1,5 @@
-import { runDocumentWorkerRuntime } from './documentWorkerRuntime.ts'
-import { startDocumentWorkerProductionEntry } from './documentWorkerProductionEntry.ts'
+import { runDocumentWorkerRuntime } from './contexts/document/application/worker/documentWorkerRuntime.ts'
+import { startDocumentWorkerProductionEntry } from './contexts/document/application/worker/documentWorkerProductionEntry.ts'
 
 /** utility process 父端口；由 Electron 在子进程启动时注入。 */
 const parentPort = process.parentPort

@@ -9,7 +9,7 @@ import {
   normalizeDocumentExportRequest,
   parseDocumentExportProgress,
   type DocumentExportRequest
-} from '../src/shared/documentWorkspace.ts'
+} from '../src/shared/contexts/document/domain/documentWorkspace.ts'
 
 /**
  * 构造一个合法的完整导出请求。

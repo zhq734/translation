@@ -5,10 +5,10 @@ import { readMainSource } from './helpers/mainSource.ts'
 import {
   shouldActivatePopupForCaptureFailure,
   shouldRestoreForegroundBeforeCapture
-} from '../src/shared/popupForeground.ts'
+} from '../src/shared/contexts/popup/domain/popupForeground.ts'
 
 const indexSource = readMainSource()
-const popupSource = readFileSync('src/main/popup.ts', 'utf8')
+const popupSource = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
 
 /**
  * 截取 index.ts 中 showSelectionReadingPopup 的函数体源码。

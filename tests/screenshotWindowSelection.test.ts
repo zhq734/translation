@@ -7,7 +7,7 @@ import {
   reduceScreenshotWindowSelectionState,
   type ScreenshotWindowCandidate,
   type ScreenshotWindowSelectionState
-} from '../src/shared/screenshotWindowSelection'
+} from '../src/shared/contexts/screenshot/domain/screenshotWindowSelection'
 import type { OcrSelectionBeginPayload, OcrSelectionSnapshotPayload } from '../src/shared/types'
 
 const displayBounds = { x: 0, y: 0, width: 500, height: 400 }

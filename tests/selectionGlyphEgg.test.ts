@@ -1,7 +1,9 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { bindSelectionGlyphEgg } from '../src/renderer/src/selectionGlyphEgg'
+import { bindSelectionGlyphEgg } from '../src/renderer/src/contexts/selection/presentation/selectionGlyphEgg'
+import { readSelectionSource } from './helpers/selectionSource.ts'
 
 class SelectionNode extends EventTarget {
   className = ''
@@ -318,8 +320,8 @@ test('炸裂不下压底牌，七块从原位沿四个方向散开，再掉落�
 /** 验证入口保留一次点击直达 IPC，并在真实 OCR 入口显式复位；无参数，无返回值。@author zhenghq */
 test('划词入口保留原有按钮、即时翻译监听和 OCR 生命周期', () => {
   const html = readFileSync('src/renderer/selection.html', 'utf8')
-  const selection = readFileSync('src/renderer/src/selection.ts', 'utf8')
-  const preload = readFileSync('src/preload/index.ts', 'utf8')
+  const selection = readSelectionSource()
+  const preload = readPreloadSource()
   assert.match(html, /<button(?=[^>]+id="translate")(?=[^>]+aria-label=")[^>]*>译<\/button>/u)
   assert.match(selection, /translateButton\.addEventListener\('click', translateSelection\)/u)
   assert.match(selection, /function translateSelection\(\): void \{\s*window\.api\.translateSelection\(\)\s*\}/u)

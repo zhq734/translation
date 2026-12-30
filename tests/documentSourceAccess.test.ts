@@ -6,11 +6,11 @@ import {
   isReadOnlyDocumentTab,
   isRestoredDocumentTab,
   resolveAuthorizedDocumentSourceRequest
-} from '../src/renderer/src/documentSourceAccess.ts'
+} from '../src/renderer/src/contexts/documentWorkspace/infrastructure/documentSourceAccess.ts'
 import {
   RESTORED_DOCUMENT_JOB_ID,
   type DocumentWorkspaceTab
-} from '../src/renderer/src/documentUiModel.ts'
+} from '../src/renderer/src/contexts/documentWorkspace/domain/documentUiModel.ts'
 
 const SOURCE_SHA256 = 'a'.repeat(64)
 

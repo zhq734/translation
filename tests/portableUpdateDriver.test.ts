@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test, { afterEach } from 'node:test'
 import { runInNewContext } from 'node:vm'
-import { PortableUpdateDriver, PORTABLE_RELEASE_URL } from '../src/main/portableUpdateDriver.ts'
+import { PortableUpdateDriver, PORTABLE_RELEASE_URL } from '../src/main/contexts/update/application/portableUpdateDriver.ts'
 import { UpdateManager } from '../src/main/updateManager.ts'
-import { getMainMessageTranslator, resetMainMessageTranslator, setMainMessageTranslator } from '../src/main/messages.ts'
+import { getMainMessageTranslator, resetMainMessageTranslator, setMainMessageTranslator } from '../src/main/contexts/core/application/messages.ts'
 import { createTranslator } from '../src/shared/i18n/index.ts'
 import type { UpdateStatus } from '../src/shared/types.ts'
 
@@ -50,7 +50,7 @@ async function factoryFixture(packaged = true, online = true) {
     return new Response(JSON.stringify(release('1.1.0', 'arm64')))
   }
   const exports: { createPortableUpdateManager?: (callback: (status: UpdateStatus) => void) => Promise<UpdateManager> } = {}
-  const code = ts.transpileModule(readFileSync('src/main/portableUpdater.ts', 'utf8'), {
+  const code = ts.transpileModule(readFileSync('src/main/contexts/update/application/portableUpdater.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText
   runInNewContext(code, {
@@ -62,10 +62,10 @@ async function factoryFixture(packaged = true, online = true) {
         net: { isOnline: () => online },
         shell: { openExternal: async (url: string) => { opened.push(url) } }
       }
-      if (id === './network') return { translationFetch: fetch }
-      if (id === './updateManager') return { UpdateManager }
+      if (id === '../../core/infrastructure/network') return { translationFetch: fetch }
+      if (id === '../../../updateManager') return { UpdateManager }
       if (id === './portableUpdateDriver') return { PortableUpdateDriver, PORTABLE_RELEASE_URL }
-      if (id === './messages') return { getMainMessageTranslator }
+      if (id === '../../core/application/messages') return { getMainMessageTranslator }
       throw new Error(`禁止便携工厂加载非契约模块：${id}`)
     }
   })
@@ -194,7 +194,7 @@ for (const [packaged, online] of [[false, true], [true, false]]) {
 }
 
 test('便携驱动和工厂不引入自动安装、文件下载或命令执行依赖', () => {
-  for (const file of ['src/main/portableUpdateDriver.ts', 'src/main/portableUpdater.ts']) {
+  for (const file of ['src/main/contexts/update/application/portableUpdateDriver.ts', 'src/main/contexts/update/application/portableUpdater.ts']) {
     const source = readFileSync(file, 'utf8')
     assert.doesNotMatch(source, /(?:from\s*|import\s*\(|require\s*\()['"](?:electron-updater|\.\/updater|node:child_process|node:fs)['"]/u)
     assert.doesNotMatch(source, /downloadURL|openPath|quitAndInstall/u)

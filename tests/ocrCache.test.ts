@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildOcrCacheKey, OcrResultCache } from '../src/main/ocrCache.ts'
+import { buildOcrCacheKey, OcrResultCache } from '../src/main/contexts/ocr/infrastructure/ocrCache.ts'
 import type { OcrEngineId } from '../src/shared/types.ts'
 
 const bytesA = new TextEncoder().encode('png-bytes-a')

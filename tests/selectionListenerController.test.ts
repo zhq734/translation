@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { SelectionListenerController } from '../src/main/selectionListenerController.ts'
+import { SelectionListenerController } from '../src/main/contexts/selection/application/selectionListenerController.ts'
 
 interface ListenerHarness {
   controller: SelectionListenerController

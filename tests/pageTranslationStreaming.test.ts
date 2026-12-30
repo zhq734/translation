@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { ExtractedWebTextUnit } from '../src/shared/webPageTranslation.ts'
+import type { ExtractedWebTextUnit } from '../src/shared/contexts/webReader/domain/webPageTranslation.ts'
 import {
   PageTranslationCoordinator,
   type PageTranslationJob,
   type PageTranslationProgress
-} from '../src/main/pageTranslationCoordinator.ts'
+} from '../src/main/contexts/webReader/application/pageTranslationCoordinator.ts'
 
 /**
  * 创建流式翻译测试文本单元。

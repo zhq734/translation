@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createThrottledScheduler } from '../src/shared/throttledScheduler.ts'
+import { createThrottledScheduler } from '../src/shared/contexts/core/domain/throttledScheduler.ts'
 
 /**
  * 创建可手动推进的假定时器，用于验证节流调度在连续请求下的触发节奏。

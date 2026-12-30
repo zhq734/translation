@@ -11,7 +11,7 @@ import {
   resolveDiagnosticReason,
   type CaptureDiagnosticRecord,
   type DiagnosticDayBucket
-} from '../src/shared/captureDiagnostics.ts'
+} from '../src/shared/contexts/capture/domain/captureDiagnostics.ts'
 
 /**
  * 校验前台应用标识被 trim 并转换为小写。

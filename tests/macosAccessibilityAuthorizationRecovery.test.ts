@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 
 /**
@@ -18,7 +19,7 @@ function extractFunction(source: string, signature: string): string {
   return source.slice(start, end)
 }
 
-const captureSource = readFileSync('src/main/capture.ts', 'utf8')
+const captureSource = readCaptureSourceText()
 const mainSource = readMainSource()
 
 test('辅助功能权限检查必须支持无提示轮询', () => {

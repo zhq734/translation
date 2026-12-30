@@ -1,3 +1,5 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -5,7 +7,7 @@ import { readMainSource } from './helpers/mainSource.ts'
 import {
   resolvePronunciationInteractionTransition,
   shouldSchedulePopupHide
-} from '../src/main/popupAutoHideState.ts'
+} from '../src/main/contexts/translation/application/popupAutoHideState.ts'
 
 test('音标交互期间应暂停自动隐藏且不改变固定语义', () => {
   assert.equal(shouldSchedulePopupHide({
@@ -31,10 +33,10 @@ test('音标交互期间应暂停自动隐藏且不改变固定语义', () => {
 })
 
 test('主进程应提供独立发音交互状态并复用自动隐藏判定', () => {
-  const popup = readFileSync('src/main/popup.ts', 'utf8')
+  const popup = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
   const main = readMainSource()
-  const preload = readFileSync('src/preload/index.ts', 'utf8')
-  const types = readFileSync('src/shared/types.ts', 'utf8')
+  const preload = readPreloadSource()
+  const types = readSharedTypesSource()
 
   assert.match(popup, /export function setPronunciationInteraction/u)
   assert.match(popup, /shouldSchedulePopupHide\(/u)
@@ -53,14 +55,14 @@ test('重复上报相同音标交互状态不应重置自动隐藏计时', () =>
 })
 
 test('弹窗被外部关闭时应清理音标交互状态，避免下次显示跳过自动隐藏', () => {
-  const popup = readFileSync('src/main/popup.ts', 'utf8')
+  const popup = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
   const hidePopup = popup.match(/export function hidePopup\([\s\S]*?\n\}/u)?.[0] ?? ''
 
   assert.match(hidePopup, /pronunciationInteractionActive\s*=\s*false/u)
 })
 
 test('弹窗被外部隐藏时应取消所有未完成的音标查询和音频下载', () => {
-  const popup = readFileSync('src/main/popup.ts', 'utf8')
+  const popup = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
   const main = readMainSource()
   const hidePopupBlock = popup.match(/export function hidePopup\([\s\S]*?\n\}/u)?.[0] ?? ''
 

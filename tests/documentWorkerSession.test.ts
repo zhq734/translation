@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
-import type { DocumentWorkerProcess } from '../src/main/documentWorkerClient.ts'
+import type { DocumentWorkerProcess } from '../src/main/contexts/document/application/worker/documentWorkerClient.ts'
 import {
   DocumentWorkerSession,
   type DocumentWorkerSessionDependencies
 } from '../src/main/documentWorkerSession.ts'
-import type { DocumentWorkerStartOptions } from '../src/main/documentWorkerProductionEntry.ts'
-import { evaluateDocumentCompletion } from '../src/shared/documentCompletion.ts'
-import type { DocumentLanguagePair } from '../src/shared/documentLanguageDirection.ts'
-import type { DocumentModel } from '../src/shared/documentTypes.ts'
+import type { DocumentWorkerStartOptions } from '../src/main/contexts/document/application/worker/documentWorkerProductionEntry.ts'
+import { evaluateDocumentCompletion } from '../src/shared/contexts/document/domain/documentCompletion.ts'
+import type { DocumentLanguagePair } from '../src/shared/contexts/document/domain/documentLanguageDirection.ts'
+import type { DocumentModel } from '../src/shared/contexts/document/domain/documentTypes.ts'
 import {
   createDocumentWorkerAssetRequestMessage,
   createDocumentWorkerAssetResultMessage,
@@ -23,8 +23,8 @@ import {
 import type {
   DocumentWorkspaceSnapshot,
   DocumentWorkspaceTranslationUpdate
-} from '../src/shared/documentWorkspace.ts'
-import type { DocumentTranslationCacheEntry } from '../src/shared/documentTranslation.ts'
+} from '../src/shared/contexts/document/domain/documentWorkspace.ts'
+import type { DocumentTranslationCacheEntry } from '../src/shared/contexts/document/domain/documentTranslation.ts'
 
 /**
  * 创建 utility process 替身并记录生命周期。
@@ -390,7 +390,7 @@ test('构建必须把 utility process 入口输出为显式 CommonJS .cjs', asyn
 })
 
 test('session 构建为 chunks 子文件时必须从上一级解析 worker 入口', async () => {
-  const source = await readFile('src/main/documentWorkerSession.ts', 'utf8')
+  const source = await readFile('src/main/contexts/document/application/worker/documentWorkerSession.ts', 'utf8')
 
   assert.match(
     source,

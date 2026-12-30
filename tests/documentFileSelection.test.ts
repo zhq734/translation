@@ -1,3 +1,4 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readDocumentSource } from './helpers/documentSource.ts'
@@ -7,7 +8,7 @@ import {
   DOCUMENT_MAX_FILE_BYTES,
   getDocumentZipCentralDirectoryRange,
   validateDocumentFile
-} from '../src/shared/documentFormat.ts'
+} from '../src/shared/contexts/document/domain/documentFormat.ts'
 import type { DocumentFileSelectionResult } from '../src/shared/types.ts'
 
 /**
@@ -199,7 +200,7 @@ test('文件选择 API 与拖放预检必须复用同一校验函数', async () 
   const { readFileSync } = await import('node:fs')
   const main = readMainSource()
   const renderer = readDocumentSource()
-  const preload = readFileSync('src/preload/index.ts', 'utf8')
+  const preload = readPreloadSource()
 
   assert.match(main, /validateDocumentFile\(/u)
   assert.match(main, /DOCUMENT_MAX_FILE_BYTES/u)

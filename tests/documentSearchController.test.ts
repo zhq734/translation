@@ -4,7 +4,7 @@ import test from 'node:test'
 import {
   normalizeDocumentSearchQuery,
   resolveDocumentSearchStep
-} from '../src/renderer/src/documentSearchController.ts'
+} from '../src/renderer/src/contexts/documentWorkspace/application/documentSearchController.ts'
 
 test('正文检索必须规范化空白查询并循环计算上一项与下一项', () => {
   assert.equal(normalizeDocumentSearchQuery('  合同  '), '合同')
@@ -16,7 +16,7 @@ test('正文检索必须规范化空白查询并循环计算上一项与下一�
 })
 
 test('正文检索控制器必须同时遍历双栏、循环导航并保持流式重绘后的结果', () => {
-  const source = readFileSync('src/renderer/src/documentSearchController.ts', 'utf8')
+  const source = readFileSync('src/renderer/src/contexts/documentWorkspace/application/documentSearchController.ts', 'utf8')
 
   assert.match(source, /getSourceContent\(\): HTMLElement/u)
   assert.match(source, /getTranslationContent\(\): HTMLElement/u)
@@ -35,7 +35,7 @@ test('正文检索控制器必须同时遍历双栏、循环导航并保持流�
 })
 
 test('正文检索必须分别遍历原文与译文栏，不跨栏去重', () => {
-  const source = readFileSync('src/renderer/src/documentSearchController.ts', 'utf8')
+  const source = readFileSync('src/renderer/src/contexts/documentWorkspace/application/documentSearchController.ts', 'utf8')
 
   assert.match(
     source,

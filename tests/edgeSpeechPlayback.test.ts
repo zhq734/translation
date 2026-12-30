@@ -5,7 +5,7 @@ import {
   type EdgeAudioBufferLike,
   type EdgeAudioContextLike,
   type EdgeAudioLike
-} from '../src/renderer/src/edgeSpeechPlayback.ts'
+} from '../src/renderer/src/contexts/translation/application/edgeSpeechPlayback.ts'
 import { zhMessage } from './helpers/i18n.ts'
 
 class FakeAudio implements EdgeAudioLike {

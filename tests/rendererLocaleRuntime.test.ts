@@ -4,9 +4,9 @@ import {
   applyStaticTranslations,
   startLocaleRuntime,
   type LocaleRuntime
-} from '../src/renderer/src/locale.ts'
+} from '../src/renderer/src/contexts/core/infrastructure/locale.ts'
 import type { Api, Settings } from '../src/shared/types.ts'
-import { DEFAULT_SETTINGS } from '../src/shared/settingsDefaults.ts'
+import { DEFAULT_SETTINGS } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 type SettingsListener = (settings: Settings) => void
 

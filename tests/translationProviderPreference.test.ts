@@ -1,3 +1,4 @@
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -7,7 +8,7 @@ import {
   tForTest
 } from './helpers/i18n.ts'
 import { TranslationRuntime } from '../src/main/translate.ts'
-import { SETTINGS_SCHEMA_VERSION, normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { SETTINGS_SCHEMA_VERSION, normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 /**
  * 创建 JSON 响应，供翻译通道优先级测试使用。
@@ -162,7 +163,7 @@ test('首选 API 熔断恢复后相同文本应重新尝试首选项，而不是
 
 test('悬浮窗底部应提供翻译 API 下拉框，并在切换后持久化和重新翻译', () => {
   const html = readFileSync('src/renderer/index.html', 'utf8')
-  const source = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const source = readPopupSource()
   const css = readFileSync('src/renderer/src/style.css', 'utf8')
 
   const providerSelect = findOpeningTagById(html, 'translation-provider')

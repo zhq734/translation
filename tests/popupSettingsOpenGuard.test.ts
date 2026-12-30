@@ -1,12 +1,15 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readWebReaderSource } from './helpers/webReaderSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 
-const popupSource = readFileSync('src/main/popup.ts', 'utf8')
+const popupSource = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
 const indexSource = readMainSource()
-const preloadSource = readFileSync('src/preload/index.ts', 'utf8')
-const settingsRendererSource = readFileSync('src/renderer/src/settings.ts', 'utf8')
+const preloadSource = readPreloadSource()
+const settingsRendererSource = readSettingsSource()
 
 /**
  * 截取源码中指定函数的完整片段。
@@ -576,8 +579,8 @@ test('连续第二次打开设置页或阅读器时，打开动作完成后仍�
 })
 
 test('网页阅读器关闭时必须解除弹窗保护', () => {
-  const webReaderSource = readFileSync('src/main/webReaderWindow.ts', 'utf8')
-  const ensureSource = extractFunction(webReaderSource, 'private async ensureWindow()')
+  const webReaderSource = readWebReaderSource()
+  const ensureSource = extractFunction(webReaderSource, 'protected async ensureWindow()')
 
   assert.match(
     webReaderSource,
@@ -597,8 +600,8 @@ test('网页阅读器关闭时必须解除弹窗保护', () => {
 })
 
 test('网页阅读器失焦只有在焦点离开所有自有窗口时才解除弹窗保护', () => {
-  const webReaderSource = readFileSync('src/main/webReaderWindow.ts', 'utf8')
-  const ensureSource = extractFunction(webReaderSource, 'private async ensureWindow()')
+  const webReaderSource = readWebReaderSource()
+  const ensureSource = extractFunction(webReaderSource, 'protected async ensureWindow()')
 
   assert.match(
     ensureSource,

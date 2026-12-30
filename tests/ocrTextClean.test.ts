@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cleanOcrText } from '../src/shared/ocrText.ts'
+import { cleanOcrText } from '../src/shared/contexts/ocr/domain/ocrText.ts'
 
 /**
  * 校验空值与纯空白输入返回空字符串。

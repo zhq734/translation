@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 test('AI 启用、协议、Base URL 或模型变化后规范化快照应反映新配置', () => {
   const base = normalizeSettings({

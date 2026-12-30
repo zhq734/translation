@@ -1,3 +1,5 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -5,6 +7,7 @@ import { resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
 import vm from 'node:vm'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 
 const ts: typeof import('typescript') = createRequire(resolve('package.json'))('typescript')
 
@@ -25,6 +28,15 @@ function originalFunction(path: string, name: string): string {
 
 /** 读取宿主源码配置；参数为项目相对路径，返回 UTF-8 文本。@author zhenghq */
 function source(path: string): string {
+  if (path === 'src/renderer/src/settings.ts') {
+    return readSettingsSource()
+  }
+  if (path === 'src/preload/index.ts') {
+    return readPreloadSource()
+  }
+  if (path === 'src/shared/types.ts') {
+    return readSharedTypesSource()
+  }
   return readFileSync(path, 'utf8')
 }
 

@@ -4,8 +4,8 @@ import {
   createDocumentWorkerProductionDependencies,
   type DocumentWorkerTranslationRpc,
   type DocumentWorkerTranslationRpcRequest
-} from '../src/main/documentWorkerProductionDependencies.ts'
-import type { DocumentModel } from '../src/shared/documentTypes.ts'
+} from '../src/main/contexts/document/application/worker/documentWorkerProductionDependenciesFactory.ts'
+import type { DocumentModel } from '../src/shared/contexts/document/domain/documentTypes.ts'
 
 /**
  * 创建最小生产依赖选项。

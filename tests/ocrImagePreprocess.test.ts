@@ -10,9 +10,9 @@ import {
   preprocessOcrBaselineImageBytes,
   preprocessOcrImageBytes,
   selectAdaptiveOcrFallback
-} from '../src/main/ocrImagePreprocess.ts'
-import { decodePng, encodePng } from '../src/main/pngCodec.ts'
-import { MAX_OCR_PIXELS, type RgbaImage } from '../src/shared/imagePreprocess.ts'
+} from '../src/main/contexts/ocr/infrastructure/ocrImagePreprocess.ts'
+import { decodePng, encodePng } from '../src/main/contexts/core/infrastructure/pngCodec.ts'
+import { MAX_OCR_PIXELS, type RgbaImage } from '../src/shared/contexts/ocr/domain/imagePreprocess.ts'
 
 /** 文档扫描页测试使用的非通用预算尺寸。 */
 const DOCUMENT_SCAN_WIDTH = 1600

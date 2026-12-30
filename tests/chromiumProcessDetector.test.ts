@@ -4,7 +4,7 @@ import {
   CHROMIUM_PROCESS_DETECTION_TIMEOUT_MS,
   createChromiumProcessDetector,
   resolveMacosAppBundlePath
-} from '../src/main/chromiumProcessDetector.ts'
+} from '../src/main/contexts/platform/infrastructure/chromiumProcessDetector.ts'
 
 /**
  * 校验进程探测超时足够短，失败时不会显著拖慢取词兜底。

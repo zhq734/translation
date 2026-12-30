@@ -5,7 +5,7 @@ import {
   buildWebPagePrintCss,
   printWebPageToPdf,
   type WebPagePrintWebContents
-} from '../src/main/webPagePdfExport.ts'
+} from '../src/main/contexts/webReader/infrastructure/webPagePdfExport.ts'
 
 /**
  * 从打印 CSS 中提取并解码水印 SVG，验证浏览器实际收到的图形内容。

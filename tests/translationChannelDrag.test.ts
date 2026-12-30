@@ -1,16 +1,17 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { createContext, runInContext } from 'node:vm'
-import { normalizeSettings } from '../src/shared/settingsDefaults.ts'
-import { getTranslationChannels, isTranslationChannelAvailable, translationChannelLabel } from '../src/shared/translationProviders.ts'
+import { normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
+import { getTranslationChannels, isTranslationChannelAvailable, translationChannelLabel } from '../src/shared/contexts/translation/domain/translationProviders.ts'
 import type { Settings } from '../src/shared/types.ts'
 import { translatorForTest } from './helpers/i18n.ts'
 
 const ts: typeof import('typescript') = createRequire(`${process.cwd()}/package.json`)('typescript')
-const source = ts.createSourceFile('settings.ts', readFileSync('src/renderer/src/settings.ts', 'utf8'), ts.ScriptTarget.Latest, true)
+const source = ts.createSourceFile('settings.ts', readSettingsSource(), ts.ScriptTarget.Latest, true)
 const renderer = source.statements.filter((node) =>
   (ts.isFunctionDeclaration(node) && /TranslationChannel/u.test(node.name?.text ?? ''))
   || (ts.isVariableStatement(node) && node.declarationList.declarations.some(({ name }) => /^translationChannel(?:OrderBusy|Drag|Drop)/u.test(name.getText(source))))

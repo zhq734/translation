@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
-import { applyTheme, resolveThemeMode } from '../src/renderer/src/theme.ts'
+import { applyTheme, resolveThemeMode } from '../src/renderer/src/contexts/core/infrastructure/theme.ts'
 
 const require = createRequire(`${process.cwd()}/package.json`)
 const { parse } = require('postcss') as typeof import('postcss')

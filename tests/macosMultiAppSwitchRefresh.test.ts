@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMacForegroundSource } from './helpers/macForegroundSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 
-const macForegroundSource = readFileSync('src/main/macForeground.ts', 'utf8')
+const macForegroundSource = readMacForegroundSource()
 
 /**
  * 从源码中截取指定函数的函数体。

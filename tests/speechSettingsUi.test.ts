@@ -1,10 +1,11 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { tForTest } from './helpers/i18n.ts'
 
 const html = readFileSync('src/renderer/settings.html', 'utf8')
-const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+const source = readSettingsSource()
 
 test('设置页应提供系统和 Edge 两种语音引擎并默认系统语音', () => {
   assert.match(html, /id="speech-provider"/u)

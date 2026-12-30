@@ -4,7 +4,7 @@ import test from 'node:test'
 import {
   enumerateMacosScreenshotWindows,
   MACOS_SCREENSHOT_WINDOWS_TIMEOUT_MS
-} from '../src/main/macosScreenshotWindows.ts'
+} from '../src/main/contexts/capture/infrastructure/macosScreenshotWindows.ts'
 
 /**
  * 创建截图 helper 的合法候选，边界为全局 DIP 而非截图像素。

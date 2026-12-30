@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { AiTranslationClient, type AiFetch } from '../src/main/aiTranslationClient.ts'
+import { AiTranslationClient, type AiFetch } from '../src/main/contexts/ai/application/aiTranslationClient.ts'
 import {
   MAX_RETRY_AFTER_MS,
   createAiResponseError,
   parseRetryAfterMs
-} from '../src/main/aiErrors.ts'
+} from '../src/main/contexts/ai/infrastructure/aiErrors.ts'
 import type { AiProtocol } from '../src/shared/types.ts'
 import { tForTest } from './helpers/i18n.ts'
 

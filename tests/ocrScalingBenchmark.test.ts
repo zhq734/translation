@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
-import { decodePng } from '../src/main/pngCodec.ts'
+import { decodePng } from '../src/main/contexts/core/infrastructure/pngCodec.ts'
 import {
   calculateCharacterAccuracy,
   normalizeOcrBenchmarkText

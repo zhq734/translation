@@ -1,3 +1,4 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -5,7 +6,7 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_SCHEMA_VERSION,
   normalizeSettings
-} from '../src/shared/settingsDefaults.ts'
+} from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 test('文档翻译设置必须提供安全默认值并升级旧配置', () => {
   assert.equal(SETTINGS_SCHEMA_VERSION, 30)
@@ -53,7 +54,7 @@ test('文档翻译文件大小限制必须限制在 1 MB 到 2 GB', () => {
 
 test('设置页必须提供文档开关、资源限制与缓存保留期控件', () => {
   const html = readFileSync('src/renderer/settings.html', 'utf8')
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
   const zh = readFileSync('src/shared/i18n/catalog.zh-CN.document.ts', 'utf8')
   const en = readFileSync('src/shared/i18n/catalog.en-US.document.ts', 'utf8')
 

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readSelectionSource } from './helpers/selectionSource.ts'
+import { readMainSource } from './helpers/mainSource.ts'
 
-const renderer = readFileSync('src/renderer/src/selection.ts', 'utf8')
-const main = readFileSync('src/main/index.ts', 'utf8')
+const renderer = readSelectionSource()
+const main = readMainSource()
 const html = readFileSync('src/renderer/selection.html', 'utf8')
 const css = readFileSync('src/renderer/src/selection.css', 'utf8')
 

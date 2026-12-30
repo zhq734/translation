@@ -5,7 +5,7 @@ import {
   createMacosScreenCaptureClient,
   resolveMacosScreenCaptureHelperPath,
   type MacosScreenCaptureChildProcess
-} from '../src/main/macosScreenCapture.ts'
+} from '../src/main/contexts/capture/infrastructure/macosScreenCapture.ts'
 
 /**
  * 构造可手动控制 stdout 与生命周期的 helper 子进程替身。

@@ -6,7 +6,7 @@ import {
   resolveWlPasteReadOutcome,
   shouldFallbackAfterWlPaste,
   WL_PASTE_TIMEOUT_MS
-} from '../src/shared/waylandSelection.ts'
+} from '../src/shared/contexts/platform/domain/waylandSelection.ts'
 
 test('XDG_SESSION_TYPE=wayland 时判定为 Wayland 会话', () => {
   assert.equal(isWaylandSession({ XDG_SESSION_TYPE: 'wayland' }), true)

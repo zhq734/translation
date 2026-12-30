@@ -1,11 +1,12 @@
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { DEFAULT_SETTINGS, SETTINGS_SCHEMA_VERSION, normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { DEFAULT_SETTINGS, SETTINGS_SCHEMA_VERSION, normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 import {
   collectShortcutRegistrationStates,
   findShortcutConflict
-} from '../src/main/globalShortcutRegistry.ts'
+} from '../src/main/contexts/platform/application/globalShortcutRegistry.ts'
 
 test('设置默认值应包含快捷 OCR、手动翻译、网页阅读器与文档翻译快捷键', () => {
   assert.equal(SETTINGS_SCHEMA_VERSION, 30)
@@ -163,7 +164,7 @@ test('快捷键修改时应先注销旧注册再注册全部非空快捷键', ()
 
 test('设置页应提供手动翻译、网页阅读器与文档翻译快捷键录入和清除入口', () => {
   const html = readFileSync('src/renderer/settings.html', 'utf8')
-  const source = readFileSync('src/renderer/src/settings.ts', 'utf8')
+  const source = readSettingsSource()
 
   assert.match(html, /id="manual-translation-hotkey"[^>]*readonly[^>]*data-hotkey-recorder/u)
   assert.match(html, /id="web-reader-hotkey"[^>]*readonly[^>]*data-hotkey-recorder/u)

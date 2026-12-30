@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { WhisperConfigurationService } from '../src/main/whisperConfig.ts'
+import { WhisperConfigurationService } from '../src/main/contexts/ai/infrastructure/whisperConfig.ts'
 import type { Settings } from '../src/shared/types.ts'
-import { normalizeSettings } from '../src/shared/settingsDefaults.ts'
+import { normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults.ts'
 
 /** 构造内存态 Whisper 配置依赖。 */
 function createHarness(initial: Settings = normalizeSettings({})) {

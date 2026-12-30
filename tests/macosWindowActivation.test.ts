@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readMacForegroundSource } from './helpers/macForegroundSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 import {
   activateMacosApplicationAndWaitForDeactivation,
@@ -16,10 +17,10 @@ import {
   type MacosWindowActivationResult,
   type MacosWindowActivationDeps,
   type MacosWindowHelperRunResult
-} from '../src/main/macosWindowActivation.ts'
-import type { FrontmostWindowSnapshot, MacosWindowInfo } from '../src/shared/macosWindowSnapshot.ts'
+} from '../src/main/contexts/platform/infrastructure/macosWindowActivation.ts'
+import type { FrontmostWindowSnapshot, MacosWindowInfo } from '../src/shared/contexts/platform/domain/macosWindowSnapshot.ts'
 
-const macForegroundSource = readFileSync('src/main/macForeground.ts', 'utf8')
+const macForegroundSource = readMacForegroundSource()
 
 /**
  * 从源码中截取指定函数的完整片段。
@@ -1459,7 +1460,7 @@ test('弹窗退化收尾不得重复执行 fallback', () => {
  * @author zhenghq
  */
 test('进程级激活 helper 包装应解析原生激活结果', async () => {
-  const source = readFileSync('src/main/macosWindowActivation.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/platform/infrastructure/macosWindowActivation.ts', 'utf8')
   const functionSource = stripComments(
     extractFunction(source, 'export async function activateMacosApplication(')
   )
@@ -1543,7 +1544,7 @@ test('弹窗 AX 已发出但未确认时必须执行进程级兜底', () => {
  */
 test('窗口激活结果应区分已发出动作与确认状态', () => {
   const source = stripComments(
-    readFileSync('src/main/macosWindowActivation.ts', 'utf8')
+    readFileSync('src/main/contexts/platform/infrastructure/macosWindowActivation.ts', 'utf8')
   )
   assert.match(source, /confirmed:\s*boolean/u, '激活结果必须提供确认状态')
 })
@@ -1605,7 +1606,7 @@ test('窗口激活 helper 应接入构建脚本与 mac 打包资源', () => {
  * @author zhenghq
  */
 test('窗口 helper 应为枚举与激活确认分别设置超时', () => {
-  const source = readFileSync('src/main/macosWindowActivation.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/platform/infrastructure/macosWindowActivation.ts', 'utf8')
   assert.match(source, /MACOS_WINDOW_ENUMERATION_TIMEOUT_MS\s*=\s*200/u)
   assert.match(source, /MACOS_WINDOW_ACTIVATION_TIMEOUT_MS\s*=\s*200/u)
   assert.match(
@@ -1746,7 +1747,7 @@ test('窗口 helper 失败应归类为固定原因', () => {
  * @author zhenghq
  */
 test('窗口 helper 失败日志只能输出固定分类', () => {
-  const source = readFileSync('src/main/macosWindowActivation.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/platform/infrastructure/macosWindowActivation.ts', 'utf8')
   const logStart = source.indexOf('function logWindowHelperFailure(')
   const logEnd = source.indexOf('\n}\n', logStart)
   assert.ok(logStart >= 0 && logEnd > logStart, '应存在窗口 helper 失败日志函数')
@@ -1918,8 +1919,8 @@ test('弹窗隐藏后复核必须复用带进程级兜底的恢复入口', () =>
  * @author zhenghq
  */
 test('弹窗隐藏后的前台复核完成时必须恢复设置页焦点候选资格', () => {
-  const source = readFileSync('src/main/macForeground.ts', 'utf8')
-  const popupSource = readFileSync('src/main/popup.ts', 'utf8')
+  const source = readMacForegroundSource()
+  const popupSource = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
   const finishStart = source.indexOf("const finish = (handedBack: boolean")
   const recheckEnd = source.indexOf('}, POST_HIDE_FRONT_RECHECK_DELAY_MS)', finishStart)
   const finishSource = source.slice(finishStart, recheckEnd)

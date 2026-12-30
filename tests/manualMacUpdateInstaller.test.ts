@@ -7,11 +7,11 @@ import test from 'node:test'
 import {
   buildMacOSAutomaticInstallScript,
   createManualMacUpdateService
-} from '../src/main/manualMacUpdate.ts'
+} from '../src/main/contexts/update/application/manualMacUpdate.ts'
 import {
   getUpdateDownloadErrorCode
-} from '../src/main/updateDownloadError.ts'
-import { setMainMessageTranslator } from '../src/main/messages.ts'
+} from '../src/main/contexts/update/application/updateDownloadError.ts'
+import { setMainMessageTranslator } from '../src/main/contexts/core/application/messages.ts'
 import { translatorForTest } from './helpers/i18n.ts'
 
 setMainMessageTranslator(translatorForTest('zh-CN'))

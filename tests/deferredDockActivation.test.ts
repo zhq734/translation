@@ -4,28 +4,33 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
-import { canTreatActivateAsDockLaunch, SelectionInteractionController } from '../src/shared/selectionInteraction.ts'
+import { canTreatActivateAsDockLaunch, SelectionInteractionController } from '../src/shared/contexts/selection/domain/selectionInteraction.ts'
 
 const source = readFileSync('src/main/index.ts', 'utf8')
+const stateSource = readFileSync('src/main/contexts/core/application/mainRuntimeState.ts', 'utf8')
+const lifecycleSource = readFileSync('src/main/contexts/settings/application/settingsWindowLifecycle.ts', 'utf8')
+const traySource = readFileSync('src/main/contexts/platform/application/trayService.ts', 'utf8')
 const ts = createRequire(`${process.cwd()}/package.json`)('typescript')
 
-/** 截取主进程的连续源码；参数为起止锚点，返回包含起点的片段。@author zhenghq */
-function section(start: string, end: string): string {
-  const from = source.indexOf(start)
+/** 截取主进程的连续源码；参数为待截取源码、起止锚点，返回包含起点的片段。@author zhenghq */
+function section(content: string, start: string, end?: string): string {
+  const from = content.indexOf(start)
   assert.ok(from >= 0, `未找到 ${start}`)
-  const to = source.indexOf(end, from)
+  if (!end) return content.slice(from)
+  const to = content.indexOf(end, from)
   assert.ok(to > from, `未找到 ${end}`)
-  return source.slice(from, to)
+  return content.slice(from, to)
 }
 
 const code = ts.transpileModule([
-  section('let selectionActivationSuppressUntil =', 'let latestOcrSnapshot'),
-  section('function isSettingsWindowVisibleForProbe()', 'function handlePopupInternalWindowTransition()'),
-  section('function isSelectionWindowRaiseGuardActive()', '/**\n * 判断一次设置页显式置前'),
-  section('function activateExistingPageOrOpenSettings()', '// ---- 主进程日志层 ----'),
-  section('const gotLock = app.requestSingleInstanceLock()', '/**\n * 统一处理应用启动初始化异常'),
-  section('function cleanupBeforeQuit()', '// 托盘服务不依赖隐藏窗口保活')
-].join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  section(stateSource, 'let selectionActivationSuppressUntil =', 'let latestOcrSnapshot'),
+  section(lifecycleSource, 'function isSettingsWindowVisibleForProbe()', 'function handlePopupInternalWindowTransition()'),
+  section(lifecycleSource, 'function isSelectionWindowRaiseGuardActive()', '/**\n * 判断一次设置页显式置前'),
+  section(lifecycleSource, 'function activateExistingPageOrOpenSettings()'),
+  section(source, 'const gotLock = app.requestSingleInstanceLock()', '/**\n * 统一处理应用启动初始化异常'),
+  section(traySource, 'function cleanupBeforeQuit()'),
+  section(source, "app.on('before-quit', cleanupBeforeQuit)", '// 托盘服务不依赖隐藏窗口保活')
+].join('\n').replace(/^export /gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 
 /** 装载真实 Dock 事件、划词保护和窗口恢复入口；返回可控时钟和事件操作。@author zhenghq */
 function harness() {
@@ -70,7 +75,7 @@ function harness() {
     clearTimeout: (id: number) => { timers.delete(id) }
   }
   const dockModule = { exports: {} as any }
-  runInNewContext(ts.transpileModule(readFileSync('src/main/dockWindowActivation.ts', 'utf8'), {
+  runInNewContext(ts.transpileModule(readFileSync('src/main/contexts/platform/application/dockWindowActivation.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText, {
     module: dockModule, exports: dockModule.exports, Date: context.Date,

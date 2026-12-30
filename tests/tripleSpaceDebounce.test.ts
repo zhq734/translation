@@ -4,13 +4,13 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
-import { observeTripleSpace } from '../src/shared/tripleSpaceTrigger'
+import { observeTripleSpace } from '../src/shared/contexts/selection/domain/tripleSpaceTrigger'
 
 const ts: typeof import('typescript') = createRequire(resolve('package.json'))('typescript')
 
 /** 隔离执行真实键盘入口并使用虚拟时钟；无参数，返回按键、推进时间与回调记录。@author zhenghq */
 function harness() {
-  const source = readFileSync('src/main/autoTrigger.ts', 'utf8')
+  const source = readFileSync('src/main/contexts/translation/application/autoTrigger.ts', 'utf8')
   const ast = ts.createSourceFile('autoTrigger.ts', source, ts.ScriptTarget.Latest, true)
   const methods = ast.statements.filter(node => ts.isFunctionDeclaration(node) &&
     ['onKeyDown', 'resetTripleSpace', 'clearAutoTriggerCallbacks', 'setTripleSpaceCallback'].includes(node.name?.text ?? ''))

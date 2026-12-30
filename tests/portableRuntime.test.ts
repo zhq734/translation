@@ -5,10 +5,10 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { runInNewContext } from 'node:vm'
 import test, { beforeEach } from 'node:test'
-import { setMainMessageTranslator, translateMain } from '../src/main/messages.ts'
+import { setMainMessageTranslator, translateMain } from '../src/main/contexts/core/application/messages.ts'
 import { createTranslator } from '../src/shared/i18n/index.ts'
-import { initializePortableRuntime } from '../src/main/portableRuntime.ts'
-import { resolveAutoLaunchStrategy } from '../src/main/autoLaunch.ts'
+import { initializePortableRuntime } from '../src/main/contexts/core/application/portableRuntime.ts'
+import { resolveAutoLaunchStrategy } from '../src/main/contexts/platform/application/autoLaunch.ts'
 
 const requireFromProject = createRequire(`${process.cwd()}/package.json`)
 const ts = requireFromProject('typescript') as typeof import('typescript')
@@ -20,7 +20,7 @@ const ts = requireFromProject('typescript') as typeof import('typescript')
  * @author zhenghq
  */
 function runtimeWithShortWrite(bytesWritten: number): typeof initializePortableRuntime {
-  const code = ts.transpileModule(readFileSync('src/main/portableRuntime.ts', 'utf8'), {
+  const code = ts.transpileModule(readFileSync('src/main/contexts/core/application/portableRuntime.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText
   const exports: Record<string, unknown> = {}

@@ -4,8 +4,8 @@ import {
   DOCUMENT_IMAGE_STACK_MIN_OVERLAP_RATIO,
   resolveDocumentImageStackContainedTexts,
   resolveDocumentImageStackGroups
-} from '../src/shared/documentImageStacks.ts'
-import type { DocumentImageBlock, DocumentTextBlock } from '../src/shared/documentTypes.ts'
+} from '../src/shared/contexts/document/domain/documentImageStacks.ts'
+import type { DocumentImageBlock, DocumentTextBlock } from '../src/shared/contexts/document/domain/documentTypes.ts'
 
 /**
  * 构造图片区块测试数据。

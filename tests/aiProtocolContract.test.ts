@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildAiTranslationRequest, parseAiTranslationResponse, normalizeAiBaseUrl } from '../src/main/aiProtocol.ts'
+import { buildAiTranslationRequest, parseAiTranslationResponse, normalizeAiBaseUrl } from '../src/main/contexts/ai/infrastructure/aiProtocol.ts'
 import type { AiProtocol } from '../src/shared/types.ts'
 
 /**

@@ -17,7 +17,7 @@ import {
   type DocumentWorkerExecutor,
   type DocumentWorkerProductionDependencies
 } from '../src/main/documentWorker.ts'
-import { DOCUMENT_MODEL_SCHEMA_VERSION, type DocumentModel } from '../src/shared/documentTypes.ts'
+import { DOCUMENT_MODEL_SCHEMA_VERSION, type DocumentModel } from '../src/shared/contexts/document/domain/documentTypes.ts'
 
 /**
  * 创建测试用 worker 请求。

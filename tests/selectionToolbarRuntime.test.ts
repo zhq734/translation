@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
-import { DEFAULT_SETTINGS } from '../src/shared/settingsDefaults'
+import { DEFAULT_SETTINGS } from '../src/shared/contexts/settings/domain/settingsDefaults'
 import type { PronunciationResult, TranslateDeltaPayload, TranslatePayload, TranslationHistoryEntry } from '../src/shared/types'
 
 const require = createRequire(`${process.cwd()}/package.json`)

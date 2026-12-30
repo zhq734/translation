@@ -1,9 +1,10 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { createElectronBridge, type BridgeDependencies, type BridgeListener } from '../src/tauri/electron'
 import { INVOKE_CHANNELS, SEND_CHANNELS, EVENT_CHANNELS } from '../src/tauri/channels'
-import { DEFAULT_SETTINGS, normalizeSettings } from '../src/shared/settingsDefaults'
+import { DEFAULT_SETTINGS, normalizeSettings } from '../src/shared/contexts/settings/domain/settingsDefaults'
 
 /** 创建可控宿主替身；参数为覆盖依赖，返回桥及调用记录。@author zhenghq */
 function setup(overrides: Partial<BridgeDependencies> = {}) {
@@ -25,7 +26,7 @@ function setup(overrides: Partial<BridgeDependencies> = {}) {
 
 /** 核验固定名单覆盖原 preload，参数为空，返回无。@author zhenghq */
 test('固定通道覆盖完整 preload，未知请求拒绝且不能跨调用类型', async () => {
-  const source = readFileSync('src/preload/index.ts', 'utf8')
+  const source = readPreloadSource()
   for (const [method, channels] of [['invoke', INVOKE_CHANNELS], ['send', SEND_CHANNELS], ['on', EVENT_CHANNELS]] as const) {
     const used = [...source.matchAll(new RegExp(`ipcRenderer\\.${method}\\(\\s*'([^']+)'`, 'gu'))].map(match => match[1])
     for (const channel of used) assert.ok(channels.includes(channel), `${method}: ${channel}`)

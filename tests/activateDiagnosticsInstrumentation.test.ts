@@ -19,8 +19,8 @@ function extractFunction(source: string, signature: string): string {
 }
 
 const mainSource = readMainSource()
-const popupSource = readFileSync('src/main/popup.ts', 'utf8')
-const selectionButtonSource = readFileSync('src/main/selectionButton.ts', 'utf8')
+const popupSource = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
+const selectionButtonSource = readFileSync('src/main/contexts/selection/application/selectionButton.ts', 'utf8')
 
 test('app.dock.show 同步路径应在调用前后各打一条候选点', () => {
   const applySource = extractFunction(mainSource, 'async function applyMacOSDockVisibility(')

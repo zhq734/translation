@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { normalizeSelectedText } from '../src/shared/selectionText.ts'
-import { SelectionCaptureCoordinator } from '../src/shared/selectionCaptureCoordinator.ts'
+import { normalizeSelectedText } from '../src/shared/contexts/selection/domain/selectionText.ts'
+import { SelectionCaptureCoordinator } from '../src/shared/contexts/selection/domain/selectionCaptureCoordinator.ts'
 
 /**
  * 校验英文句子中的浏览器硬换行会在翻译前合并为空格。

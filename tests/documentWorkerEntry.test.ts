@@ -10,7 +10,7 @@ import {
   startDocumentWorkerEntry,
   type DocumentWorkerEntryDependencies,
   type DocumentWorkerEntryPort
-} from '../src/main/documentWorkerEntry.ts'
+} from '../src/main/contexts/document/application/worker/documentWorkerEntry.ts'
 import type { DocumentWorkerExecutor } from '../src/main/documentWorker.ts'
 
 /**
@@ -153,7 +153,7 @@ test('worker 入口清理应注销父端口监听并取消活动任务', async (
 })
 
 test('worker 纯入口不得静态依赖 Electron 或在导入时自动启动', async () => {
-  const source = await readFile('src/main/documentWorkerEntry.ts', 'utf8')
+  const source = await readFile('src/main/contexts/document/application/worker/documentWorkerEntry.ts', 'utf8')
 
   assert.doesNotMatch(source, /from ['"]electron['"]/u)
   assert.doesNotMatch(source, /import\(['"]electron['"]\)/u)

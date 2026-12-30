@@ -1,3 +1,4 @@
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -8,7 +9,7 @@ import { zhCNBase } from '../src/shared/i18n/catalog.zh-CN.base'
 
 const html = readFileSync('src/renderer/index.html', 'utf8')
 const styles = readFileSync('src/renderer/src/style.css', 'utf8')
-const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+const renderer = readPopupSource()
 const ts = createRequire(`${process.cwd()}/package.json`)('typescript')
 
 /** 校验图钉作为左上角独立角标，不占用标题队列或底栏；无参数、无返回值。@author zhenghq */

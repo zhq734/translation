@@ -5,7 +5,7 @@ import {
   type DocumentTaskSession,
   type DocumentTaskSessionContext,
   type DocumentTaskSessionFactory
-} from '../src/main/documentTaskManager.ts'
+} from '../src/main/contexts/document/application/documentTaskManager.ts'
 import type {
   DocumentExportRequest,
   DocumentExportResult,
@@ -13,7 +13,7 @@ import type {
   DocumentRunResult,
   DocumentWorkspaceSnapshot,
   DocumentWorkspaceTranslationUpdate
-} from '../src/shared/documentWorkspace.ts'
+} from '../src/shared/contexts/document/domain/documentWorkspace.ts'
 
 /** 测试会话记录所有生命周期调用。 */
 interface SessionRecord {

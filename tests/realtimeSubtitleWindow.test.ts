@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import test from 'node:test'
-import { createSubtitleWindow } from '../src/main/subtitleWindow.ts'
+import { createSubtitleWindow } from '../src/main/contexts/subtitle/application/subtitleWindow.ts'
 
 /** 可观察的模拟 BrowserWindow。 */
 class FakeWindow extends EventEmitter {

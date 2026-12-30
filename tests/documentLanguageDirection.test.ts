@@ -5,11 +5,11 @@ import type {
   DocumentModel,
   DocumentPage,
   DocumentTextBlock
-} from '../src/shared/documentTypes.ts'
+} from '../src/shared/contexts/document/domain/documentTypes.ts'
 import {
   resolveDocumentLanguagePair,
   type DocumentLanguagePreference
-} from '../src/shared/documentLanguageDirection.ts'
+} from '../src/shared/contexts/document/domain/documentLanguageDirection.ts'
 
 /**
  * 构造测试用文本区块。

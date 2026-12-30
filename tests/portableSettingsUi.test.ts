@@ -1,3 +1,6 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -9,7 +12,7 @@ import { tForTest } from './helpers/i18n.ts'
 
 const require = createRequire(`${process.cwd()}/package.json`)
 const ts: typeof import('typescript') = require('typescript')
-const ui = readFileSync('src/renderer/src/settings.ts', 'utf8')
+const ui = readSettingsSource()
 const parsedUi = ts.createSourceFile('settings.ts', ui, ts.ScriptTarget.Latest, true)
 
 /** 读取真实设置函数的 AST，参数为函数名称，返回函数声明，避免按花括号截断代码。@author zhenghq */
@@ -153,8 +156,8 @@ test('便携 IPC 失败后设置广播仍按未知状态禁用自启动', async 
 })
 
 test('设置便携状态通过只读 IPC 暴露且自启动界面和保存处理均受保护', () => {
-  const preload = readFileSync('src/preload/index.ts', 'utf8')
-  const types = readFileSync('src/shared/types.ts', 'utf8')
+  const preload = readPreloadSource()
+  const types = readSharedTypesSource()
   assert.match(preload, /getPortableInfo: \(\) => ipcRenderer.invoke\('app:get-portable-info'\)/u)
   assert.match(types, /getPortableInfo\(\): Promise<PortableRuntimeInfo>/u)
   assert.match(ui, /window.api.getPortableInfo\(\)/u)
@@ -165,7 +168,7 @@ test('设置便携状态通过只读 IPC 暴露且自启动界面和保存处理
 })
 
 test('真实 preload 方法通过约定 IPC 返回便携结构，不传额外数据', async () => {
-  const source = readFileSync('src/preload/index.ts', 'utf8')
+  const source = readPreloadSource()
   const parsed = ts.createSourceFile('preload.ts', source, ts.ScriptTarget.Latest, true)
   let method: import('typescript').PropertyAssignment | undefined
   /** 定位 API 属性；参数为 AST 节点，返回空值并保存目标属性。@author zhenghq */
@@ -185,22 +188,23 @@ test('真实 preload 方法通过约定 IPC 返回便携结构，不传额外数
 })
 
 test('主进程已注册约定只读通道并返回完整便携状态', async () => {
-  const source = readFileSync('src/main/index.ts', 'utf8')
-  const parsed = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true)
-  const registration = parsed.statements.find((node) => ts.isExpressionStatement(node)
-    && node.getText(parsed).startsWith("ipcMain.handle('app:get-portable-info'"))
+  const source = readFileSync('src/main/ipc/earlyIpc.ts', 'utf8')
+  const parsed = ts.createSourceFile('earlyIpc.ts', source, ts.ScriptTarget.Latest, true)
+  const registration = parsed.statements.find((node): node is import('typescript').FunctionDeclaration =>
+    ts.isFunctionDeclaration(node) && node.name?.text === 'registerEarlyIpc')
   assert.ok(registration)
   const expected: PortableRuntimeInfo = { enabled: true, dataDirectory: 'D:\\便携\\data' }
   let handler: (() => PortableRuntimeInfo) | undefined
-  runInNewContext(compile(registration.getText(parsed)), {
-    portableRuntimeInfo: expected,
+  runInNewContext(compile(`${registration.getText(parsed)}\nregisterEarlyIpc({ portableRuntimeInfo: expected })`), {
+    exports: {},
+    expected,
     ipcMain: { handle: (channel: string, callback: () => PortableRuntimeInfo) => {
       assert.equal(channel, 'app:get-portable-info')
       handler = callback
     } }
   })
   assert.ok(handler)
-  assert.equal(await handler(), expected)
+  assert.equal(handler(), expected)
 })
 
 for (const enabled of [true, false]) {
@@ -291,7 +295,7 @@ test('便携提示提供双语说明，标记默认隐藏、沿用主题且数�
   }
   assert.match(tForTest('zh-CN', 'settings.portable.restrictions'), /禁用.*自启动.*换电脑.*重新填写.*退出.*ZIP.*data.*备份/u)
   assert.match(tForTest('en-US', 'settings.portable.restrictions'), /Launch at login is disabled.*keys.*another computer.*quit.*ZIP.*data.*backup/u)
-  const factory = readFileSync('src/main/portableUpdater.ts', 'utf8')
+  const factory = readFileSync('src/main/contexts/update/application/portableUpdater.ts', 'utf8')
   assert.match(factory, /installMode: 'manual'/u)
   assert.doesNotMatch(factory, /from ['"]electron-updater/u)
 })

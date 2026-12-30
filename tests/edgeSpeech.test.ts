@@ -6,8 +6,8 @@ import {
   edgeVoiceForLanguage,
   edgeVoiceToSsmlName,
   type EdgeSpeechSocket
-} from '../src/main/edgeSpeech.ts'
-import { setMainMessageTranslator } from '../src/main/messages.ts'
+} from '../src/main/contexts/pronunciation/infrastructure/edgeSpeech.ts'
+import { setMainMessageTranslator } from '../src/main/contexts/core/application/messages.ts'
 import { createTranslator } from '../src/shared/i18n/index.ts'
 import { tForTest } from './helpers/i18n.ts'
 

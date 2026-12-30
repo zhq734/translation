@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { DocumentModel, DocumentTextBlock } from '../src/shared/documentTypes.ts'
+import type { DocumentModel, DocumentTextBlock } from '../src/shared/contexts/document/domain/documentTypes.ts'
 import {
   DOCUMENT_WORKSPACE_CHANNELS,
   applyDocumentWorkspaceTranslationUpdate,
@@ -10,8 +10,8 @@ import {
   normalizeDocumentTaskIdentityRequest,
   type DocumentWorkspaceTranslationUpdate,
   type DocumentWorkspaceSnapshot
-} from '../src/shared/documentWorkspace.ts'
-import { collectRetryableDocumentTargetIds } from '../src/shared/documentCompletion.ts'
+} from '../src/shared/contexts/document/domain/documentWorkspace.ts'
+import { collectRetryableDocumentTargetIds } from '../src/shared/contexts/document/domain/documentCompletion.ts'
 
 /**
  * 创建包含两个文本区块的最小文档模型。

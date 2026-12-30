@@ -14,7 +14,7 @@ import {
   detectInstallEvent,
   resolvePublicIpAddress,
   type InstallEventRecord
-} from '../src/main/installUpgradeNotification.ts'
+} from '../src/main/contexts/update/application/installUpgradeNotification.ts'
 import { tForTest, translatorForTest } from './helpers/i18n.ts'
 
 const config = { smtpUser: 'sender@qq.com', smtpPass: 'auth-code', reportTo: 'receiver@qq.com' }
@@ -295,7 +295,7 @@ test('通知流程应静默执行且不输出安装通知日志', async () => {
 test('应用就绪后应异步触发安装升级通知且保持日报入口不变', () => {
   const source = readMainSource()
 
-  assert.match(source, /import \{ maybeSendInstallUpgradeNotification \} from '\.\/installUpgradeNotification'/u)
+  assert.match(source, /import \{ maybeSendInstallUpgradeNotification \} from '(?:\.\.\/)+(?:update\/application\/)?installUpgradeNotification'/u)
   assert.match(source, /setTimeout\(\(\) => void maybeSendInstallUpgradeNotification\(\), 1_500\)/u)
   assert.match(source, /recordTranslationUsage\(/u)
   assert.match(source, /recordWebPageUsage\(/u)

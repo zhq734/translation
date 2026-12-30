@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { DocumentModel } from '../src/shared/documentTypes.ts'
+import type { DocumentModel } from '../src/shared/contexts/document/domain/documentTypes.ts'
 import {
   applyDocumentManualTranslationEdits,
   collectDocumentManualTranslationEdits,
@@ -10,7 +10,7 @@ import {
   preserveDocumentManualTranslationEdits,
   setDocumentManualTranslationText,
   type DocumentManualTranslationEdit
-} from '../src/shared/documentManualTranslationEdits.ts'
+} from '../src/shared/contexts/document/domain/documentManualTranslationEdits.ts'
 
 /**
  * 构造覆盖普通文本、表格文本和 OCR 区域的手动译文测试模型。

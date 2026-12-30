@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
 import {
   shouldPrefetchSelectionForButton,
   getSelectionCapturePlan
-} from '../src/shared/platformCapture.ts'
-import { classifyMacosAxHelperStatus } from '../src/shared/selectionBehavior.ts'
+} from '../src/shared/contexts/platform/domain/platformCapture.ts'
+import { classifyMacosAxHelperStatus } from '../src/shared/contexts/selection/domain/selectionBehavior.ts'
 
 /**
  * 校验 readSelectionByNative 优先调用 nativeReaderHost（常驻 helper），
@@ -14,7 +15,7 @@ import { classifyMacosAxHelperStatus } from '../src/shared/selectionBehavior.ts'
  * @author zhenghq
  */
 test('readSelectionByNative 应优先调用常驻 helper 并在不可用时降级脚本', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const fnStart = source.indexOf('export async function readSelectionByNative')
   const fnEnd = source.indexOf('export async function readSelectionByNativeWithRetry', fnStart)
   const fnSource = source.slice(fnStart, fnEnd)
@@ -47,7 +48,7 @@ test('shouldPrefetchSelectionForButton 应放开 win32 预取', () => {
  * @author zhenghq
  */
 test('Windows 快捷键路径在 helper 可用时应先直读再复制', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   // 应存在 helper 可用时先直读的逻辑（300ms 上限）。
   assert.match(source, /readSelectionByNative.*300|300.*readSelectionByNative|NATIVE_DIRECT_READ_TIMEOUT|directReadTimeoutMs/u)
 })
@@ -59,7 +60,7 @@ test('Windows 快捷键路径在 helper 可用时应先直读再复制', () => {
  * @author zhenghq
  */
 test('Windows 复制兜底应先尝试 WM_COPY 再回退全局 Ctrl+C', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   // 应存在 WM_COPY 相关逻辑。
   assert.match(source, /WM_COPY|wmCopy|sendMessageTimeout|SendMessageTimeout/u)
   // 应存在 500ms 超时回退到 Ctrl+C 的逻辑。
@@ -73,7 +74,7 @@ test('Windows 复制兜底应先尝试 WM_COPY 再回退全局 Ctrl+C', () => {
  * @author zhenghq
  */
 test('哨兵写入后应回读校验并可能返回 clipboard-locked', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   // 应存在哨兵回读校验逻辑。
   assert.match(source, /clipboard-locked|clipboardLocked/u)
   // 应在写入哨兵后回读对比（readback === sentinel 或 readText 后比较哨兵）。
@@ -86,7 +87,7 @@ test('哨兵写入后应回读校验并可能返回 clipboard-locked', () => {
  * @author zhenghq
  */
 test('SelectionFailureReason 应包含 clipboard-locked', () => {
-  const source = readFileSync('src/shared/selectionCaptureCoordinator.ts', 'utf8')
+  const source = readFileSync('src/shared/contexts/selection/domain/selectionCaptureCoordinator.ts', 'utf8')
   assert.match(source, /clipboard-locked/u)
 })
 
@@ -96,7 +97,7 @@ test('SelectionFailureReason 应包含 clipboard-locked', () => {
  * @author zhenghq
  */
 test('SelectionFailureReason 应包含 api-disabled', () => {
-  const source = readFileSync('src/shared/selectionCaptureCoordinator.ts', 'utf8')
+  const source = readFileSync('src/shared/contexts/selection/domain/selectionCaptureCoordinator.ts', 'utf8')
   assert.match(source, /api-disabled/u)
 })
 
@@ -106,7 +107,7 @@ test('SelectionFailureReason 应包含 api-disabled', () => {
  * @author zhenghq
  */
 test('resolveSelectionCaptureFailureMessage 应处理 clipboard-locked', () => {
-  const source = readFileSync('src/shared/selectionBehavior.ts', 'utf8')
+  const source = readFileSync('src/shared/contexts/selection/domain/selectionBehavior.ts', 'utf8')
   assert.match(source, /clipboard-locked/u)
   // 应有对应的中文文案。
   assert.match(source, /剪贴板|clipboard.*锁|locked/u)
@@ -119,7 +120,7 @@ test('resolveSelectionCaptureFailureMessage 应处理 clipboard-locked', () => {
  * @author zhenghq
  */
 test('macOS AX helper 必须记录状态分类与耗时且不泄露文本', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const start = source.indexOf('async function readSelectionViaMacosHelper')
   const end = source.indexOf('async function readSelectionViaWindowsHelper', start)
   const fnSource = source.slice(start, end)

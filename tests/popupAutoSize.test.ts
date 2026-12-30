@@ -1,3 +1,6 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -10,7 +13,7 @@ import {
   resolveNaturalHeightWithWorkspaceOverflow,
   resolvePopupAutoSize,
   resolvePopupResizeBounds
-} from '../src/shared/popupAutoSize.ts'
+} from '../src/shared/contexts/popup/domain/popupAutoSize.ts'
 
 const workArea = { x: 0, y: 0, width: 1920, height: 1080 }
 
@@ -89,7 +92,7 @@ test('弹窗尺寸负载应校验数值合法性', () => {
  */
 test('弹窗最小宽度应保证顶部栏单行不换行', () => {
   const styles = readFileSync('src/renderer/src/style.css', 'utf8')
-  const popupMain = readFileSync('src/main/popup.ts', 'utf8')
+  const popupMain = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
 
   assert.ok(
     POPUP_AUTO_SIZE_LIMITS.minWidth >= 520,
@@ -107,11 +110,11 @@ test('弹窗最小宽度应保证顶部栏单行不换行', () => {
  * @author zhenghq
  */
 test('弹窗自适应尺寸应贯通渲染进程、preload 与主进程', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
-  const preload = readFileSync('src/preload/index.ts', 'utf8')
-  const types = readFileSync('src/shared/types.ts', 'utf8')
+  const renderer = readPopupSource()
+  const preload = readPreloadSource()
+  const types = readSharedTypesSource()
   const main = readMainSource()
-  const popupMain = readFileSync('src/main/popup.ts', 'utf8')
+  const popupMain = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
 
   assert.match(renderer, /function measureAutoSize/u)
   assert.match(renderer, /const requestAutoResize = createThrottledScheduler/u)
@@ -134,10 +137,10 @@ test('弹窗自适应尺寸应贯通渲染进程、preload 与主进程', () => 
 test('翻译弹窗右下角拖拽后仅人工可改变尺寸', () => {
   const html = readFileSync('src/renderer/index.html', 'utf8')
   const css = readFileSync('src/renderer/src/style.css', 'utf8')
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
-  const preload = readFileSync('src/preload/index.ts', 'utf8')
+  const renderer = readPopupSource()
+  const preload = readPreloadSource()
   const ipc = readFileSync('src/main/ipc/popupIpc.ts', 'utf8')
-  const main = readFileSync('src/main/popup.ts', 'utf8')
+  const main = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
 
   assert.match(html, /id="popup-resize-handle"[^>]*aria-label/u)
   assert.match(css, /#popup-resize-handle\s*\{[^}]*position:\s*absolute;[^}]*right:\s*\d+px;[^}]*bottom:\s*\d+px;/su)
@@ -160,8 +163,8 @@ test('翻译弹窗右下角拖拽后仅人工可改变尺寸', () => {
  * @author zhenghq
  */
 test('流式返回期间弹窗应周期性随内容增长自适应放大', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
-  const scheduler = readFileSync('src/shared/throttledScheduler.ts', 'utf8')
+  const renderer = readPopupSource()
+  const scheduler = readFileSync('src/shared/contexts/core/domain/throttledScheduler.ts', 'utf8')
 
   // 测量宽度必须纳入流式展示中的可见译文前缀，否则宽度只会在最终结果落库后变化。
   assert.match(renderer, /selectionRevealText/u)
@@ -193,7 +196,7 @@ test('弹窗自然高度应叠加工作区滚动溢出补偿', () => {
  * @author zhenghq
  */
 test('手动翻译粘贴长文：测量需按落地高度补偿工作区溢出', () => {
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
 
   assert.match(renderer, /measureWorkspaceOverflowAt\(/u)
   assert.match(renderer, /resolveNaturalHeightWithWorkspaceOverflow\(/u)
@@ -222,7 +225,7 @@ test('弹窗紧凑高度阈值应与原媒体查询语义一致', () => {
  */
 test('弹窗紧凑布局应改由类名驱动且测量不感知紧凑态', () => {
   const css = readFileSync('src/renderer/src/style.css', 'utf8')
-  const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
+  const renderer = readPopupSource()
 
   assert.doesNotMatch(css, /@media \(max-height: 400px\)/u)
   assert.match(css, /#popup\.compact-height #manual-hint\s*\{/u)

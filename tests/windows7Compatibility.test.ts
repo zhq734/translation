@@ -1,12 +1,18 @@
+import { readSharedTypesSource } from './helpers/sharedTypesSource.ts'
+import { readPreloadSource } from './helpers/preloadSource.ts'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readMainSource } from './helpers/mainSource.ts'
+import { readPopupSource } from './helpers/popupSource.ts'
+import { readSelectionSource } from './helpers/selectionSource.ts'
+import { readSettingsSource } from './helpers/settingsSource.ts'
+import { readWebReaderSource } from './helpers/webReaderSource.ts'
 import {
   isWindows7Version,
   isWindows7CompatibilityRuntime
-} from '../src/main/platformCompatibility.ts'
-import { createTimeoutSignal } from '../src/main/abortCompatibility.ts'
+} from '../src/main/contexts/platform/infrastructure/platformCompatibility.ts'
+import { createTimeoutSignal } from '../src/main/contexts/core/application/abortCompatibility.ts'
 import { normalizeAsarEntries } from '../scripts/win7-asar-paths.mjs'
 
 /**
@@ -18,6 +24,24 @@ import { normalizeAsarEntries } from '../scripts/win7-asar-paths.mjs'
 function read(path: string): string {
   if (path === 'src/main/index.ts') {
     return readMainSource()
+  }
+  if (path === 'src/renderer/src/selection.ts') {
+    return readSelectionSource()
+  }
+  if (path === 'src/renderer/src/settings.ts') {
+    return readSettingsSource()
+  }
+  if (path === 'src/renderer/src/popup.ts') {
+    return readPopupSource()
+  }
+  if (path === 'src/main/webReaderWindow.ts') {
+    return readWebReaderSource()
+  }
+  if (path === 'src/preload/index.ts') {
+    return readPreloadSource()
+  }
+  if (path === 'src/shared/types.ts') {
+    return readSharedTypesSource()
   }
   return readFileSync(path, 'utf8')
 }
@@ -62,7 +86,7 @@ test('超时信号兼容层在父信号中止时同步中止并可清理', () =>
 })
 
 test('网络模块必须为 Electron 22 提供 session.fetch 回退分支', () => {
-  const source = read('src/main/network.ts')
+  const source = read('src/main/contexts/core/infrastructure/network.ts')
   assert.match(source, /typeof session\.fetch === 'function'/u)
   assert.match(source, /createSessionFetch|sessionNetFetch/u)
   assert.match(source, /useSessionCookies:\s*true/u)
@@ -78,16 +102,16 @@ test('网页阅读器必须使用 Electron 22 与 33 都支持的 BrowserView', 
 })
 
 test('Win7 兼容包必须仅使用 Tesseract OCR 且不加载 OCR 原生链路', () => {
-  const source = read('src/main/index.ts')
+  const source = read('src/main/contexts/ocr/application/ocrWebImage.ts')
   assert.match(source, /isWindows7CompatibilityRuntime/u)
   assert.match(source, /windows7\.ocrTesseractOnly/u)
   assert.match(source, /bundledLangPath: join\(process\.resourcesPath, 'tessdata'\)/u)
   assert.match(source, /workerPath: resolveTesseractWorkerPath\(process\.resourcesPath, app\.isPackaged\)/u)
   assert.match(
     source,
-    /if \(isWindows7CompatibilityRuntime\(\)\) \{\s*const \[\{ OcrDispatcher \}, \{ TesseractOcrEngine, resolveTesseractLangPath, resolveTesseractWorkerPath \}\] = await Promise\.all\(\[\s*import\('\.\/ocrDispatcher'\),\s*import\('\.\/tesseractOcr'\)\s*\]\)/u
+    /if \(isWindows7CompatibilityRuntime\(\)\) \{\s*const \[\{ OcrDispatcher \}, \{ TesseractOcrEngine, resolveTesseractLangPath, resolveTesseractWorkerPath \}\] = await Promise\.all\(\[\s*import\('\.\/ocrDispatcher'\),\s*import\('\.\.\/infrastructure\/tesseractOcr'\)\s*\]\)/u
   )
-  assert.doesNotMatch(source, /^import\s+\{[^}]*\}\s+from\s+'\.\/tesseractOcr'$/mu)
+  assert.doesNotMatch(source, /^import\s+\{[^}]*\}\s+from\s+'[^']*tesseractOcr'$/mu)
   assert.match(source, /function resolveOcrEnginePreference\(settings: Settings\): OcrEnginePreference/u)
   assert.match(source, /return isWindows7CompatibilityRuntime\(\) \? 'tesseract' : settings\.ocrEnginePreference/u)
   assert.doesNotMatch(source, /windows7\.ocrUnavailable/u)
@@ -122,14 +146,14 @@ test('Win7 设置页应固定使用 Tesseract 并禁用无效的 OCR 引擎配�
 })
 
 test('Win7 兼容包必须使用轻量 Release 检查并保留手动更新入口', () => {
-  const source = read('src/main/index.ts')
-  assert.match(source, /const \{ Win7UpdateDriver \} = await import\('\.\/win7UpdateDriver'\)/u)
+  const source = read('src/main/contexts/core/application/mainDeferredStartup.ts')
+  assert.match(source, /const \{ Win7UpdateDriver \} = await import\('\.\.\/\.\.\/update\/infrastructure\/win7UpdateDriver'\)/u)
   assert.match(source, /new Win7UpdateDriver\(\{/u)
   assert.match(source, /installMode: 'manual'/u)
   assert.match(source, /updateAction: 'open-release'/u)
   assert.match(source, /setTimeout\(\(\) => void checkForApplicationUpdates\(\), UPDATE_CHECK_DELAY_MS\)/u)
   assert.doesNotMatch(source, /windows7\.updateDisabled/u)
-  assert.match(source, /openApplicationReleasePage/u)
+  assert.match(read('src/main/contexts/settings/application/configChecks.ts'), /openApplicationReleasePage/u)
 })
 
 test('Windows 现代包脚本保持不变并新增 Win7 构建脚本', () => {
@@ -272,19 +296,19 @@ test('Win7 裁剪规则必须同时覆盖 out/main 根目录与 chunks 下的禁
 })
 
 test('Win7 翻译弹窗与选区按钮应关闭透明合成并使用不透明背景', () => {
-  const popup = read('src/main/popup.ts')
-  const selectionButton = read('src/main/selectionButton.ts')
+  const popup = read('src/main/contexts/translation/application/popup.ts')
+  const selectionButton = read('src/main/contexts/selection/application/selectionButton.ts')
   const main = read('src/main/index.ts')
   const styles = read('src/renderer/src/style.css')
   const selectionStyles = read('src/renderer/src/selection.css')
   const toastStyles = read('src/renderer/src/toast.css')
 
-  assert.match(popup, /import \{ isWindows7CompatibilityRuntime \} from '\.\/platformCompatibility'/u)
+  assert.match(popup, /import \{ isWindows7CompatibilityRuntime \} from '(?:\.\.\/)+platform\/infrastructure\/platformCompatibility'/u)
   assert.match(
     popup,
     /const win7Compatibility = isWindows7CompatibilityRuntime\(\)[\s\S]*?transparent:\s*!win7Compatibility[\s\S]*?backgroundColor:\s*win7Compatibility \? '#f5f5f7' : '#00000000'/u
   )
-  assert.match(selectionButton, /import \{ isWindows7CompatibilityRuntime \} from '\.\/platformCompatibility'/u)
+  assert.match(selectionButton, /import \{ isWindows7CompatibilityRuntime \} from '(?:\.\.\/)+platform\/infrastructure\/platformCompatibility'/u)
   assert.match(
     selectionButton,
     /const win7Compatibility = isWindows7CompatibilityRuntime\(\)[\s\S]*?transparent:\s*!win7Compatibility[\s\S]*?backgroundColor:\s*win7Compatibility \? '#ffffff' : '#00000000'/u

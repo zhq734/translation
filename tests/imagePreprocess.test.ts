@@ -7,7 +7,7 @@ import {
   lumaOf,
   resizeRgbaForOcr,
   type RgbaImage
-} from '../src/shared/imagePreprocess.ts'
+} from '../src/shared/contexts/ocr/domain/imagePreprocess.ts'
 
 /**
  * 构造测试用 RGBA 图像。

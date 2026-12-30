@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { isPointInPopupDragRegion } from '../src/shared/popupDragBehavior.ts'
+import { isPointInPopupDragRegion } from '../src/shared/contexts/popup/domain/popupDragBehavior.ts'
 
 const popupHtml = readFileSync('src/renderer/index.html', 'utf8')
 const popupStyles = readFileSync('src/renderer/src/style.css', 'utf8')
-const popupMain = readFileSync('src/main/popup.ts', 'utf8')
+const popupMain = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
 
 test('翻译弹窗应提供独立且足够宽的顶部拖动区域', () => {
   const dragHandleIndex = popupHtml.indexOf('class="drag-handle"')

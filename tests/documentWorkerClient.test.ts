@@ -15,10 +15,10 @@ import {
 import {
   DocumentWorkerClient,
   type DocumentWorkerProcess
-} from '../src/main/documentWorkerClient.ts'
+} from '../src/main/contexts/document/application/worker/documentWorkerClient.ts'
 import {
   DocumentWorkerTranslationRpcHost
-} from '../src/main/documentWorkerTranslationRpc.ts'
+} from '../src/main/contexts/document/application/worker/documentWorkerTranslationRpc.ts'
 
 /**
  * 创建可注入的 utility process 替身。

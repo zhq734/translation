@@ -11,11 +11,11 @@ import {
   recordTranslationHistory,
   toggleTranslationHistoryFavorite,
   type TranslationHistoryEntry
-} from '../src/shared/translationHistory.ts'
+} from '../src/shared/contexts/translation/domain/translationHistory.ts'
 import {
   TRANSLATION_HISTORY_SCHEMA_VERSION,
   TranslationHistoryStore
-} from '../src/main/translationHistory.ts'
+} from '../src/main/contexts/translation/application/translationHistory.ts'
 
 /**
  * 构造一条统一翻译历史记录。

@@ -1,3 +1,4 @@
+import { readPreloadSource } from './helpers/preloadSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -33,7 +34,7 @@ test('日志导出应将当日日志文件复制到用户选定路径', () => {
 })
 
 test('preload 应暴露 getLogHistory、onLogEntry 和 exportLogs 方法', () => {
-  const source = readFileSync('src/preload/index.ts', 'utf8')
+  const source = readPreloadSource()
   assert.match(source, /getLogHistory: \(\): Promise<LogEntry\[\]> => ipcRenderer\.invoke\('logs:get-history'\)/u)
   assert.match(source, /onLogEntry\(callback: \(entries: LogEntry\[\]\) => void\)/u)
   assert.match(source, /ipcRenderer\.on\('logs:entry', listener\)/u)

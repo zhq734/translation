@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parsePronunciationDictionaryResponse } from '../src/shared/pronunciationDictionary.ts'
+import { parsePronunciationDictionaryResponse } from '../src/shared/contexts/pronunciation/domain/pronunciationDictionary.ts'
 
 const dictionaryPayload = [
   {
@@ -113,7 +113,7 @@ test('缺失音标、异常结构和空响应应返回脱敏不可用结果', ()
 })
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parsePronunciationDictionaryResponse } from '../src/shared/pronunciationDictionary.ts'
+import { parsePronunciationDictionaryResponse } from '../src/shared/contexts/pronunciation/domain/pronunciationDictionary.ts'
 
 test('真实 hello 结构应忽略无 text 的 phonetics 并保留英式与美式 IPA', () => {
   const parsed = parsePronunciationDictionaryResponse([

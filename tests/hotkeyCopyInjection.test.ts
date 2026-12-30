@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
 import { readMainSource } from './helpers/mainSource.ts'
 import {
   COPY_FALLBACK_MAX_RETRIES,
@@ -10,7 +11,7 @@ import {
   resolveHotkeyModifiers,
   shouldReleaseHotkeyModifiersBeforeCopy,
   shouldRetryCopyInjection
-} from '../src/shared/hotkeyCaptureTiming.ts'
+} from '../src/shared/contexts/settings/domain/hotkeyCaptureTiming.ts'
 
 /**
  * 校验从 Electron Accelerator 解析出触发快捷键实际按住的修饰键，
@@ -62,7 +63,7 @@ test('复制取词应在首次注入无响应时限次重投复制快捷键', ()
  */
 test('快捷键取词前应登记修饰键释放并在模拟复制时释放左右修饰键', () => {
   const mainSource = readMainSource()
-  const captureSource = readFileSync('src/main/capture.ts', 'utf8')
+  const captureSource = readCaptureSourceText()
   const hotkeyStart = mainSource.indexOf('function onHotkey')
   const hotkeyEnd = mainSource.indexOf('/**\n * 响应全局 OCR 快捷键', hotkeyStart)
   const hotkeySource = mainSource.slice(hotkeyStart, hotkeyEnd)
@@ -86,7 +87,7 @@ test('快捷键取词前应登记修饰键释放并在模拟复制时释放左�
  * @author zhenghq
  */
 test('复制兜底轮询期间应可重投复制快捷键', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const start = source.indexOf('async function captureByCopy')
   const end = source.indexOf('export async function captureSelectionByNativeOnly', start)
   const copySource = source.slice(start, end)
@@ -105,14 +106,14 @@ test('复制兜底轮询期间应可重投复制快捷键', () => {
  * @author zhenghq
  */
 test('全局钩子未运行时不应等待内部模拟复制的观测窗口', () => {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const start = source.indexOf('async function captureByCopy')
   const end = source.indexOf('export async function captureSelectionByNativeOnly', start)
   const copySource = source.slice(start, end)
 
   assert.ok(start >= 0)
   assert.ok(end > start)
-  assert.match(source, /import \{ isAutoTriggerRunning \} from '\.\/autoTrigger'/u)
+  assert.match(source, /import \{ isAutoTriggerRunning \} from '[^']*autoTrigger'/u)
   assert.match(copySource, /isAutoTriggerRunning\(\)/u)
   assert.match(
     copySource,

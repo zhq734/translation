@@ -6,8 +6,8 @@ import test from 'node:test'
  * @returns 协议模块导出。
  * @author zhenghq
  */
-async function loadProtocol(): Promise<typeof import('../src/shared/nativeReaderProtocol')> {
-  const module = await import('../src/shared/nativeReaderProtocol.ts')
+async function loadProtocol(): Promise<typeof import('../src/shared/contexts/capture/domain/nativeReaderProtocol')> {
+  const module = await import('../src/shared/contexts/capture/domain/nativeReaderProtocol.ts')
   assert.ok(module, '缺少协议模块: src/shared/nativeReaderProtocol.ts')
   return module
 }

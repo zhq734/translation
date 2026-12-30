@@ -4,7 +4,7 @@ import {
   DOCUMENT_MAX_FILE_BYTES,
   detectDocumentFormat,
   validateDocumentFile
-} from '../src/shared/documentFormat.ts'
+} from '../src/shared/contexts/document/domain/documentFormat.ts'
 import {
   DOCUMENT_MODEL_SCHEMA_VERSION,
   createDocumentBlockId,
@@ -12,7 +12,7 @@ import {
   parseDocumentModel,
   serializeDocumentModel,
   type DocumentModel
-} from '../src/shared/documentTypes.ts'
+} from '../src/shared/contexts/document/domain/documentTypes.ts'
 
 /**
  * 构造用于格式探测的文本字节。

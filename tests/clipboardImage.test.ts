@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readClipboardImage, type ClipboardLike } from '../src/main/clipboardImage.ts'
+import { readClipboardImage, type ClipboardLike } from '../src/main/contexts/capture/application/clipboardImage.ts'
 
 /**
  * 构造测试用剪贴板。

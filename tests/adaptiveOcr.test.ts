@@ -3,9 +3,9 @@ import test from 'node:test'
 import {
   recognizeAdaptiveOcr,
   type AdaptiveOcrDiagnostic
-} from '../src/main/adaptiveOcr.ts'
-import { decodePng, encodePng } from '../src/main/pngCodec.ts'
-import { OcrEngineError, type OcrRecognizeResult } from '../src/shared/ocrEngine.ts'
+} from '../src/main/contexts/ocr/application/adaptiveOcr.ts'
+import { decodePng, encodePng } from '../src/main/contexts/core/infrastructure/pngCodec.ts'
+import { OcrEngineError, type OcrRecognizeResult } from '../src/shared/contexts/ocr/domain/ocrEngine.ts'
 
 /**
  * 构造协调器测试使用的 OCR 结果。

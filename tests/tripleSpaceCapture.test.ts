@@ -3,17 +3,18 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import test from 'node:test'
+import { readCaptureSourceText } from './helpers/captureSource.ts'
 import { runInNewContext } from 'node:vm'
 
 const ts: typeof import('typescript') = createRequire(resolve('package.json'))('typescript')
 
 /** 隔离运行真实取词与回填方法；无参数，返回模拟输入、剪贴板和按键记录。@author zhenghq */
 function captureHarness() {
-  const source = readFileSync('src/main/capture.ts', 'utf8')
+  const source = readCaptureSourceText()
   const ast = ts.createSourceFile('capture.ts', source, ts.ScriptTarget.Latest, true)
   const methods = ast.statements.filter((node): node is import('typescript').FunctionDeclaration =>
     ts.isFunctionDeclaration(node) && ['captureFocusedInput', 'replaceFocusedInput', 'normalizeFocusedInputText'].includes(node.name?.text ?? ''))
-  const main = ts.createSourceFile('index.ts', readFileSync('src/main/index.ts', 'utf8'), ts.ScriptTarget.Latest, true)
+  const main = ts.createSourceFile('selectionActionFlow.ts', readFileSync('src/main/contexts/selection/application/selectionActionFlow.ts', 'utf8'), ts.ScriptTarget.Latest, true)
   const shortcutHandlers = main.statements.filter((node): node is import('typescript').FunctionDeclaration =>
     ts.isFunctionDeclaration(node) && ['handleCopyShortcut', 'handlePasteShortcut'].includes(node.name?.text ?? ''))
   const state = {
@@ -230,7 +231,7 @@ test('回填准备阶段关闭浮层，取消选区且不粘贴译文', async ()
 
 /** 隔离执行真实原生输入协议解析；参数为 helper 输出或异常，返回解析结果及脱敏日志。@author zhenghq */
 async function readInputHarness(output: unknown, failure?: Error, retries: unknown[] = []) {
-  const ast = ts.createSourceFile('capture.ts', readFileSync('src/main/capture.ts', 'utf8'), ts.ScriptTarget.Latest, true)
+  const ast = ts.createSourceFile('capture.ts', readCaptureSourceText(), ts.ScriptTarget.Latest, true)
   const method = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'readFocusedInput')!
   const logs: string[] = []
   const calls = { reads: 0, enhancements: 0, delays: [] as number[] }

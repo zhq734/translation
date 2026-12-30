@@ -1,10 +1,11 @@
+import { readPopupSource } from './helpers/popupSource.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 const html = readFileSync('src/renderer/index.html', 'utf8')
-const renderer = readFileSync('src/renderer/src/popup.ts', 'utf8')
-const popupWindow = readFileSync('src/main/popup.ts', 'utf8')
+const renderer = readPopupSource()
+const popupWindow = readFileSync('src/main/contexts/translation/application/popup.ts', 'utf8')
 const styles = readFileSync('src/renderer/src/style.css', 'utf8')
 
 /** 校验顶部钉住、模式入口及底栏朗读顺序；无参数、无返回值。@author zhenghq */

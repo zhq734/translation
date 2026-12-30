@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { ExtractedWebTextUnit } from '../src/shared/webPageTranslation.ts'
+import type { ExtractedWebTextUnit } from '../src/shared/contexts/webReader/domain/webPageTranslation.ts'
 import {
   buildWebTranslationBatches,
   parseMergedTranslation,
   splitWebTextUnits
-} from '../src/shared/webBlockSplitter.ts'
+} from '../src/shared/contexts/webReader/domain/webBlockSplitter.ts'
 
 /**
  * 创建跨块合并测试用文本单元。
