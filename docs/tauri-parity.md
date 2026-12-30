@@ -98,12 +98,12 @@
 
 ## TDD 与复现
 
-命令：`npm test -- tests/tauriParity.test.ts`。使用项目 Node 测试运行器，不适用 Maven；不安装额外依赖。
+命令：`npm test -- tests/tauri/tauriParity.test.ts`。使用项目 Node 测试运行器，不适用 Maven；不安装额外依赖。
 
 - **RED（真实执行）**：先仅添加测试，在 JSON/说明尚不存在时运行同命令，退出码 1；3 个测试均失败，原因 `缺少全功能迁移清单 docs/tauri-feature-parity.json`。这是新增要求缺失，不是语法错误。
 - **GREEN（真实执行）**：补齐清单与说明后执行同命令，退出码 0，3 项测试通过/0 失败。覆盖 180 个 API、3 个 preload 导出、216 项去重桥接操作、九页、15 个功能域和 8 类门禁；实际结果以终端 TAP 为准，仅代表清单覆盖和门禁政策通过，不代表 Tauri 功能、视觉或正式发布通过。
-- **关联回归（真实执行）**：`npm test -- tests/tauriParity.test.ts tests/multiColorTheme.test.ts tests/localeFirstPaint.test.ts tests/flatRendererContract.test.ts tests/documentViewer.test.ts`，退出码 0，45 项通过/0 失败。新增测试另经 `./node_modules/.bin/tsc --noEmit --target ES2022 --module ESNext --moduleResolution Bundler --skipLibCheck --strict tests/tauriParity.test.ts` 独立严格类型检查通过；没有用构建工具的转译代替类型检查。
-- **范围限制**：本任务只写这两个文档和 `tests/tauriParity.test.ts`；没有更改宿主、预览适配器、正式入口、缓存或 CSS。没有执行全仓测试、跨平台安装、签名、公证、真实视觉与用户数据迁移；这些仍是正式切换阻塞项，而不是本任务清单产物的缺失。
+- **关联回归（真实执行）**：`npm test -- tests/tauri/tauriParity.test.ts tests/renderer/src/contexts/core/infrastructure/multiColorTheme.test.ts tests/renderer/src/contexts/core/infrastructure/localeFirstPaint.test.ts tests/renderer/src/contexts/core/infrastructure/flatRendererContract.test.ts tests/renderer/src/contexts/documentWorkspace/presentation/documentViewer.test.ts`，退出码 0，45 项通过/0 失败。新增测试另经 `./node_modules/.bin/tsc --noEmit --target ES2022 --module ESNext --moduleResolution Bundler --skipLibCheck --strict tests/tauri/tauriParity.test.ts` 独立严格类型检查通过；没有用构建工具的转译代替类型检查。
+- **范围限制**：本任务只写这两个文档和 `tests/tauri/tauriParity.test.ts`；没有更改宿主、预览适配器、正式入口、缓存或 CSS。没有执行全仓测试、跨平台安装、签名、公证、真实视觉与用户数据迁移；这些仍是正式切换阻塞项，而不是本任务清单产物的缺失。
 
 ## 浏览器证据补充（2026-12-23）
 

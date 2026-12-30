@@ -46,9 +46,9 @@
 
 ## 回归验证
 
-- `tests/nativeReaderHost.test.ts`：新增 9 个测试均经过红绿验证。覆盖旧 exit/error/stdout、新旧半行隔离、UTF-8 分片、取消、短预算、异步启动错误，以及惰性启动 await 空窗内的崩溃/释放。
-- `tests/windowsSelectionLifetime.test.ts`：执行实际取词函数，验证信号/预算透传、UIA 超时不重复降级、缺失 helper 的兼容路径、纯只读 helper、WM_COPY 脚本与取消。额外使用真实协调器和宿主重复 30 轮阻塞预取与点击取词，验证过期结果丢弃和迟到退出隔离。
-- `tests/windowsWmCopyScript.test.ts`、`tests/windows7Compatibility.test.ts`：更新脚本限定类型及纯只读 helper 契约，保留 C# 5 兼容约束。
+- `tests/main/contexts/capture/infrastructure/nativeReaderHost.test.ts`：新增 9 个测试均经过红绿验证。覆盖旧 exit/error/stdout、新旧半行隔离、UTF-8 分片、取消、短预算、异步启动错误，以及惰性启动 await 空窗内的崩溃/释放。
+- `tests/main/contexts/capture/infrastructure/windowsSelectionLifetime.test.ts`：执行实际取词函数，验证信号/预算透传、UIA 超时不重复降级、缺失 helper 的兼容路径、纯只读 helper、WM_COPY 脚本与取消。额外使用真实协调器和宿主重复 30 轮阻塞预取与点击取词，验证过期结果丢弃和迟到退出隔离。
+- `tests/main/contexts/capture/infrastructure/windowsWmCopyScript.test.ts`、`tests/main/contexts/platform/infrastructure/windows7Compatibility.test.ts`：更新脚本限定类型及纯只读 helper 契约，保留 C# 5 兼容约束。
 - LTSC 的真实 PowerShell/C# 编译、UIA 提供程序、跨进程窗口焦点和键盘注入仍需下列真机验收；桩测试不能替代它们。
 
 ## LTSC 真机验收与现场采集

@@ -54,7 +54,7 @@
 
 ## 验证
 
-新增 `tests/documentPdfTextVisibility.test.ts`，覆盖逐字绘制合并、空白操作、拆项、多颜色分段、跨行空格、RGB 字节边界、Form 状态、对齐失败降级、图片白字保护及实际 PDF 导出重开。
+新增 `tests/main/contexts/document/infrastructure/pdf/documentPdfTextVisibility.test.ts`，覆盖逐字绘制合并、空白操作、拆项、多颜色分段、跨行空格、RGB 字节边界、Form 状态、对齐失败降级、图片白字保护及实际 PDF 导出重开。
 
 执行过程：先运行新增测试得到失败，再实现修复；新增混色空格与图片白字保护用例也先确认失败后修复。
 

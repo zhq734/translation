@@ -16,18 +16,18 @@
 
 ## 失败/阻断复现
 
-- **焦点**：执行 `QUIET_STUDIO_BROWSER=1 npm test -- tests/quietStudioFocus.test.ts`。真实前台 Chrome 窗口第一批 `index/sakura/light/360px` 通过后，进入 `index/emerald/light/360px` 时 `document.hasFocus()` 与 iframe focus 为 false，`:focus` 丢失并出现非目标 `3px none` outline；该批记录 44 个失败样本，case 在批次断言失败。完整测量与样本见 `01-quietStudioFocus.log`。这不是 SKIP。
-- **Settings Brand Egg**：执行 `SETTINGS_BRAND_BROWSER=1 npm test -- tests/settingsBrandEgg.test.ts`。第 16 项通过 `spawnSync` 启动隔离 Electron/Chromium 后返回 `signal=SIGABRT`（status 为 null），断言于 `result.status === 0` 失败；前 15 项通过。日志没有 Chromium 内部崩溃栈/布局样本，故目前只可归类为进程启动/运行阻断，不能推断产品视觉失败。完整 stderr/stdout 保留于 `04-settingsBrandEgg.log`。
-- **Web Reader**：执行 `WEB_READER_BROWSER=1 npm test -- tests/webReaderToolbar.test.ts`。28 个组合（2 语言 × 2 明暗模式 × 7 尺寸）完成测量；失败集中于全部控件的 focus assertion，首个样本为 `zh-CN/light/1440×900`，元素 `web-source-lang`，浏览器 focus/outline 不符合断言。所有样本与失败元素/原因在 `05-webReaderToolbar.log` 的结构化 JSON 及 TAP diff 中。布局尺寸与主题结果仍保留；原断言失败未规避。
+- **焦点**：执行 `QUIET_STUDIO_BROWSER=1 npm test -- tests/renderer/src/contexts/core/infrastructure/quietStudioFocus.test.ts`。真实前台 Chrome 窗口第一批 `index/sakura/light/360px` 通过后，进入 `index/emerald/light/360px` 时 `document.hasFocus()` 与 iframe focus 为 false，`:focus` 丢失并出现非目标 `3px none` outline；该批记录 44 个失败样本，case 在批次断言失败。完整测量与样本见 `01-quietStudioFocus.log`。这不是 SKIP。
+- **Settings Brand Egg**：执行 `SETTINGS_BRAND_BROWSER=1 npm test -- tests/renderer/src/contexts/settings/presentation/settingsBrandEgg.test.ts`。第 16 项通过 `spawnSync` 启动隔离 Electron/Chromium 后返回 `signal=SIGABRT`（status 为 null），断言于 `result.status === 0` 失败；前 15 项通过。日志没有 Chromium 内部崩溃栈/布局样本，故目前只可归类为进程启动/运行阻断，不能推断产品视觉失败。完整 stderr/stdout 保留于 `04-settingsBrandEgg.log`。
+- **Web Reader**：执行 `WEB_READER_BROWSER=1 npm test -- tests/renderer/src/webReaderToolbar.test.ts`。28 个组合（2 语言 × 2 明暗模式 × 7 尺寸）完成测量；失败集中于全部控件的 focus assertion，首个样本为 `zh-CN/light/1440×900`，元素 `web-source-lang`，浏览器 focus/outline 不符合断言。所有样本与失败元素/原因在 `05-webReaderToolbar.log` 的结构化 JSON 及 TAP diff 中。布局尺寸与主题结果仍保留；原断言失败未规避。
 
 可单独重现的完整命令（与执行顺序相同）：
 
 ```sh
-QUIET_STUDIO_BROWSER=1 npm test -- tests/quietStudioFocus.test.ts
-QUIET_STUDIO_BROWSER=1 npm test -- tests/quietStudioOverlays.test.ts
-QUIET_STUDIO_BROWSER=1 npm test -- tests/quietStudioPopup.test.ts
-SETTINGS_BRAND_BROWSER=1 npm test -- tests/settingsBrandEgg.test.ts
-WEB_READER_BROWSER=1 npm test -- tests/webReaderToolbar.test.ts
+QUIET_STUDIO_BROWSER=1 npm test -- tests/renderer/src/contexts/core/infrastructure/quietStudioFocus.test.ts
+QUIET_STUDIO_BROWSER=1 npm test -- tests/renderer/src/contexts/selection/presentation/quietStudioOverlays.test.ts
+QUIET_STUDIO_BROWSER=1 npm test -- tests/renderer/src/contexts/translation/presentation/quietStudioPopup.test.ts
+SETTINGS_BRAND_BROWSER=1 npm test -- tests/renderer/src/contexts/settings/presentation/settingsBrandEgg.test.ts
+WEB_READER_BROWSER=1 npm test -- tests/renderer/src/webReaderToolbar.test.ts
 ```
 
 ## 覆盖与夹具局限

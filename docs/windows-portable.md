@@ -8,7 +8,7 @@
 
 ```powershell
 npm ci
-npm test -- tests/windowsPortablePackaging.test.ts tests/windowsPackaging.test.ts
+npm test -- tests/scripts/windowsPortablePackaging.test.ts tests/scripts/windowsPackaging.test.ts
 npm run typecheck
 npm run dist:win:portable
 npm run release:checksums -- --directory dist-portable
@@ -102,7 +102,7 @@ Start-Process -FilePath '.\便携测试 A\划词翻译.exe'
 
 ## 6. 自动化证据说明
 
-`tests/windowsPortablePackaging.test.ts` 覆盖真实 electron-builder 配置加载及 schema 校验、安装版配置不变、构建命令顺序和失败中断、真实 ZIP 夹具正反例、CI 上传 glob 与 Release 汇总契约，并实际运行现有 checksum 脚本对 ZIP 字节重算摘要。测试夹具中原生资源是占位字节，不是运行测试；应把自动化测试结果与上方未执行的实机矩阵分开报告。
+`tests/scripts/windowsPortablePackaging.test.ts` 覆盖真实 electron-builder 配置加载及 schema 校验、安装版配置不变、构建命令顺序和失败中断、真实 ZIP 夹具正反例、CI 上传 glob 与 Release 汇总契约，并实际运行现有 checksum 脚本对 ZIP 字节重算摘要。测试夹具中原生资源是占位字节，不是运行测试；应把自动化测试结果与上方未执行的实机矩阵分开报告。
 
 ### 本轮自动化验收记录（2026-11-16，macOS）
 

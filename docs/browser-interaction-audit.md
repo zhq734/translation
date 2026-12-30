@@ -16,7 +16,7 @@
 
 ```sh
 # 默认不打开浏览器的最小测试
-node scripts/run-tests.mjs tests/browserInteractionAudit.test.ts
+node scripts/run-tests.mjs tests/scripts/browserInteractionAudit.test.ts
 node --check scripts/browser-interaction-audit.mjs
 # 需要已连接 agent-browser-cli；当前因字幕未迁移拒绝而按预期非零退出
 node scripts/browser-interaction-audit.mjs
