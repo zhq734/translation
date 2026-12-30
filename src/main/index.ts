@@ -738,11 +738,7 @@ const selectionListenerController = new SelectionListenerController({
   log: (message) => console.warn(message),
   alwaysRun: true
 })
-setTripleSpaceCallback(() => {
-  if (getSettings().tripleSpaceTranslationEnabled) {
-    void whenApplicationServicesReady(() => externalInputTranslation.run())
-  }
-})
+setTripleSpaceCallback(() => { if (getSettings().tripleSpaceTranslationEnabled) void whenApplicationServicesReady(() => externalInputTranslation.run()) })
 const externalInputTranslation = createExternalInputTranslation({
   capture: captureFocusedInput,
   replace: replaceFocusedInput,
