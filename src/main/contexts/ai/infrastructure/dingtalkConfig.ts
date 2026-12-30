@@ -1,4 +1,8 @@
 import type { DingTalkConfigPatch, Settings } from '../../../../shared/types'
+import {
+  CredentialConfigurationService,
+  type CredentialStoreAdapter
+} from '../../core/application/credentialConfigurationService'
 import type { DingTalkSecretReadResult } from './dingtalkCredentials'
 
 /** 主进程调用钉钉接口所需的完整凭证快照。 */
@@ -34,15 +38,58 @@ export interface DingTalkConfigurationDependencies {
 
 /**
  * 管理钉钉公开设置和安全凭证，并保证失败时不发布半成品运行时状态。
- * @param dependencies 设置、凭证、广播和运行时重置依赖。
- * @returns 钉钉配置服务实例。
+ * 通用事务逻辑由 {@link CredentialConfigurationService} 提供。
  * @author zhenghq
  */
 export class DingTalkConfigurationService {
-  private secret: string | null = null
-  private credentialError: string | undefined
+  private readonly configuration: CredentialConfigurationService<DingTalkConfigPatch>
 
-  constructor(private readonly dependencies: DingTalkConfigurationDependencies) {}
+  /**
+   * 创建钉钉配置服务。
+   * @param dependencies 设置、凭证、广播和运行时重置依赖。
+   * @author zhenghq
+   */
+  constructor(private readonly dependencies: DingTalkConfigurationDependencies) {
+    const credentialStore: CredentialStoreAdapter = {
+      read: () => {
+        const loaded = this.dependencies.credentialStore.readSecret()
+        return { configured: loaded.configured, value: loaded.secret, error: loaded.error }
+      },
+      save: (value) => this.dependencies.credentialStore.saveSecret(value),
+      clear: () => this.dependencies.credentialStore.clearSecret()
+    }
+    this.configuration = new CredentialConfigurationService<DingTalkConfigPatch>(
+      {
+        getSettings: () => this.dependencies.getSettings(),
+        saveSettings: (patch) => this.dependencies.saveSettings(patch),
+        credentialStore,
+        onSettingsChanged: (settings) => this.dependencies.onSettingsChanged?.(settings),
+        resetRuntime: () => this.dependencies.resetTranslationRuntime?.()
+      },
+      {
+        configuredField: 'dingTalkSecretConfigured',
+        submittedCredential: (patch) =>
+          typeof patch.clientSecret === 'string' ? patch.clientSecret : '',
+        buildPatch: (patch, { previousSettings }) => {
+          const fields: Partial<Settings> = {
+            dingTalkEnabled:
+              typeof patch.enabled === 'boolean' ? patch.enabled : previousSettings.dingTalkEnabled,
+            dingTalkCorpId:
+              patch.corpId === undefined ? previousSettings.dingTalkCorpId : patch.corpId.trim(),
+            dingTalkClientId:
+              patch.clientId === undefined
+                ? previousSettings.dingTalkClientId
+                : patch.clientId.trim()
+          }
+          const configurationChanged =
+            fields.dingTalkEnabled !== previousSettings.dingTalkEnabled ||
+            fields.dingTalkCorpId !== previousSettings.dingTalkCorpId ||
+            fields.dingTalkClientId !== previousSettings.dingTalkClientId
+          return { fields, configurationChanged }
+        }
+      }
+    )
+  }
 
   /**
    * 加载安全凭证并同步公开的已配置标记。
@@ -50,12 +97,7 @@ export class DingTalkConfigurationService {
    * @author zhenghq
    */
   initialize(): Settings {
-    const loaded = this.dependencies.credentialStore.readSecret()
-    this.secret = loaded.secret
-    this.credentialError = loaded.error
-    const settings = this.dependencies.getSettings()
-    if (settings.dingTalkSecretConfigured === loaded.configured) return settings
-    return this.dependencies.saveSettings({ dingTalkSecretConfigured: loaded.configured })
+    return this.configuration.initialize()
   }
 
   /**
@@ -65,44 +107,7 @@ export class DingTalkConfigurationService {
    * @author zhenghq
    */
   applyPatch(patch: DingTalkConfigPatch): Settings {
-    const previousSettings = this.dependencies.getSettings()
-    const previousSecret = this.secret
-    const submittedSecret = typeof patch.clientSecret === 'string'
-      ? patch.clientSecret.trim()
-      : ''
-    const nextSecret = submittedSecret || previousSecret
-    const secretChanged = Boolean(submittedSecret) && submittedSecret !== previousSecret
-    const nextPatch: Partial<Settings> = {
-      dingTalkEnabled: typeof patch.enabled === 'boolean'
-        ? patch.enabled
-        : previousSettings.dingTalkEnabled,
-      dingTalkCorpId: patch.corpId === undefined
-        ? previousSettings.dingTalkCorpId
-        : patch.corpId.trim(),
-      dingTalkClientId: patch.clientId === undefined
-        ? previousSettings.dingTalkClientId
-        : patch.clientId.trim(),
-      dingTalkSecretConfigured: nextSecret != null
-    }
-    const configurationChanged = secretChanged ||
-      nextPatch.dingTalkEnabled !== previousSettings.dingTalkEnabled ||
-      nextPatch.dingTalkCorpId !== previousSettings.dingTalkCorpId ||
-      nextPatch.dingTalkClientId !== previousSettings.dingTalkClientId
-
-    if (secretChanged) this.dependencies.credentialStore.saveSecret(submittedSecret)
-    let settings: Settings
-    try {
-      settings = this.dependencies.saveSettings(nextPatch)
-    } catch (error) {
-      if (secretChanged) this.restoreSecret(previousSecret)
-      throw error
-    }
-
-    this.secret = nextSecret
-    this.credentialError = undefined
-    if (configurationChanged) this.dependencies.resetTranslationRuntime?.()
-    this.dependencies.onSettingsChanged?.(settings)
-    return settings
+    return this.configuration.applyPatch(patch)
   }
 
   /**
@@ -111,25 +116,7 @@ export class DingTalkConfigurationService {
    * @author zhenghq
    */
   clearSecret(): Settings {
-    const previousSettings = this.dependencies.getSettings()
-    const previousSecret = this.secret
-    this.dependencies.credentialStore.clearSecret()
-
-    let settings: Settings
-    try {
-      settings = this.dependencies.saveSettings({ dingTalkSecretConfigured: false })
-    } catch (error) {
-      this.restoreSecret(previousSecret)
-      throw error
-    }
-
-    this.secret = null
-    this.credentialError = undefined
-    if (previousSecret != null || previousSettings.dingTalkSecretConfigured) {
-      this.dependencies.resetTranslationRuntime?.()
-    }
-    this.dependencies.onSettingsChanged?.(settings)
-    return settings
+    return this.configuration.clearCredential()
   }
 
   /**
@@ -141,11 +128,12 @@ export class DingTalkConfigurationService {
   getCredentialsSnapshot(requireEnabled = true): DingTalkCredentials | null {
     const settings = this.dependencies.getSettings()
     if (requireEnabled && !settings.dingTalkEnabled) return null
-    if (!settings.dingTalkCorpId || !settings.dingTalkClientId || !this.secret) return null
+    const secret = this.configuration.getCredential()
+    if (!settings.dingTalkCorpId || !settings.dingTalkClientId || !secret) return null
     return {
       corpId: settings.dingTalkCorpId,
       clientId: settings.dingTalkClientId,
-      clientSecret: this.secret
+      clientSecret: secret
     }
   }
 
@@ -155,21 +143,6 @@ export class DingTalkConfigurationService {
    * @author zhenghq
    */
   getCredentialError(): string | undefined {
-    return this.credentialError
-  }
-
-  /**
-   * 将凭证存储恢复到指定 Secret，用于配置事务失败回滚。
-   * @param secret 需要恢复的旧 Secret；null 表示恢复为未配置。
-   * @returns 无返回值。
-   * @author zhenghq
-   */
-  private restoreSecret(secret: string | null): void {
-    try {
-      if (secret == null) this.dependencies.credentialStore.clearSecret()
-      else this.dependencies.credentialStore.saveSecret(secret)
-    } catch {
-      // 回滚失败不能暴露 Secret；运行时仍保留上一份内存配置。
-    }
+    return this.configuration.getCredentialError()
   }
 }

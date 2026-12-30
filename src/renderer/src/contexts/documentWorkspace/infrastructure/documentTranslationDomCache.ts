@@ -1,3 +1,5 @@
+import { LruCache } from '../../core/infrastructure/lruCache'
+
 /** 缓存译文 DOM 时的身份与签名描述。 */
 export interface DocumentTranslationDomCacheKey {
   /** 译文 DOM 所属的 Tab 标识。 */
@@ -34,15 +36,6 @@ export interface DocumentTranslationDomCache {
   onEvict(listener: (tabId: string) => void): void
 }
 
-/** 缓存中的译文 DOM 条目。 */
-interface CachedTranslationDomEntry extends DocumentTranslationDomCacheEntry {
-  /** 最近使用时钟，用于最近最少使用淘汰。 */
-  lastUsedAt: number
-}
-
-/** 最近最少使用淘汰时钟。 */
-let lruClock = 0
-
 /**
  * 判断缓存条目是否与请求键完全匹配。
  * @param entry 缓存条目。
@@ -50,7 +43,7 @@ let lruClock = 0
  * @returns 全部字段一致时返回 true。
  * @author zhenghq
  */
-function matchesKey(entry: CachedTranslationDomEntry, key: DocumentTranslationDomCacheKey): boolean {
+function matchesKey(entry: DocumentTranslationDomCacheEntry, key: DocumentTranslationDomCacheKey): boolean {
   return entry.tabId === key.tabId &&
     entry.sha256 === key.sha256 &&
     entry.jobId === key.jobId &&
@@ -68,8 +61,7 @@ function matchesKey(entry: CachedTranslationDomEntry, key: DocumentTranslationDo
 export function createDocumentTranslationDomCache(
   options: { capacity?: number } = {}
 ): DocumentTranslationDomCache {
-  const capacity = Math.max(1, options.capacity ?? 4)
-  const entries = new Map<string, CachedTranslationDomEntry>()
+  const entries = new LruCache<string, DocumentTranslationDomCacheEntry>(options.capacity ?? 4)
   const evictListeners = new Set<(tabId: string) => void>()
 
   /**
@@ -89,17 +81,8 @@ export function createDocumentTranslationDomCache(
    * @author zhenghq
    */
   function evictBeyondCapacity(): void {
-    while (entries.size > capacity) {
-      let oldestKey: string | null = null
-      let oldestAt = Number.POSITIVE_INFINITY
-      for (const [tabId, entry] of entries) {
-        if (entry.lastUsedAt < oldestAt) {
-          oldestAt = entry.lastUsedAt
-          oldestKey = tabId
-        }
-      }
-      if (oldestKey === null) break
-      evict(oldestKey)
+    for (const [tabId] of entries.evictBeyondCapacity()) {
+      for (const listener of evictListeners) listener(tabId)
     }
   }
 
@@ -111,7 +94,7 @@ export function createDocumentTranslationDomCache(
      * @author zhenghq
      */
     remember(entry: DocumentTranslationDomCacheEntry): void {
-      entries.set(entry.tabId, { ...entry, lastUsedAt: ++lruClock })
+      entries.set(entry.tabId, { ...entry })
       evictBeyondCapacity()
     },
     /**
@@ -121,9 +104,9 @@ export function createDocumentTranslationDomCache(
      * @author zhenghq
      */
     take(key: DocumentTranslationDomCacheKey): DocumentTranslationDomCacheEntry | null {
-      const entry = entries.get(key.tabId)
+      const entry = entries.peek(key.tabId)
       if (!entry || !matchesKey(entry, key)) return null
-      entry.lastUsedAt = ++lruClock
+      entries.touch(key.tabId)
       return entry
     },
     /**

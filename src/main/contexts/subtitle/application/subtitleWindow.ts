@@ -13,6 +13,7 @@ import {
   type DocumentWindowDisplay
 } from '../../../../shared/contexts/document/domain/documentWindowBounds'
 import { ALL_WORKSPACES_VISIBILITY_OPTIONS } from '../../platform/infrastructure/windowWorkspaceVisibility'
+import { createWindowWebPreferences } from '../../core/application/windowWebPreferences'
 
 /** 字幕窗最小宽度。 */
 const SUBTITLE_WINDOW_MIN_WIDTH = 360
@@ -235,12 +236,7 @@ export function createSubtitleWindow(options: SubtitleWindowOptions): SubtitleWi
       skipTaskbar: true,
       hasShadow: false,
       ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
-      webPreferences: {
-        preload: options.preloadPath,
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true
-      }
+      webPreferences: createWindowWebPreferences(options.preloadPath, { sandbox: true })
     })
     // 字幕窗是常驻浮层,不作为独立文档窗口参与系统窗口切换;
     // macOS 默认会把所有窗口列入 Dock 图标右键的“窗口”菜单,这里显式排除。

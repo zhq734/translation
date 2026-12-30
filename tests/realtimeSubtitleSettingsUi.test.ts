@@ -421,7 +421,7 @@ test('字幕右上角应支持拖动定位并切换目标译文语言', () => {
   assert.match(html, /id=["']subtitle-toolbar["']/u)
   assert.match(html, /id=["']subtitle-drag-handle["']/u)
   assert.match(html, /id=["']subtitle-target-lang["']/u)
-  assert.match(source, /localizedLanguages/u)
+  assert.match(source, /populateLanguageSelect\(targetLanguage,\s*\{[^\n]+localeRuntime\.locale/u)
   assert.match(source, /currentTargetLang\s*=\s*targetLanguage\.value/u)
   assert.match(source, /setSettings\(\{\s*targetLang:\s*currentTargetLang\s*\}\)/u)
   assert.match(source, /onSettingsChanged/u)

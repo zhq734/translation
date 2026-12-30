@@ -53,15 +53,15 @@ test('设置窗口不应启用 alwaysOnTop(true)，以便其他应用可以正�
 
 test('设置页标题栏应调用最小窗口 API并同步最大化状态', () => {
   const source = readSettingsSource()
-  assert.match(source, /window\.api\.windowMinimize\(\)/u)
-  assert.match(source, /window\.api\.windowToggleMaximize\(\)/u)
-  assert.match(source, /window\.api\.windowClose\(\)/u)
-  assert.match(source, /await window\.api\.windowIsMaximized\(\)/u)
-  assert.match(source, /window\.api\.onWindowMaximizedChanged/u)
-  assert.match(source, /settingsTitlebar\.addEventListener\('dblclick'/u)
-  assert.match(
-    source,
-    /ariaLabel\s*=\s*maximized\s*\?\s*t\('common\.restore'\)\s*:\s*t\('common\.maximize'\)/u
-  )
-  assert.match(source, /document\.documentElement\.dataset\.maximized/u)
+  const titlebar = readFileSync('src/renderer/src/contexts/core/infrastructure/windowTitlebar.ts', 'utf8')
+  assert.match(titlebar, /window\.api\.windowMinimize\(\)/u)
+  assert.match(titlebar, /window\.api\.windowToggleMaximize\(\)/u)
+  assert.match(titlebar, /window\.api\.windowClose\(\)/u)
+  assert.match(titlebar, /await window\.api\.windowIsMaximized\(\)/u)
+  assert.match(titlebar, /window\.api\.onWindowMaximizedChanged/u)
+  assert.match(titlebar, /titlebar\.addEventListener\('dblclick'/u)
+  assert.match(source, /titlebar: settingsTitlebar/u)
+  assert.match(source, /restoreLabel: \(\) => t\('common\.restore'\)/u)
+  assert.match(source, /maximizeLabel: \(\) => t\('common\.maximize'\)/u)
+  assert.match(titlebar, /document\.documentElement\.dataset\.maximized/u)
 })

@@ -4,10 +4,7 @@
  */
 import { DOCUMENT_MAX_FILE_BYTES } from '../../../../../shared/contexts/document/domain/documentFormat'
 import type { DocumentWarning } from '../../../../../shared/contexts/document/domain/documentTypes'
-import {
-  LANGUAGES,
-  langLabel
-} from '../../../../../shared/contexts/core/domain/langs'
+import { langLabel } from '../../../../../shared/contexts/core/domain/langs'
 import type {
   DocumentWorkspaceSnapshot,
   Settings
@@ -19,6 +16,7 @@ import {
   targetLanguageSelect,
   workbench
 } from '../infrastructure/documentElements'
+import { populateLanguageSelect } from '../../core/infrastructure/languageSelect'
 import { formatFileSize } from '../domain/documentFormatting'
 import { isReadOnlyDocumentTab } from '../infrastructure/documentSourceAccess'
 import type { DocumentWorkspaceTab } from '../domain/documentUiModel'
@@ -75,15 +73,8 @@ export function populateDocumentLanguages(
 ): void {
   const selectedSource = sourceValue?.trim() || sourceLanguageSelect.value || settings.sourceLang || 'auto'
   const selectedTarget = targetValue?.trim() || targetLanguageSelect.value || settings.targetLang || 'auto'
-  sourceLanguageSelect.replaceChildren()
-  targetLanguageSelect.replaceChildren()
-  sourceLanguageSelect.add(new Option(t('popup.autoDetect'), 'auto'))
-  targetLanguageSelect.add(new Option(t('popup.autoBilingual'), 'auto'))
-  for (const language of LANGUAGES) {
-    const label = langLabel(language.code, documentState.localeRuntime.locale)
-    sourceLanguageSelect.add(new Option(label, language.code))
-    targetLanguageSelect.add(new Option(label, language.code))
-  }
+  populateLanguageSelect(sourceLanguageSelect, { locale: documentState.localeRuntime.locale, autoLabel: t('popup.autoDetect') })
+  populateLanguageSelect(targetLanguageSelect, { locale: documentState.localeRuntime.locale, autoLabel: t('popup.autoBilingual') })
   sourceLanguageSelect.value = selectedSource || 'auto'
   if (!sourceLanguageSelect.value) sourceLanguageSelect.value = 'auto'
   targetLanguageSelect.value = selectedTarget || 'auto'

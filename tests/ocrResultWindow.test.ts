@@ -68,6 +68,11 @@ function harness(autoReady = true) {
         screen: { getDisplayMatching: () => ({ workArea: { x: -1440, y: 0, width: 1440, height: 900 } }) }
       }
       if (id === '../../platform/infrastructure/windowWorkspaceVisibility') return { ALL_WORKSPACES_VISIBILITY_OPTIONS: {} }
+      if (id === '../../core/application/windowWebPreferences') return {
+        createWindowWebPreferences: (preload: string | undefined, options: Record<string, unknown> = {}) => ({
+          ...(preload ? { preload } : {}), contextIsolation: true, nodeIntegration: false, ...options
+        })
+      }
       throw new Error(`未批准依赖：${id}`)
     }
   })

@@ -1,4 +1,8 @@
 import type { GeminiLiveConfigPatch, Settings } from '../../../../shared/types'
+import {
+  CredentialConfigurationService,
+  type CredentialStoreAdapter
+} from '../../core/application/credentialConfigurationService'
 import type { GeminiLiveApiKeyReadResult } from './geminiLiveCredentials'
 
 /** Gemini Live 配置服务使用的凭证存储最小接口。 */
@@ -27,17 +31,56 @@ export interface GeminiLiveConfigurationDependencies {
 
 /**
  * 管理 Gemini Live 原生翻译的公开配置和 API Key 凭证。
+ * 通用事务逻辑由 {@link CredentialConfigurationService} 提供。
  * @author zhenghq
  */
 export class GeminiLiveConfigurationService {
-  private apiKey: string | null = null
+  private readonly configuration: CredentialConfigurationService<GeminiLiveConfigPatch>
 
   /**
    * 创建 Gemini Live 配置服务。
    * @param dependencies 设置、凭证、广播和运行时重置依赖。
    * @author zhenghq
    */
-  constructor(private readonly dependencies: GeminiLiveConfigurationDependencies) {}
+  constructor(private readonly dependencies: GeminiLiveConfigurationDependencies) {
+    const credentialStore: CredentialStoreAdapter = {
+      read: () => {
+        const loaded = this.dependencies.credentialStore.readApiKey()
+        return { configured: loaded.configured, value: loaded.apiKey, error: loaded.error }
+      },
+      save: (value) => this.dependencies.credentialStore.saveApiKey(value),
+      clear: () => this.dependencies.credentialStore.clearApiKey()
+    }
+    this.configuration = new CredentialConfigurationService<GeminiLiveConfigPatch>(
+      {
+        getSettings: () => this.dependencies.getSettings(),
+        saveSettings: (patch) => this.dependencies.saveSettings(patch),
+        credentialStore,
+        onSettingsChanged: (settings) => this.dependencies.onSettingsChanged?.(settings),
+        resetRuntime: () => this.dependencies.resetRealtimeSubtitleRuntime?.()
+      },
+      {
+        configuredField: 'realtimeSubtitleGeminiApiKeyConfigured',
+        submittedCredential: (patch) => (typeof patch.apiKey === 'string' ? patch.apiKey : ''),
+        buildPatch: (patch, { previousSettings, nextCredential }) => {
+          const fields: Partial<Settings> = {
+            realtimeSubtitleGeminiUrl:
+              patch.url === undefined ? previousSettings.realtimeSubtitleGeminiUrl : patch.url,
+            realtimeSubtitleGeminiModel:
+              patch.model === undefined
+                ? previousSettings.realtimeSubtitleGeminiModel
+                : patch.model
+          }
+          const configurationChanged =
+            fields.realtimeSubtitleGeminiUrl !== previousSettings.realtimeSubtitleGeminiUrl ||
+            fields.realtimeSubtitleGeminiModel !==
+              previousSettings.realtimeSubtitleGeminiModel ||
+            (nextCredential != null) !== previousSettings.realtimeSubtitleGeminiApiKeyConfigured
+          return { fields, configurationChanged }
+        }
+      }
+    )
+  }
 
   /**
    * 加载安全凭证并同步公开的已配置标记。
@@ -45,13 +88,7 @@ export class GeminiLiveConfigurationService {
    * @author zhenghq
    */
   initialize(): Settings {
-    const loaded = this.dependencies.credentialStore.readApiKey()
-    this.apiKey = loaded.apiKey
-    const settings = this.dependencies.getSettings()
-    if (settings.realtimeSubtitleGeminiApiKeyConfigured === loaded.configured) return settings
-    return this.dependencies.saveSettings({
-      realtimeSubtitleGeminiApiKeyConfigured: loaded.configured
-    })
+    return this.configuration.initialize()
   }
 
   /**
@@ -61,39 +98,7 @@ export class GeminiLiveConfigurationService {
    * @author zhenghq
    */
   configure(patch: GeminiLiveConfigPatch): Settings {
-    const previousSettings = this.dependencies.getSettings()
-    const previousApiKey = this.apiKey
-    const submittedKey = typeof patch.apiKey === 'string' ? patch.apiKey.trim() : ''
-    const nextApiKey = submittedKey || previousApiKey
-    const keyChanged = Boolean(submittedKey) && submittedKey !== previousApiKey
-    const nextPatch: Partial<Settings> = {
-      realtimeSubtitleGeminiUrl: patch.url === undefined
-        ? previousSettings.realtimeSubtitleGeminiUrl
-        : patch.url,
-      realtimeSubtitleGeminiModel: patch.model === undefined
-        ? previousSettings.realtimeSubtitleGeminiModel
-        : patch.model,
-      realtimeSubtitleGeminiApiKeyConfigured: nextApiKey != null
-    }
-    const configurationChanged = keyChanged ||
-      nextPatch.realtimeSubtitleGeminiUrl !== previousSettings.realtimeSubtitleGeminiUrl ||
-      nextPatch.realtimeSubtitleGeminiModel !== previousSettings.realtimeSubtitleGeminiModel ||
-      nextPatch.realtimeSubtitleGeminiApiKeyConfigured !==
-        previousSettings.realtimeSubtitleGeminiApiKeyConfigured
-
-    if (keyChanged) this.dependencies.credentialStore.saveApiKey(submittedKey)
-    let settings: Settings
-    try {
-      settings = this.dependencies.saveSettings(nextPatch)
-    } catch (error) {
-      if (keyChanged) this.restoreApiKey(previousApiKey)
-      throw error
-    }
-
-    this.apiKey = nextApiKey
-    if (configurationChanged) this.dependencies.resetRealtimeSubtitleRuntime?.()
-    this.dependencies.onSettingsChanged?.(settings)
-    return settings
+    return this.configuration.applyPatch(patch)
   }
 
   /**
@@ -102,26 +107,7 @@ export class GeminiLiveConfigurationService {
    * @author zhenghq
    */
   clearApiKey(): Settings {
-    const previousSettings = this.dependencies.getSettings()
-    const previousApiKey = this.apiKey
-    this.dependencies.credentialStore.clearApiKey()
-
-    let settings: Settings
-    try {
-      settings = this.dependencies.saveSettings({
-        realtimeSubtitleGeminiApiKeyConfigured: false
-      })
-    } catch (error) {
-      this.restoreApiKey(previousApiKey)
-      throw error
-    }
-
-    this.apiKey = null
-    if (previousApiKey != null || previousSettings.realtimeSubtitleGeminiApiKeyConfigured) {
-      this.dependencies.resetRealtimeSubtitleRuntime?.()
-    }
-    this.dependencies.onSettingsChanged?.(settings)
-    return settings
+    return this.configuration.clearCredential()
   }
 
   /**
@@ -130,22 +116,6 @@ export class GeminiLiveConfigurationService {
    * @author zhenghq
    */
   getApiKey(): string | null {
-    return this.apiKey
-  }
-
-  /**
-   * 在设置保存失败后恢复旧凭证。
-   * @param previousApiKey 之前的 API Key。
-   * @returns 无返回值。
-   * @author zhenghq
-   */
-  private restoreApiKey(previousApiKey: string | null): void {
-    this.apiKey = previousApiKey
-    try {
-      if (previousApiKey) this.dependencies.credentialStore.saveApiKey(previousApiKey)
-      else this.dependencies.credentialStore.clearApiKey()
-    } catch {
-      // 回滚失败不能暴露 API Key；内存状态仍恢复到上一份配置。
-    }
+    return this.configuration.getCredential()
   }
 }

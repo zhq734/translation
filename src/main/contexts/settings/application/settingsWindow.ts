@@ -88,6 +88,7 @@ import { applicationServicesGate, selectionInteraction, t } from '../../core/app
 import { refreshMacOSDockVisibility } from '../../platform/application/mainAppLifecycle'
 import { loadRendererHtml } from '../../translation/application/globalShortcuts'
 import { bringSettingsWindowToFrontSafely, canCompleteSettingsBringToFront, isSelectionWindowRaiseGuardActive, releaseSettingsWindowFocusAfterSettingsBlur, resumeSettingsWindowAfterExternalSelection, suspendSettingsWindowFocusAfterSettingsBlur } from './settingsWindowLifecycle'
+import { createWindowWebPreferences } from '../../core/application/windowWebPreferences'
 
 
 
@@ -369,11 +370,7 @@ export async function createSettingsWindow(
     fullscreenable: false,
     show: false,
     backgroundColor: '#f5f7fa',
-    webPreferences: {
-      preload: PRELOAD_PATH,
-      contextIsolation: true,
-      nodeIntegration: false
-    }
+    webPreferences: createWindowWebPreferences(PRELOAD_PATH)
   })
   settingsWin = createdWindow
   // 必须在 loadRendererHtml 之前挂载监听，否则页面加载过快会漏掉 ready-to-show。

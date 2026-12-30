@@ -3,6 +3,7 @@
  * @author zhenghq
  */
 import type { DocumentWorkspaceSnapshot } from '../../../../../shared/types'
+import { initializeWindowTitlebarControls, type WindowTitlebarController } from '../../core/infrastructure/windowTitlebar'
 import {
   documentColumns,
   documentSyncScrollButton,
@@ -185,6 +186,8 @@ export function renderOcrDisplayModeControls(
   sourceOcrMode.hidden = !(format === 'pdf' || format === 'image' || hasOcrSourceText(snapshot.source))
 }
 
+let titlebarController: WindowTitlebarController | null = null
+
 /**
  * 根据窗口最大化状态更新标题栏按钮。
  * @param maximized 当前窗口是否已最大化。
@@ -192,13 +195,7 @@ export function renderOcrDisplayModeControls(
  * @author zhenghq
  */
 export function renderWindowMaximizedState(maximized: boolean): void {
-  const label = maximized ? t('document.restoreWindow') : t('document.maximizeWindow')
-  windowMaximizeButton.ariaLabel = label
-  windowMaximizeButton.title = label
-  windowMaximizeButton.dataset.maximized = String(maximized)
-  windowMaximizeButton.innerHTML = maximized
-    ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 5h7v7H5z" /><path d="M3 11V3h8" /></svg>'
-    : '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" /></svg>'
+  titlebarController?.renderMaximizedState(maximized)
 }
 
 /**
@@ -207,15 +204,14 @@ export function renderWindowMaximizedState(maximized: boolean): void {
  * @author zhenghq
  */
 export async function initializeWindowTitlebar(): Promise<void> {
-  windowMinimizeButton.addEventListener('click', () => window.api.windowMinimize())
-  windowMaximizeButton.addEventListener('click', () => window.api.windowToggleMaximize())
-  windowCloseButton.addEventListener('click', () => window.api.windowClose())
-  titlebar.addEventListener('dblclick', (event) => {
-    if ((event.target as HTMLElement).closest('.window-controls')) return
-    window.api.windowToggleMaximize()
+  titlebarController = await initializeWindowTitlebarControls({
+    titlebar,
+    minimizeButton: windowMinimizeButton,
+    maximizeButton: windowMaximizeButton,
+    closeButton: windowCloseButton,
+    restoreLabel: () => t('document.restoreWindow'),
+    maximizeLabel: () => t('document.maximizeWindow')
   })
-  window.api.onWindowMaximizedChanged(renderWindowMaximizedState)
-  renderWindowMaximizedState(await window.api.windowIsMaximized())
 }
 
 /**

@@ -23,6 +23,7 @@ import { buildWebPageChangeObserverScript, buildWebPageChangeStatusScript,
   buildWebTextApplyScript, type WebIncrementalTextBatch, type WebImageOverlayOperation,
   type WebTextWriteOperation } from '../infrastructure/webTextExtractionScript'
 import { buildWebTypewriterCancelScript } from '../infrastructure/webTypewriterScript'
+import { createWindowWebPreferences } from '../../core/application/windowWebPreferences'
 
 export const WEB_READER_PARTITION = 'persist:web-page-translation'
 export const WEB_INCREMENTAL_DEBOUNCE_MS = 300
@@ -654,10 +655,13 @@ export class WebReaderManagerCore {
       maximizable: true,
       fullscreenable: false,
       backgroundColor: '#f5f7fa',
-      webPreferences: { preload: this.options.preloadPath, contextIsolation: true, nodeIntegration: false, sandbox: true }
+      webPreferences: createWindowWebPreferences(this.options.preloadPath, { sandbox: true })
     })
     const view = new BrowserView({
-      webPreferences: { session: this.getSession(), contextIsolation: true, nodeIntegration: false, sandbox: true }
+      webPreferences: createWindowWebPreferences(undefined, {
+        sandbox: true,
+        extra: { session: this.getSession() }
+      })
     })
     window.setBrowserView(view)
     this.window = window

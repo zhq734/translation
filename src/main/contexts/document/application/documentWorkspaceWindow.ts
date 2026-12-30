@@ -11,6 +11,7 @@ import {
   type DocumentWindowBounds,
   type DocumentWindowDisplay
 } from '../../../../shared/contexts/document/domain/documentWindowBounds'
+import { createWindowWebPreferences } from '../../core/application/windowWebPreferences'
 
 /** 文档工作台窗口管理器依赖。 */
 export interface DocumentWorkspaceManagerOptions {
@@ -326,13 +327,10 @@ export class DocumentWorkspaceManager {
       resizable: true,
       maximizable: true,
       fullscreenable: false,
-      webPreferences: {
-        preload: this.options.preloadPath,
-        contextIsolation: true,
-        nodeIntegration: false,
+      webPreferences: createWindowWebPreferences(this.options.preloadPath, {
         sandbox: true,
-        webviewTag: true
-      }
+        extra: { webviewTag: true }
+      })
     })
     this.window = window
     this.allowWindowClose = false

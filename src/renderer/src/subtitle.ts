@@ -1,6 +1,6 @@
 import type { RealtimeSubtitleViewModel } from '../../shared/contexts/subtitle/domain/subtitleSession'
 import type { RealtimeSubtitleDragHitArea } from '../../shared/types'
-import { localizedLanguages } from '../../shared/contexts/core/domain/langs'
+import { populateLanguageSelect } from './contexts/core/infrastructure/languageSelect'
 import { StabilizedTextController } from '../../shared/contexts/subtitle/domain/subtitleTextStabilizer'
 import { startLocaleRuntime } from './contexts/core/infrastructure/locale'
 import { startThemeRuntime } from './contexts/core/infrastructure/theme'
@@ -296,11 +296,7 @@ function scheduleToolbarHide(): void {
  * @author zhenghq
  */
 function populateTargetLanguages(): void {
-  targetLanguage.textContent = ''
-  targetLanguage.add(new Option(localeRuntime.translator.t('settings.targetLang.auto'), 'auto'))
-  for (const language of localizedLanguages(localeRuntime.locale)) {
-    targetLanguage.add(new Option(language.label, language.code))
-  }
+  populateLanguageSelect(targetLanguage, { locale: localeRuntime.locale, autoLabel: localeRuntime.translator.t('settings.targetLang.auto') })
   targetLanguage.value = currentTargetLang
   if (!targetLanguage.value) targetLanguage.value = 'auto'
 }

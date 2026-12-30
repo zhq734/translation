@@ -24,6 +24,7 @@ import { logCandidateProbe } from '../../../../shared/contexts/core/application/
 import { isWindows7CompatibilityRuntime } from '../../platform/infrastructure/platformCompatibility'
 import { PopupLanguageInteractionGuard } from './popupLanguageInteractionGuard'
 import { getSettings } from '../../settings/application/settings'
+import { createWindowWebPreferences } from '../../core/application/windowWebPreferences'
 const WINDOW_EDGE_GAP = 8
 const CURSOR_GAP = 16
 /* 点击“译”按钮后忽略迟到外部按下的最长毫秒数。 macOS 全局鼠标钩子可能重放或延迟派发同一次按钮按下的 mousedown：第一次事件 已隐藏按钮并显示读取弹窗，迟到事件分类时按钮不可见，就会被当成外部点击关闭 刚显示的弹窗。复制兜底超时为 800ms，抑制窗口必须覆盖该时长并留出余量， 否则取词结果返回前到达的尾随按下仍会误关弹窗。抑制只对按钮原位置附近的 按下生效，用户在其它位置的真实点击不受影响，仍会立即关闭弹窗。 */
@@ -145,13 +146,10 @@ export function createPopup(options: CreatePopupOptions): BrowserWindow {
     // macOS 上使用 nonactivating panel：show()/focus() 只让弹窗自身成为 key window，
     // 不激活整个应用，从而避免把同应用其它可见窗口一起带到最前。
     ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
-    webPreferences: {
-      preload: preloadPath,
-      contextIsolation: true,
-      nodeIntegration: false,
+    webPreferences: createWindowWebPreferences(preloadPath, {
       // Edge 音频需要先等待网络合成，播放调用会晚于用户点击，不能依赖已失效的手势授权。
-      autoplayPolicy: 'no-user-gesture-required'
-    }
+      extra: { autoplayPolicy: 'no-user-gesture-required' }
+    })
   })
   win.setAlwaysOnTop(true, 'floating')
   win.setVisibleOnAllWorkspaces(true, ALL_WORKSPACES_VISIBILITY_OPTIONS)

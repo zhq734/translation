@@ -1,3 +1,5 @@
+import { LruCache } from '../../core/infrastructure/lruCache'
+
 /** 可销毁的 PDF 文档代理最小接口。 */
 export type PdfDocumentProxyLike = {
   /** 释放 PDF.js 文档占用的解析内存。 */
@@ -14,16 +16,6 @@ export interface DocumentPdfDocumentCache<T extends PdfDocumentProxyLike = PdfDo
   delete(sha256: string): void
 }
 
-/** 缓存中的 PDF 文档条目。 */
-interface CachedPdfDocumentEntry<T extends PdfDocumentProxyLike = PdfDocumentProxyLike> {
-  /** 已解析的 PDF 文档代理。 */
-  pdfDocument: T
-  /** 最近使用时钟，用于最近最少使用淘汰。 */
-  lastUsedAt: number
-}
-
-/** 最近最少使用淘汰时钟。 */
-let lruClock = 0
 
 /**
  * 创建按文件指纹复用的 PDF 文档缓存。
@@ -35,19 +27,18 @@ let lruClock = 0
 export function createDocumentPdfDocumentCache<T extends PdfDocumentProxyLike = PdfDocumentProxyLike>(
   options: { capacity?: number } = {}
 ): DocumentPdfDocumentCache<T> {
-  const capacity = Math.max(1, options.capacity ?? 6)
-  const entries = new Map<string, CachedPdfDocumentEntry<T>>()
+  const entries = new LruCache<string, T>(options.capacity ?? 6)
 
   /**
    * 销毁并移除指定缓存条目。
    * @param sha256 文件指纹。
-   * @param entry 待销毁的缓存条目。
+   * @param pdfDocument 待销毁的 PDF 文档。
    * @returns 无返回值。
    * @author zhenghq
    */
-  function destroyEntry(sha256: string, entry: CachedPdfDocumentEntry<T>): void {
+  function destroyEntry(sha256: string, pdfDocument: T): void {
     entries.delete(sha256)
-    void entry.pdfDocument.destroy().catch(() => undefined)
+    void pdfDocument.destroy().catch(() => undefined)
   }
 
   /**
@@ -56,18 +47,8 @@ export function createDocumentPdfDocumentCache<T extends PdfDocumentProxyLike = 
    * @author zhenghq
    */
   function evictBeyondCapacity(): void {
-    while (entries.size > capacity) {
-      let oldestKey: string | null = null
-      let oldestAt = Number.POSITIVE_INFINITY
-      for (const [sha256, entry] of entries) {
-        if (entry.lastUsedAt < oldestAt) {
-          oldestAt = entry.lastUsedAt
-          oldestKey = sha256
-        }
-      }
-      if (oldestKey === null) break
-      const entry = entries.get(oldestKey)
-      if (entry) destroyEntry(oldestKey, entry)
+    for (const [, pdfDocument] of entries.evictBeyondCapacity()) {
+      void pdfDocument.destroy().catch(() => undefined)
     }
   }
 
@@ -79,10 +60,7 @@ export function createDocumentPdfDocumentCache<T extends PdfDocumentProxyLike = 
      * @author zhenghq
      */
     get(sha256: string): T | null {
-      const entry = entries.get(sha256)
-      if (!entry) return null
-      entry.lastUsedAt = ++lruClock
-      return entry.pdfDocument
+      return entries.get(sha256) ?? null
     },
     /**
      * 写入新解析的 PDF 文档；同指纹旧文档被替换销毁，超限时淘汰最久未用文档。
@@ -92,11 +70,11 @@ export function createDocumentPdfDocumentCache<T extends PdfDocumentProxyLike = 
      * @author zhenghq
      */
     set(sha256: string, pdfDocument: T): void {
-      const existing = entries.get(sha256)
-      if (existing && existing.pdfDocument !== pdfDocument) {
+      const existing = entries.peek(sha256)
+      if (existing !== undefined && existing !== pdfDocument) {
         destroyEntry(sha256, existing)
       }
-      entries.set(sha256, { pdfDocument, lastUsedAt: ++lruClock })
+      entries.set(sha256, pdfDocument)
       evictBeyondCapacity()
     },
     /**
@@ -106,8 +84,8 @@ export function createDocumentPdfDocumentCache<T extends PdfDocumentProxyLike = 
      * @author zhenghq
      */
     delete(sha256: string): void {
-      const entry = entries.get(sha256)
-      if (entry) destroyEntry(sha256, entry)
+      const existing = entries.delete(sha256)
+      if (existing !== undefined) void existing.destroy().catch(() => undefined)
     }
   }
 }

@@ -1,4 +1,8 @@
 import type { Settings, WhisperConfigPatch } from '../../../../shared/types'
+import {
+  CredentialConfigurationService,
+  type CredentialStoreAdapter
+} from '../../core/application/credentialConfigurationService'
 import type { WhisperApiKeyReadResult } from './whisperCredentials'
 
 /** Whisper 配置服务使用的凭证存储最小接口。 */
@@ -27,19 +31,56 @@ export interface WhisperConfigurationDependencies {
 
 /**
  * 管理 Whisper 本地/云端 OpenAI 兼容服务的公开配置和可选 API Key。
- * @param dependencies 设置、凭证、广播和运行时重置依赖。
- * @returns Whisper 配置服务实例。
+ * 通用事务逻辑由 {@link CredentialConfigurationService} 提供。
  * @author zhenghq
  */
 export class WhisperConfigurationService {
-  private apiKey: string | null = null
+  private readonly configuration: CredentialConfigurationService<WhisperConfigPatch>
 
   /**
    * 创建 Whisper 配置服务。
    * @param dependencies 设置、凭证、广播和运行时重置依赖。
    * @author zhenghq
    */
-  constructor(private readonly dependencies: WhisperConfigurationDependencies) {}
+  constructor(private readonly dependencies: WhisperConfigurationDependencies) {
+    const credentialStore: CredentialStoreAdapter = {
+      read: () => {
+        const loaded = this.dependencies.credentialStore.readApiKey()
+        return { configured: loaded.configured, value: loaded.apiKey, error: loaded.error }
+      },
+      save: (value) => this.dependencies.credentialStore.saveApiKey(value),
+      clear: () => this.dependencies.credentialStore.clearApiKey()
+    }
+    this.configuration = new CredentialConfigurationService<WhisperConfigPatch>(
+      {
+        getSettings: () => this.dependencies.getSettings(),
+        saveSettings: (patch) => this.dependencies.saveSettings(patch),
+        credentialStore,
+        onSettingsChanged: (settings) => this.dependencies.onSettingsChanged?.(settings),
+        resetRuntime: () => this.dependencies.resetRealtimeSubtitleRuntime?.()
+      },
+      {
+        configuredField: 'realtimeSubtitleWhisperApiKeyConfigured',
+        submittedCredential: (patch) => (typeof patch.apiKey === 'string' ? patch.apiKey : ''),
+        buildPatch: (patch, { previousSettings, nextCredential }) => {
+          const fields: Partial<Settings> = {
+            realtimeSubtitleWhisperBaseUrl:
+              patch.baseUrl === undefined
+                ? previousSettings.realtimeSubtitleWhisperBaseUrl
+                : patch.baseUrl,
+            realtimeSubtitleWhisperModel:
+              patch.model === undefined ? previousSettings.realtimeSubtitleWhisperModel : patch.model
+          }
+          const configurationChanged =
+            fields.realtimeSubtitleWhisperBaseUrl !==
+              previousSettings.realtimeSubtitleWhisperBaseUrl ||
+            fields.realtimeSubtitleWhisperModel !== previousSettings.realtimeSubtitleWhisperModel ||
+            (nextCredential != null) !== previousSettings.realtimeSubtitleWhisperApiKeyConfigured
+          return { fields, configurationChanged }
+        }
+      }
+    )
+  }
 
   /**
    * 加载安全凭证并同步公开的已配置标记。
@@ -47,13 +88,7 @@ export class WhisperConfigurationService {
    * @author zhenghq
    */
   initialize(): Settings {
-    const loaded = this.dependencies.credentialStore.readApiKey()
-    this.apiKey = loaded.apiKey
-    const settings = this.dependencies.getSettings()
-    if (settings.realtimeSubtitleWhisperApiKeyConfigured === loaded.configured) return settings
-    return this.dependencies.saveSettings({
-      realtimeSubtitleWhisperApiKeyConfigured: loaded.configured
-    })
+    return this.configuration.initialize()
   }
 
   /**
@@ -63,39 +98,7 @@ export class WhisperConfigurationService {
    * @author zhenghq
    */
   configure(patch: WhisperConfigPatch): Settings {
-    const previousSettings = this.dependencies.getSettings()
-    const previousApiKey = this.apiKey
-    const submittedKey = typeof patch.apiKey === 'string' ? patch.apiKey.trim() : ''
-    const nextApiKey = submittedKey || previousApiKey
-    const keyChanged = Boolean(submittedKey) && submittedKey !== previousApiKey
-    const nextPatch: Partial<Settings> = {
-      realtimeSubtitleWhisperBaseUrl: patch.baseUrl === undefined
-        ? previousSettings.realtimeSubtitleWhisperBaseUrl
-        : patch.baseUrl,
-      realtimeSubtitleWhisperModel: patch.model === undefined
-        ? previousSettings.realtimeSubtitleWhisperModel
-        : patch.model,
-      realtimeSubtitleWhisperApiKeyConfigured: nextApiKey != null
-    }
-    const configurationChanged = keyChanged ||
-      nextPatch.realtimeSubtitleWhisperBaseUrl !== previousSettings.realtimeSubtitleWhisperBaseUrl ||
-      nextPatch.realtimeSubtitleWhisperModel !== previousSettings.realtimeSubtitleWhisperModel ||
-      nextPatch.realtimeSubtitleWhisperApiKeyConfigured !==
-        previousSettings.realtimeSubtitleWhisperApiKeyConfigured
-
-    if (keyChanged) this.dependencies.credentialStore.saveApiKey(submittedKey)
-    let settings: Settings
-    try {
-      settings = this.dependencies.saveSettings(nextPatch)
-    } catch (error) {
-      if (keyChanged) this.restoreApiKey(previousApiKey)
-      throw error
-    }
-
-    this.apiKey = nextApiKey
-    if (configurationChanged) this.dependencies.resetRealtimeSubtitleRuntime?.()
-    this.dependencies.onSettingsChanged?.(settings)
-    return settings
+    return this.configuration.applyPatch(patch)
   }
 
   /**
@@ -104,26 +107,7 @@ export class WhisperConfigurationService {
    * @author zhenghq
    */
   clearApiKey(): Settings {
-    const previousSettings = this.dependencies.getSettings()
-    const previousApiKey = this.apiKey
-    this.dependencies.credentialStore.clearApiKey()
-
-    let settings: Settings
-    try {
-      settings = this.dependencies.saveSettings({
-        realtimeSubtitleWhisperApiKeyConfigured: false
-      })
-    } catch (error) {
-      this.restoreApiKey(previousApiKey)
-      throw error
-    }
-
-    this.apiKey = null
-    if (previousApiKey != null || previousSettings.realtimeSubtitleWhisperApiKeyConfigured) {
-      this.dependencies.resetRealtimeSubtitleRuntime?.()
-    }
-    this.dependencies.onSettingsChanged?.(settings)
-    return settings
+    return this.configuration.clearCredential()
   }
 
   /**
@@ -132,22 +116,6 @@ export class WhisperConfigurationService {
    * @author zhenghq
    */
   getApiKey(): string | null {
-    return this.apiKey
-  }
-
-  /**
-   * 在设置保存失败后恢复旧凭证。
-   * @param previousApiKey 之前的 API Key。
-   * @returns 无返回值。
-   * @author zhenghq
-   */
-  private restoreApiKey(previousApiKey: string | null): void {
-    this.apiKey = previousApiKey
-    try {
-      if (previousApiKey) this.dependencies.credentialStore.saveApiKey(previousApiKey)
-      else this.dependencies.credentialStore.clearApiKey()
-    } catch {
-      // 回滚失败不能暴露 API Key；内存状态仍恢复到上一份配置。
-    }
+    return this.configuration.getCredential()
   }
 }

@@ -114,7 +114,7 @@ test('翻译弹窗首次初始化语言下拉时必须使用当前界面语言',
 
   assert.match(
     initializeSource,
-    /localizedLanguages\(localeRuntime\.locale\)/u,
+    /populateLanguageSelect\([^\n]+locale: localeRuntime\.locale/u,
     '首次初始化必须按当前界面语言生成本地化语言名称'
   )
   assert.doesNotMatch(

@@ -201,7 +201,12 @@ function pickerHarness() {
     '../../platform/infrastructure/platformCompatibility': { isWindows7CompatibilityRuntime: () => false },
     '../../../../shared/contexts/core/domain/langs': { LANGUAGES: [{ code: 'EN' }, { code: 'JA' }], langLabel: (code: string) => code },
     '../../../../shared/contexts/translation/domain/translationProviders': translationProviders,
-    '../../core/application/messages': { getMainMessageTranslator: () => {}, translateMain: (key: string) => key }
+    '../../core/application/messages': { getMainMessageTranslator: () => {}, translateMain: (key: string) => key },
+    '../../core/application/windowWebPreferences': {
+      createWindowWebPreferences: (preload: string | undefined, options: Record<string, unknown> = {}) => ({
+        ...(preload ? { preload } : {}), contextIsolation: true, nodeIntegration: false, ...options
+      })
+    }
   }
   const module = { exports: {} as typeof import('../src/main/contexts/selection/application/selectionButton') }
   const code = ts.transpileModule(readFileSync('src/main/contexts/selection/application/selectionButton.ts', 'utf8'), {

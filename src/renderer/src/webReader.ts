@@ -1,4 +1,4 @@
-import { LANGUAGES, langLabel } from '../../shared/contexts/core/domain/langs'
+import { langLabel } from '../../shared/contexts/core/domain/langs'
 import type {
   Settings,
   WebReaderState,
@@ -8,6 +8,8 @@ import type {
 } from '../../shared/types'
 import { normalizeWebTranslationError } from '../../shared/contexts/webReader/domain/webTranslationErrors'
 import { startThemeRuntime } from './contexts/core/infrastructure/theme'
+import { populateLanguageSelect } from './contexts/core/infrastructure/languageSelect'
+import { initializeWindowTitlebarControls, type WindowTitlebarController } from './contexts/core/infrastructure/windowTitlebar'
 import { startLocaleRuntime } from './contexts/core/infrastructure/locale'
 
 startThemeRuntime(window.api)
@@ -63,6 +65,8 @@ function syncViewBounds(): void {
   window.api.webViewSetBounds({ x: rect.x, y: rect.y, width: rect.width, height: rect.height })
 }
 
+let titlebarController: WindowTitlebarController | null = null
+
 /**
  * 根据窗口最大化状态更新阅读器标题栏图标和无障碍状态。
  * @param maximized 当前窗口是否已最大化。
@@ -70,14 +74,7 @@ function syncViewBounds(): void {
  * @author zhenghq
  */
 function renderWindowMaximizedState(maximized: boolean): void {
-  const ariaLabel = maximized ? t('webReader.restore') : t('webReader.maximize')
-  windowMaximizeButton.ariaLabel = ariaLabel
-  windowMaximizeButton.title = ariaLabel
-  windowMaximizeButton.dataset.maximized = String(maximized)
-  document.documentElement.dataset.maximized = String(maximized)
-  windowMaximizeButton.innerHTML = maximized
-    ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 5h7v7H5z" /><path d="M3 11V3h8" /></svg>'
-    : '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" /></svg>'
+  titlebarController?.renderMaximizedState(maximized)
 }
 
 /**
@@ -86,15 +83,15 @@ function renderWindowMaximizedState(maximized: boolean): void {
  * @author zhenghq
  */
 async function initializeWindowTitlebar(): Promise<void> {
-  windowMinimizeButton.addEventListener('click', () => window.api.windowMinimize())
-  windowMaximizeButton.addEventListener('click', () => window.api.windowToggleMaximize())
-  windowCloseButton.addEventListener('click', () => window.api.windowClose())
-  readerTitlebar.addEventListener('dblclick', (event) => {
-    if ((event.target as HTMLElement).closest('.window-controls')) return
-    window.api.windowToggleMaximize()
+  titlebarController = await initializeWindowTitlebarControls({
+    titlebar: readerTitlebar,
+    minimizeButton: windowMinimizeButton,
+    maximizeButton: windowMaximizeButton,
+    closeButton: windowCloseButton,
+    restoreLabel: () => t('webReader.restore'),
+    maximizeLabel: () => t('webReader.maximize'),
+    syncDocumentRoot: true
   })
-  window.api.onWindowMaximizedChanged(renderWindowMaximizedState)
-  renderWindowMaximizedState(await window.api.windowIsMaximized())
 }
 
 /**
@@ -130,14 +127,8 @@ function setLocalizedStatus(factory: () => string, error = false): void {
  * @author zhenghq
  */
 function populateLanguages(settings: Settings): void {
-  sourceLang.replaceChildren()
-  targetLang.replaceChildren()
-  sourceLang.add(new Option(t('popup.autoDetect'), 'auto'))
-  for (const language of LANGUAGES) {
-    const label = langLabel(language.code, localeRuntime.locale)
-    sourceLang.add(new Option(label, language.code))
-    targetLang.add(new Option(label, language.code))
-  }
+  populateLanguageSelect(sourceLang, { locale: localeRuntime.locale, autoLabel: t('popup.autoDetect') })
+  populateLanguageSelect(targetLang, { locale: localeRuntime.locale })
   sourceLang.value = settings.sourceLang || 'auto'
   const configuredTarget = settings.targetLang?.trim()
   targetLang.value = configuredTarget && configuredTarget.toLowerCase() !== 'auto' ? configuredTarget : 'ZH'

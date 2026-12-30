@@ -4,13 +4,14 @@
  */
 import type { PortableRuntimeInfo } from '../../../../../shared/portable'
 import type { Settings } from '../../../../../shared/types'
-import { localizedLanguages } from '../../../../../shared/contexts/core/domain/langs'
 import { formatDocumentGlossaryEntries } from '../domain/documentGlossary'
 import { autoLaunch, autoShowSelectionButton, autohide, biliIndexEnabled, biliIndexModel, deeplxUrl, dingTalkClearSecret, dingTalkClientId, dingTalkClientSecret, dingTalkCorpId, dingTalkEnabled, dingTalkSecretStatus, dockerCmd, documentGlossarySourceLang, documentGlossaryTargetLang, documentGlossaryTextarea, documentTranslationCacheMaxAgeDays, documentTranslationCacheMaxMb, documentTranslationEnabled, documentTranslationHotkey, documentTranslationMaxFileMb, documentTranslationMaxOcrImages, documentTranslationMaxPages, doubleClickSelectionButtonEnabled, hotkey, manualTranslationHotkey, microsoftEnabled, ocrEnginePreference, ocrHotkey, ocrLang, ocrQuickHotkey, ocrScale, ocrTesseractEnabled, portableDataDirectory, portableNotice, proxyBypassRules, proxyMode, proxyRules, realtimeSubtitleAsrProvider, realtimeSubtitleAudioSource, realtimeSubtitleClickThrough, realtimeSubtitleDashScopeApiKey, realtimeSubtitleDashScopeClear, realtimeSubtitleDashScopeModel, realtimeSubtitleDashScopeStatus, realtimeSubtitleDashScopeUrl, realtimeSubtitleDeepgramApiKey, realtimeSubtitleDeepgramClear, realtimeSubtitleDeepgramStatus, realtimeSubtitleDisplayMode, realtimeSubtitleFontSize, realtimeSubtitleGeminiApiKey, realtimeSubtitleGeminiClear, realtimeSubtitleGeminiModel, realtimeSubtitleGeminiStatus, realtimeSubtitleGeminiUrl, realtimeSubtitleHideAfter, realtimeSubtitleHotkey, realtimeSubtitleOpenAIRealtimeApiKey, realtimeSubtitleOpenAIRealtimeClear, realtimeSubtitleOpenAIRealtimeModel, realtimeSubtitleOpenAIRealtimeStatus, realtimeSubtitleOpenAIRealtimeUrl, realtimeSubtitleRecognitionLang, realtimeSubtitleTextColor, realtimeSubtitleWebSocketUrl, realtimeSubtitleWhisperApiKey, realtimeSubtitleWhisperBaseUrl, realtimeSubtitleWhisperClear, realtimeSubtitleWhisperModel, realtimeSubtitleWhisperStatus, savedEl, savedIconEl, savedMessageEl, schemaVersion, showDockIcon, sourceLang, speechProvider, targetLang, themeMode, themePresetCards, triggerMode, tripleSpaceTranslationEnabled, uiLocale, updateStatus, webReaderHotkey, webTranslationConcurrency, webTranslationDefaultMode, webTranslationEnabled, webTranslationImageOcrEnabled, webTranslationImageOcrMaxImages, webTranslationImageOcrMinSize, webTranslationImageOcrOverlay, webTranslationMaxBlocks, webTranslationMaxChars, webTranslationScope } from '../infrastructure/settingsDom'
+import { populateLanguageSelect } from '../../core/infrastructure/languageSelect'
 import { localeRuntime, t } from '../infrastructure/settingsRuntime'
 import { renderDocumentGlossaryStatus } from '../presentation/settingsGlossaryView'
 import { renderRealtimeSubtitleProviderSettings } from '../presentation/settingsRealtimeSubtitleView'
 import { renderShortcutGuideHotkeys, showShortcutGuide } from '../presentation/settingsShortcutGuide'
+import { renderCredentialStatus } from '../presentation/settingsStatusView'
 import { renderOcrStatus, renderShortcutRegistrationStates } from '../presentation/settingsStatus'
 import { renderUpdateStatus } from '../presentation/settingsUpdate'
 import { renderTranslationChannelOrder } from '../presentation/translationChannelOrder'
@@ -120,39 +121,49 @@ function renderSettings(settings: Settings): void {
   renderRealtimeSubtitleProviderSettings()
   // API Key 永远不回填；页面只展示主进程提供的“已配置/未配置”脱敏状态。
   realtimeSubtitleDeepgramApiKey.value = ''
-  realtimeSubtitleDeepgramStatus.textContent = settings.realtimeSubtitleDeepgramApiKeyConfigured
-    ? t('settings.realtimeSubtitle.credentials.configured')
-    : t('settings.realtimeSubtitle.credentials.notConfigured')
-  realtimeSubtitleDeepgramClear.disabled = !settings.realtimeSubtitleDeepgramApiKeyConfigured
+  renderCredentialStatus(realtimeSubtitleDeepgramStatus, {
+    configured: settings.realtimeSubtitleDeepgramApiKeyConfigured,
+    configuredLabel: t('settings.realtimeSubtitle.credentials.configured'),
+    missingLabel: t('settings.realtimeSubtitle.credentials.notConfigured'),
+    clearButton: realtimeSubtitleDeepgramClear
+  })
   realtimeSubtitleWhisperBaseUrl.value = settings.realtimeSubtitleWhisperBaseUrl
   realtimeSubtitleWhisperModel.value = settings.realtimeSubtitleWhisperModel
   realtimeSubtitleWhisperApiKey.value = ''
-  realtimeSubtitleWhisperStatus.textContent = settings.realtimeSubtitleWhisperApiKeyConfigured
-    ? t('settings.realtimeSubtitle.credentials.configured')
-    : t('settings.realtimeSubtitle.credentials.notConfigured')
-  realtimeSubtitleWhisperClear.disabled = !settings.realtimeSubtitleWhisperApiKeyConfigured
+  renderCredentialStatus(realtimeSubtitleWhisperStatus, {
+    configured: settings.realtimeSubtitleWhisperApiKeyConfigured,
+    configuredLabel: t('settings.realtimeSubtitle.credentials.configured'),
+    missingLabel: t('settings.realtimeSubtitle.credentials.notConfigured'),
+    clearButton: realtimeSubtitleWhisperClear
+  })
   realtimeSubtitleWebSocketUrl.value = settings.realtimeSubtitleWebSocketUrl
   realtimeSubtitleDashScopeUrl.value = settings.realtimeSubtitleDashScopeUrl
   realtimeSubtitleDashScopeModel.value = settings.realtimeSubtitleDashScopeModel
   realtimeSubtitleDashScopeApiKey.value = ''
-  realtimeSubtitleDashScopeStatus.textContent = settings.realtimeSubtitleDashScopeApiKeyConfigured
-    ? t('settings.realtimeSubtitle.credentials.configured')
-    : t('settings.realtimeSubtitle.credentials.notConfigured')
-  realtimeSubtitleDashScopeClear.disabled = !settings.realtimeSubtitleDashScopeApiKeyConfigured
+  renderCredentialStatus(realtimeSubtitleDashScopeStatus, {
+    configured: settings.realtimeSubtitleDashScopeApiKeyConfigured,
+    configuredLabel: t('settings.realtimeSubtitle.credentials.configured'),
+    missingLabel: t('settings.realtimeSubtitle.credentials.notConfigured'),
+    clearButton: realtimeSubtitleDashScopeClear
+  })
   realtimeSubtitleOpenAIRealtimeUrl.value = settings.realtimeSubtitleOpenAIRealtimeUrl
   realtimeSubtitleOpenAIRealtimeModel.value = settings.realtimeSubtitleOpenAIRealtimeModel
   realtimeSubtitleOpenAIRealtimeApiKey.value = ''
-  realtimeSubtitleOpenAIRealtimeStatus.textContent = settings.realtimeSubtitleOpenAIRealtimeApiKeyConfigured
-    ? t('settings.realtimeSubtitle.credentials.configured')
-    : t('settings.realtimeSubtitle.credentials.notConfigured')
-  realtimeSubtitleOpenAIRealtimeClear.disabled = !settings.realtimeSubtitleOpenAIRealtimeApiKeyConfigured
+  renderCredentialStatus(realtimeSubtitleOpenAIRealtimeStatus, {
+    configured: settings.realtimeSubtitleOpenAIRealtimeApiKeyConfigured,
+    configuredLabel: t('settings.realtimeSubtitle.credentials.configured'),
+    missingLabel: t('settings.realtimeSubtitle.credentials.notConfigured'),
+    clearButton: realtimeSubtitleOpenAIRealtimeClear
+  })
   realtimeSubtitleGeminiUrl.value = settings.realtimeSubtitleGeminiUrl
   realtimeSubtitleGeminiModel.value = settings.realtimeSubtitleGeminiModel
   realtimeSubtitleGeminiApiKey.value = ''
-  realtimeSubtitleGeminiStatus.textContent = settings.realtimeSubtitleGeminiApiKeyConfigured
-    ? t('settings.realtimeSubtitle.credentials.configured')
-    : t('settings.realtimeSubtitle.credentials.notConfigured')
-  realtimeSubtitleGeminiClear.disabled = !settings.realtimeSubtitleGeminiApiKeyConfigured
+  renderCredentialStatus(realtimeSubtitleGeminiStatus, {
+    configured: settings.realtimeSubtitleGeminiApiKeyConfigured,
+    configuredLabel: t('settings.realtimeSubtitle.credentials.configured'),
+    missingLabel: t('settings.realtimeSubtitle.credentials.notConfigured'),
+    clearButton: realtimeSubtitleGeminiClear
+  })
   realtimeSubtitleRecognitionLang.value = settings.realtimeSubtitleRecognitionLang
   realtimeSubtitleDisplayMode.value = settings.realtimeSubtitleDisplayMode
   realtimeSubtitleFontSize.value = String(settings.realtimeSubtitleFontSize)
@@ -182,13 +193,14 @@ function renderSettings(settings: Settings): void {
   dingTalkCorpId.value = settings.dingTalkCorpId
   dingTalkClientId.value = settings.dingTalkClientId
   dingTalkClientSecret.value = ''
-  dingTalkSecretStatus.textContent = settings.dingTalkSecretConfigured
-    ? t('settings.dingTalk.secretConfigured')
-    : t('settings.dingTalk.secretMissing')
-  dingTalkSecretStatus.className = settings.dingTalkSecretConfigured
-    ? 'field-hint dingtalk-secret-status configured'
-    : 'field-hint dingtalk-secret-status'
-  dingTalkClearSecret.disabled = !settings.dingTalkSecretConfigured
+  renderCredentialStatus(dingTalkSecretStatus, {
+    configured: settings.dingTalkSecretConfigured,
+    configuredLabel: t('settings.dingTalk.secretConfigured'),
+    missingLabel: t('settings.dingTalk.secretMissing'),
+    clearButton: dingTalkClearSecret,
+    configuredClassName: 'field-hint dingtalk-secret-status configured',
+    missingClassName: 'field-hint dingtalk-secret-status'
+  })
   biliIndexEnabled.checked = settings.biliIndexTranslateEnabled
   biliIndexModel.value = settings.biliIndexTranslateModel
   renderAiSettings(settings)
@@ -225,20 +237,15 @@ function populateLanguageSelects(): void {
   const previousTarget = targetLang.value
   const previousSource = sourceLang.value
   const previousOcr = ocrLang.value
-  const languages = localizedLanguages(localeRuntime.locale)
+  const locale = localeRuntime.locale
 
-  targetLang.textContent = ''
-  targetLang.add(new Option(t('settings.targetLang.auto'), 'auto'))
-  for (const language of languages) targetLang.add(new Option(language.label, language.code))
+  populateLanguageSelect(targetLang, { locale, autoLabel: t('settings.targetLang.auto') })
   if (previousTarget) targetLang.value = previousTarget
 
-  sourceLang.textContent = ''
-  sourceLang.add(new Option(t('settings.sourceLang.auto'), 'auto'))
-  for (const language of languages) sourceLang.add(new Option(language.label, language.code))
+  populateLanguageSelect(sourceLang, { locale, autoLabel: t('settings.sourceLang.auto') })
   if (previousSource) sourceLang.value = previousSource
 
-  ocrLang.textContent = ''
-  for (const language of languages) ocrLang.add(new Option(language.label, language.code))
+  populateLanguageSelect(ocrLang, { locale })
   if (previousOcr) ocrLang.value = previousOcr
 }
 

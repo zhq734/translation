@@ -1,6 +1,7 @@
 import { BrowserWindow, screen } from 'electron'
 import type { OcrPanelPinRequest } from '../../../../shared/types'
 import { ALL_WORKSPACES_VISIBILITY_OPTIONS } from '../../platform/infrastructure/windowWorkspaceVisibility'
+import { createWindowWebPreferences } from '../../core/application/windowWebPreferences'
 
 /** 独立 OCR 结果窗口依赖。@author zhenghq */
 interface OcrResultWindowDependencies {
@@ -69,7 +70,7 @@ export function createOcrResultWindowManager(dependencies: OcrResultWindowDepend
         transparent: true, backgroundColor: '#00000000', hasShadow: false,
         minWidth: 320, minHeight: 160, alwaysOnTop: true, skipTaskbar: true,
         minimizable: false, maximizable: false, fullscreenable: false,
-        webPreferences: { preload: dependencies.preloadPath, contextIsolation: true, nodeIntegration: false }
+        webPreferences: createWindowWebPreferences(dependencies.preloadPath)
       })
       let resolveReady!: () => void
       let rejectReady!: (error: Error) => void

@@ -131,7 +131,7 @@ function fixture(initial: Settings, locale: Locale = 'en-US') {
     'markAiFormDirty', 'renderAiSettings', 'renderAiModels', 'addAiModel', 'setAiBusy',
     'setAiModelCandidates', 'isAiModelOpen', 'renderAiModelOptions', 'closeAiModelOptions', 'commitAiModelOption',
     'renderAiModelListResult', 'listAiModels', 'persistAiConfig', 'saveAiConfig', 'refreshAiModels',
-    'renderAiStatus', 'checkAi',
+    'renderAiStatus', 'checkAi', 'renderCredentialStatus', 'renderServiceCheckStatus',
     ...source.statements.filter(ts.isFunctionDeclaration)
       .map((node) => node.name?.text ?? '').filter((name) => name.includes('TranslationChannel'))
   ]

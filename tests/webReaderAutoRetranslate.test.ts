@@ -87,6 +87,8 @@ async function setup(overrides: Record<string, (...args: any[]) => any> = {}) {
       if (id.endsWith('/webTranslationErrors')) return { normalizeWebTranslationError: (error: Error) => error.message }
       if (id.endsWith('/theme')) return { startThemeRuntime: noop }
       if (id.endsWith('/locale')) return { startLocaleRuntime: () => locale }
+      if (id.endsWith('/languageSelect')) return { populateLanguageSelect: noop }
+      if (id.endsWith('/windowTitlebar')) return { initializeWindowTitlebarControls: async () => ({ renderMaximizedState: noop }) }
       throw new Error(`未预期的依赖：${id}`)
     },
     window: { api, addEventListener: noop },

@@ -7,7 +7,8 @@ import { formatKeyboardAccelerator } from '../../../../../shared/contexts/core/d
 import { realtimeSubtitleAsrProvider, realtimeSubtitleAudioSource, realtimeSubtitleClickThrough, realtimeSubtitleDashScopeApiKey, realtimeSubtitleDashScopeModel, realtimeSubtitleDashScopeUrl, realtimeSubtitleDeepgramApiKey, realtimeSubtitleDisplayMode, realtimeSubtitleFontSize, realtimeSubtitleGeminiApiKey, realtimeSubtitleGeminiModel, realtimeSubtitleGeminiUrl, realtimeSubtitleHideAfter, realtimeSubtitleHotkey, realtimeSubtitleOpenAIRealtimeApiKey, realtimeSubtitleOpenAIRealtimeModel, realtimeSubtitleOpenAIRealtimeUrl, realtimeSubtitleRecognitionLang, realtimeSubtitleTextColor, realtimeSubtitleWebSocketUrl, realtimeSubtitleWhisperApiKey, realtimeSubtitleWhisperBaseUrl, realtimeSubtitleWhisperModel } from '../infrastructure/settingsDom'
 import { t } from '../infrastructure/settingsRuntime'
 import { renderRealtimeSubtitleStatus } from '../presentation/settingsRealtimeSubtitleView'
-import { flash, renderSettings, save } from './settingsLifecycle'
+import { submitCredentialAction } from './settingsCredentialActions'
+import { flash, save } from './settingsLifecycle'
 
 /**
  * 保存实时字幕的音频来源、识别语言、显示模式与外观设置。
@@ -43,19 +44,13 @@ function saveRealtimeSubtitleHotkey(): void {
  * @author zhenghq
  */
 async function saveRealtimeSubtitleDeepgramConfig(): Promise<void> {
-  const apiKey = realtimeSubtitleDeepgramApiKey.value.trim()
-  if (!apiKey) return
-  try {
-    const settings = await window.api.setDeepgramConfig({ apiKey })
-    realtimeSubtitleDeepgramApiKey.value = ''
-    renderSettings(settings)
-    flash(t('settings.saved'))
-  } catch (error) {
-    flash(t('settings.realtimeSubtitle.saveFailed', {
-      message: (error as Error).message || t('common.unknownError')
-    }), 'error')
-  }
+  await submitCredentialAction(
+    realtimeSubtitleDeepgramApiKey,
+    () => window.api.setDeepgramConfig({ apiKey: realtimeSubtitleDeepgramApiKey.value.trim() }),
+    { requireInput: true }
+  )
 }
+
 
 /**
  * 清除已保存的 Deepgram ASR API Key，并刷新脱敏状态。
@@ -63,17 +58,9 @@ async function saveRealtimeSubtitleDeepgramConfig(): Promise<void> {
  * @author zhenghq
  */
 async function clearRealtimeSubtitleDeepgramConfig(): Promise<void> {
-  try {
-    const settings = await window.api.clearDeepgramApiKey()
-    realtimeSubtitleDeepgramApiKey.value = ''
-    renderSettings(settings)
-    flash(t('settings.saved'))
-  } catch (error) {
-    flash(t('settings.realtimeSubtitle.saveFailed', {
-      message: (error as Error).message || t('common.unknownError')
-    }), 'error')
-  }
+  await submitCredentialAction(realtimeSubtitleDeepgramApiKey, () => window.api.clearDeepgramApiKey())
 }
+
 
 /**
  * 保存 Whisper Base URL、模型和可选的新 API Key。
@@ -81,23 +68,15 @@ async function clearRealtimeSubtitleDeepgramConfig(): Promise<void> {
  * @author zhenghq
  */
 async function saveRealtimeSubtitleWhisperConfig(): Promise<void> {
-  try {
-    const settings = await window.api.setWhisperConfig({
-      baseUrl: realtimeSubtitleWhisperBaseUrl.value.trim(),
-      model: realtimeSubtitleWhisperModel.value.trim(),
-      ...(realtimeSubtitleWhisperApiKey.value.trim()
-        ? { apiKey: realtimeSubtitleWhisperApiKey.value.trim() }
-        : {})
-    })
-    realtimeSubtitleWhisperApiKey.value = ''
-    renderSettings(settings)
-    flash(t('settings.saved'))
-  } catch (error) {
-    flash(t('settings.realtimeSubtitle.saveFailed', {
-      message: (error as Error).message || t('common.unknownError')
-    }), 'error')
-  }
+  await submitCredentialAction(realtimeSubtitleWhisperApiKey, () => window.api.setWhisperConfig({
+    baseUrl: realtimeSubtitleWhisperBaseUrl.value.trim(),
+    model: realtimeSubtitleWhisperModel.value.trim(),
+    ...(realtimeSubtitleWhisperApiKey.value.trim()
+      ? { apiKey: realtimeSubtitleWhisperApiKey.value.trim() }
+      : {})
+  }))
 }
+
 
 /**
  * 清除已保存的 Whisper API Key，并保留本地服务地址与模型。
@@ -105,17 +84,9 @@ async function saveRealtimeSubtitleWhisperConfig(): Promise<void> {
  * @author zhenghq
  */
 async function clearRealtimeSubtitleWhisperConfig(): Promise<void> {
-  try {
-    const settings = await window.api.clearWhisperApiKey()
-    realtimeSubtitleWhisperApiKey.value = ''
-    renderSettings(settings)
-    flash(t('settings.saved'))
-  } catch (error) {
-    flash(t('settings.realtimeSubtitle.saveFailed', {
-      message: (error as Error).message || t('common.unknownError')
-    }), 'error')
-  }
+  await submitCredentialAction(realtimeSubtitleWhisperApiKey, () => window.api.clearWhisperApiKey())
 }
+
 
 /**
  * 保存 DashScope 实时 ASR 地址、模型和可选的新 API Key。
@@ -123,23 +94,15 @@ async function clearRealtimeSubtitleWhisperConfig(): Promise<void> {
  * @author zhenghq
  */
 async function saveRealtimeSubtitleDashScopeConfig(): Promise<void> {
-  try {
-    const settings = await window.api.setDashScopeConfig({
-      url: realtimeSubtitleDashScopeUrl.value.trim(),
-      model: realtimeSubtitleDashScopeModel.value.trim(),
-      ...(realtimeSubtitleDashScopeApiKey.value.trim()
-        ? { apiKey: realtimeSubtitleDashScopeApiKey.value.trim() }
-        : {})
-    })
-    realtimeSubtitleDashScopeApiKey.value = ''
-    renderSettings(settings)
-    flash(t('settings.saved'))
-  } catch (error) {
-    flash(t('settings.realtimeSubtitle.saveFailed', {
-      message: (error as Error).message || t('common.unknownError')
-    }), 'error')
-  }
+  await submitCredentialAction(realtimeSubtitleDashScopeApiKey, () => window.api.setDashScopeConfig({
+    url: realtimeSubtitleDashScopeUrl.value.trim(),
+    model: realtimeSubtitleDashScopeModel.value.trim(),
+    ...(realtimeSubtitleDashScopeApiKey.value.trim()
+      ? { apiKey: realtimeSubtitleDashScopeApiKey.value.trim() }
+      : {})
+  }))
 }
+
 
 /**
  * 清除已保存的 DashScope API Key，并保留服务地址与模型。
@@ -147,17 +110,9 @@ async function saveRealtimeSubtitleDashScopeConfig(): Promise<void> {
  * @author zhenghq
  */
 async function clearRealtimeSubtitleDashScopeConfig(): Promise<void> {
-  try {
-    const settings = await window.api.clearDashScopeApiKey()
-    realtimeSubtitleDashScopeApiKey.value = ''
-    renderSettings(settings)
-    flash(t('settings.saved'))
-  } catch (error) {
-    flash(t('settings.realtimeSubtitle.saveFailed', {
-      message: (error as Error).message || t('common.unknownError')
-    }), 'error')
-  }
+  await submitCredentialAction(realtimeSubtitleDashScopeApiKey, () => window.api.clearDashScopeApiKey())
 }
+
 
 /**
  * 保存 OpenAI Realtime 转写地址、模型和可选的新 API Key。
@@ -165,23 +120,15 @@ async function clearRealtimeSubtitleDashScopeConfig(): Promise<void> {
  * @author zhenghq
  */
 async function saveRealtimeSubtitleOpenAIRealtimeConfig(): Promise<void> {
-  try {
-    const settings = await window.api.setOpenAIRealtimeConfig({
-      url: realtimeSubtitleOpenAIRealtimeUrl.value.trim(),
-      model: realtimeSubtitleOpenAIRealtimeModel.value.trim(),
-      ...(realtimeSubtitleOpenAIRealtimeApiKey.value.trim()
-        ? { apiKey: realtimeSubtitleOpenAIRealtimeApiKey.value.trim() }
-        : {})
-    })
-    realtimeSubtitleOpenAIRealtimeApiKey.value = ''
-    renderSettings(settings)
-    flash(t('settings.saved'))
-  } catch (error) {
-    flash(t('settings.realtimeSubtitle.saveFailed', {
-      message: (error as Error).message || t('common.unknownError')
-    }), 'error')
-  }
+  await submitCredentialAction(realtimeSubtitleOpenAIRealtimeApiKey, () => window.api.setOpenAIRealtimeConfig({
+    url: realtimeSubtitleOpenAIRealtimeUrl.value.trim(),
+    model: realtimeSubtitleOpenAIRealtimeModel.value.trim(),
+    ...(realtimeSubtitleOpenAIRealtimeApiKey.value.trim()
+      ? { apiKey: realtimeSubtitleOpenAIRealtimeApiKey.value.trim() }
+      : {})
+  }))
 }
+
 
 /**
  * 清除已保存的 OpenAI Realtime API Key，并保留服务地址与模型。
@@ -189,17 +136,9 @@ async function saveRealtimeSubtitleOpenAIRealtimeConfig(): Promise<void> {
  * @author zhenghq
  */
 async function clearRealtimeSubtitleOpenAIRealtimeConfig(): Promise<void> {
-  try {
-    const settings = await window.api.clearOpenAIRealtimeApiKey()
-    realtimeSubtitleOpenAIRealtimeApiKey.value = ''
-    renderSettings(settings)
-    flash(t('settings.saved'))
-  } catch (error) {
-    flash(t('settings.realtimeSubtitle.saveFailed', {
-      message: (error as Error).message || t('common.unknownError')
-    }), 'error')
-  }
+  await submitCredentialAction(realtimeSubtitleOpenAIRealtimeApiKey, () => window.api.clearOpenAIRealtimeApiKey())
 }
+
 
 /**
  * 保存 Gemini Live 地址、模型和可选的新 API Key。
@@ -207,23 +146,15 @@ async function clearRealtimeSubtitleOpenAIRealtimeConfig(): Promise<void> {
  * @author zhenghq
  */
 async function saveRealtimeSubtitleGeminiConfig(): Promise<void> {
-  try {
-    const settings = await window.api.setGeminiLiveConfig({
-      url: realtimeSubtitleGeminiUrl.value.trim(),
-      model: realtimeSubtitleGeminiModel.value.trim(),
-      ...(realtimeSubtitleGeminiApiKey.value.trim()
-        ? { apiKey: realtimeSubtitleGeminiApiKey.value.trim() }
-        : {})
-    })
-    realtimeSubtitleGeminiApiKey.value = ''
-    renderSettings(settings)
-    flash(t('settings.saved'))
-  } catch (error) {
-    flash(t('settings.realtimeSubtitle.saveFailed', {
-      message: (error as Error).message || t('common.unknownError')
-    }), 'error')
-  }
+  await submitCredentialAction(realtimeSubtitleGeminiApiKey, () => window.api.setGeminiLiveConfig({
+    url: realtimeSubtitleGeminiUrl.value.trim(),
+    model: realtimeSubtitleGeminiModel.value.trim(),
+    ...(realtimeSubtitleGeminiApiKey.value.trim()
+      ? { apiKey: realtimeSubtitleGeminiApiKey.value.trim() }
+      : {})
+  }))
 }
+
 
 /**
  * 清除已保存的 Gemini API Key，并保留服务地址与模型。
@@ -231,17 +162,9 @@ async function saveRealtimeSubtitleGeminiConfig(): Promise<void> {
  * @author zhenghq
  */
 async function clearRealtimeSubtitleGeminiConfig(): Promise<void> {
-  try {
-    const settings = await window.api.clearGeminiLiveApiKey()
-    realtimeSubtitleGeminiApiKey.value = ''
-    renderSettings(settings)
-    flash(t('settings.saved'))
-  } catch (error) {
-    flash(t('settings.realtimeSubtitle.saveFailed', {
-      message: (error as Error).message || t('common.unknownError')
-    }), 'error')
-  }
+  await submitCredentialAction(realtimeSubtitleGeminiApiKey, () => window.api.clearGeminiLiveApiKey())
 }
+
 
 /**
  * 将键盘事件录入为实时字幕快捷键并立即保存。

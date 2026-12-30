@@ -5,6 +5,7 @@
 import type { BilibiliIndexCheckStatus, DingTalkCheckStatus, MicrosoftCheckStatus, Settings } from '../../../../../shared/types'
 import { biliIndexCheck, biliIndexEnabled, biliIndexModel, biliIndexStatus, deeplxCheck, deeplxSave, deeplxStatus, deeplxUrl, dingTalkCheck, dingTalkClearSecret, dingTalkClientId, dingTalkClientSecret, dingTalkCorpId, dingTalkEnabled, dingTalkSave, dingTalkSecretStatus, dingTalkStatus, dockerCmd, microsoftCheck, microsoftEnabled, microsoftStatus } from '../infrastructure/settingsDom'
 import { t } from '../infrastructure/settingsRuntime'
+import { renderServiceCheckStatus } from '../presentation/settingsStatusView'
 import { flash, renderSettings } from './settingsLifecycle'
 
 /**
@@ -38,11 +39,7 @@ function setBiliIndexBusy(busy: boolean): void {
  * @author zhenghq
  */
 function renderBiliIndexStatus(status: BilibiliIndexCheckStatus): void {
-  biliIndexStatus.textContent = status.ok ? `✓ ${status.message}` : `✗ ${status.message}`
-  biliIndexStatus.className = status.ok
-    ? 'status bili-index-status online'
-    : 'status bili-index-status offline'
-  biliIndexStatus.dataset.code = status.code
+  renderServiceCheckStatus(biliIndexStatus, status, 'bili-index-status')
 }
 
 /**
@@ -104,11 +101,7 @@ async function checkBiliIndexConfig(): Promise<void> {
  * @author zhenghq
  */
 function renderDingTalkStatus(status: DingTalkCheckStatus): void {
-  dingTalkStatus.textContent = status.ok ? `✓ ${status.message}` : `✗ ${status.message}`
-  dingTalkStatus.className = status.ok
-    ? 'status dingtalk-status online'
-    : 'status dingtalk-status offline'
-  dingTalkStatus.dataset.code = status.code
+  renderServiceCheckStatus(dingTalkStatus, status, 'dingtalk-status')
 }
 
 /**
@@ -198,11 +191,7 @@ function setMicrosoftBusy(busy: boolean): void {
  * @author zhenghq
  */
 function renderMicrosoftStatus(status: MicrosoftCheckStatus): void {
-  microsoftStatus.textContent = status.ok ? `✓ ${status.message}` : `✗ ${status.message}`
-  microsoftStatus.className = status.ok
-    ? 'status microsoft-status online'
-    : 'status microsoft-status offline'
-  microsoftStatus.dataset.code = status.code
+  renderServiceCheckStatus(microsoftStatus, status, 'microsoft-status')
 }
 
 /**

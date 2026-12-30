@@ -1,4 +1,8 @@
 import type { DeepgramConfigPatch, Settings } from '../../../../shared/types'
+import {
+  CredentialConfigurationService,
+  type CredentialStoreAdapter
+} from '../../core/application/credentialConfigurationService'
 import type { DeepgramApiKeyReadResult } from './deepgramCredentials'
 
 /** Deepgram 配置服务使用的凭证存储最小接口。 */
@@ -27,19 +31,45 @@ export interface DeepgramConfigurationDependencies {
 
 /**
  * 管理 Deepgram ASR 的公开配置标记和 API Key 凭证。
- * @param dependencies 设置、凭证、广播和运行时重置依赖。
- * @returns Deepgram 配置服务实例。
+ * 通用事务逻辑由 {@link CredentialConfigurationService} 提供。
  * @author zhenghq
  */
 export class DeepgramConfigurationService {
-  private apiKey: string | null = null
+  private readonly configuration: CredentialConfigurationService<DeepgramConfigPatch>
 
   /**
    * 创建 Deepgram 配置服务。
    * @param dependencies 设置、凭证、广播和运行时重置依赖。
    * @author zhenghq
    */
-  constructor(private readonly dependencies: DeepgramConfigurationDependencies) {}
+  constructor(private readonly dependencies: DeepgramConfigurationDependencies) {
+    const credentialStore: CredentialStoreAdapter = {
+      read: () => {
+        const loaded = this.dependencies.credentialStore.readApiKey()
+        return { configured: loaded.configured, value: loaded.apiKey, error: loaded.error }
+      },
+      save: (value) => this.dependencies.credentialStore.saveApiKey(value),
+      clear: () => this.dependencies.credentialStore.clearApiKey()
+    }
+    this.configuration = new CredentialConfigurationService<DeepgramConfigPatch>(
+      {
+        getSettings: () => this.dependencies.getSettings(),
+        saveSettings: (patch) => this.dependencies.saveSettings(patch),
+        credentialStore,
+        onSettingsChanged: (settings) => this.dependencies.onSettingsChanged?.(settings),
+        resetRuntime: () => this.dependencies.resetRealtimeSubtitleRuntime?.()
+      },
+      {
+        configuredField: 'realtimeSubtitleDeepgramApiKeyConfigured',
+        submittedCredential: (patch) => (typeof patch.apiKey === 'string' ? patch.apiKey : ''),
+        buildPatch: (_patch, { previousSettings, nextCredential }) => ({
+          fields: {},
+          configurationChanged:
+            (nextCredential != null) !== previousSettings.realtimeSubtitleDeepgramApiKeyConfigured
+        })
+      }
+    )
+  }
 
   /**
    * 加载安全凭证并同步公开的已配置标记。
@@ -47,13 +77,7 @@ export class DeepgramConfigurationService {
    * @author zhenghq
    */
   initialize(): Settings {
-    const loaded = this.dependencies.credentialStore.readApiKey()
-    this.apiKey = loaded.apiKey
-    const settings = this.dependencies.getSettings()
-    if (settings.realtimeSubtitleDeepgramApiKeyConfigured === loaded.configured) return settings
-    return this.dependencies.saveSettings({
-      realtimeSubtitleDeepgramApiKeyConfigured: loaded.configured
-    })
+    return this.configuration.initialize()
   }
 
   /**
@@ -63,31 +87,7 @@ export class DeepgramConfigurationService {
    * @author zhenghq
    */
   configure(patch: DeepgramConfigPatch): Settings {
-    const previousSettings = this.dependencies.getSettings()
-    const previousApiKey = this.apiKey
-    const submittedKey = typeof patch.apiKey === 'string' ? patch.apiKey.trim() : ''
-    const nextApiKey = submittedKey || previousApiKey
-    const keyChanged = Boolean(submittedKey) && submittedKey !== previousApiKey
-    const nextPatch: Partial<Settings> = {
-      realtimeSubtitleDeepgramApiKeyConfigured: nextApiKey != null
-    }
-    const configurationChanged = keyChanged ||
-      nextPatch.realtimeSubtitleDeepgramApiKeyConfigured !==
-        previousSettings.realtimeSubtitleDeepgramApiKeyConfigured
-
-    if (keyChanged) this.dependencies.credentialStore.saveApiKey(submittedKey)
-    let settings: Settings
-    try {
-      settings = this.dependencies.saveSettings(nextPatch)
-    } catch (error) {
-      if (keyChanged) this.restoreApiKey(previousApiKey)
-      throw error
-    }
-
-    this.apiKey = nextApiKey
-    if (configurationChanged) this.dependencies.resetRealtimeSubtitleRuntime?.()
-    this.dependencies.onSettingsChanged?.(settings)
-    return settings
+    return this.configuration.applyPatch(patch)
   }
 
   /**
@@ -96,26 +96,7 @@ export class DeepgramConfigurationService {
    * @author zhenghq
    */
   clearApiKey(): Settings {
-    const previousSettings = this.dependencies.getSettings()
-    const previousApiKey = this.apiKey
-    this.dependencies.credentialStore.clearApiKey()
-
-    let settings: Settings
-    try {
-      settings = this.dependencies.saveSettings({
-        realtimeSubtitleDeepgramApiKeyConfigured: false
-      })
-    } catch (error) {
-      this.restoreApiKey(previousApiKey)
-      throw error
-    }
-
-    this.apiKey = null
-    if (previousApiKey != null || previousSettings.realtimeSubtitleDeepgramApiKeyConfigured) {
-      this.dependencies.resetRealtimeSubtitleRuntime?.()
-    }
-    this.dependencies.onSettingsChanged?.(settings)
-    return settings
+    return this.configuration.clearCredential()
   }
 
   /**
@@ -124,22 +105,6 @@ export class DeepgramConfigurationService {
    * @author zhenghq
    */
   getApiKey(): string | null {
-    return this.apiKey
-  }
-
-  /**
-   * 在设置保存失败后恢复旧凭证。
-   * @param previousApiKey 之前的 API Key。
-   * @returns 无返回值。
-   * @author zhenghq
-   */
-  private restoreApiKey(previousApiKey: string | null): void {
-    this.apiKey = previousApiKey
-    try {
-      if (previousApiKey) this.dependencies.credentialStore.saveApiKey(previousApiKey)
-      else this.dependencies.credentialStore.clearApiKey()
-    } catch {
-      // 回滚失败不能暴露 API Key；内存状态仍恢复到上一份配置。
-    }
+    return this.configuration.getCredential()
   }
 }

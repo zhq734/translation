@@ -10,5 +10,7 @@ test('设置品牌译字应接入彩蛋，且双击不能同时冒泡触发最�
   assert.match(html, /<button\b(?=[^>]*id="settings-brand-egg")(?=[^>]*type="button")(?=[^>]*aria-label=)[^>]*>译<\/button>/u)
   assert.match(html, /\.\/src\/settingsBrandEgg\.css/u)
   assert.match(settings, /setupSettingsBrandEgg\(settingsBrandMark\)/u)
-  assert.match(settings, /settingsTitlebar\.addEventListener\('dblclick',[\s\S]*?closest\('\.window-controls, #settings-brand-egg'\)\) return[\s\S]*?window\.api\.windowToggleMaximize\(\)/u)
+  assert.match(settings, /doubleClickIgnoreSelector: '\.window-controls, #settings-brand-egg'/u)
+  const titlebar = readFileSync('src/renderer/src/contexts/core/infrastructure/windowTitlebar.ts', 'utf8')
+  assert.match(titlebar, /titlebar\.addEventListener\('dblclick',[\s\S]*?closest\(ignoreSelector\)\) return[\s\S]*?window\.api\.windowToggleMaximize\(\)/u)
 })

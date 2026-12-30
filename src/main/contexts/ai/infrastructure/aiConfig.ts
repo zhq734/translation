@@ -1,5 +1,9 @@
 import type { AiConfigPatch, Settings } from '../../../../shared/types'
 import { normalizeAiTranslationModels } from '../../../../shared/contexts/settings/domain/settingsDefaults'
+import {
+  CredentialConfigurationService,
+  type CredentialStoreAdapter
+} from '../../core/application/credentialConfigurationService'
 import type { AiApiKeyReadResult } from './aiCredentials'
 
 /** AI 配置服务使用的凭证存储最小接口。 */
@@ -28,14 +32,83 @@ export interface AiConfigurationDependencies {
 
 /**
  * 管理 AI 公开设置和 API Key 凭证，保证失败时不发布半成品运行时状态。
- * @param dependencies 设置、凭证、广播和运行时重置依赖。
- * @returns AI 配置服务实例。
+ * 通用事务逻辑由 {@link CredentialConfigurationService} 提供。
  * @author zhenghq
  */
 export class AiConfigurationService {
-  private apiKey: string | null = null
+  private readonly configuration: CredentialConfigurationService<AiConfigPatch>
 
-  constructor(private readonly dependencies: AiConfigurationDependencies) {}
+  /**
+   * 创建 AI 配置服务。
+   * @param dependencies 设置、凭证、广播和运行时重置依赖。
+   * @author zhenghq
+   */
+  constructor(private readonly dependencies: AiConfigurationDependencies) {
+    const credentialStore: CredentialStoreAdapter = {
+      read: () => {
+        const loaded = this.dependencies.credentialStore.readApiKey()
+        return { configured: loaded.configured, value: loaded.apiKey, error: loaded.error }
+      },
+      save: (value) => this.dependencies.credentialStore.saveApiKey(value),
+      clear: () => this.dependencies.credentialStore.clearApiKey()
+    }
+    this.configuration = new CredentialConfigurationService<AiConfigPatch>(
+      {
+        getSettings: () => this.dependencies.getSettings(),
+        saveSettings: (patch) => this.dependencies.saveSettings(patch),
+        credentialStore,
+        onSettingsChanged: (settings) => this.dependencies.onSettingsChanged?.(settings),
+        resetRuntime: () => this.dependencies.resetTranslationRuntime?.()
+      },
+      {
+        configuredField: 'aiApiKeyConfigured',
+        submittedCredential: (patch) => (typeof patch.apiKey === 'string' ? patch.apiKey : ''),
+        buildPatch: (patch, { previousSettings }) => {
+          const nextModels = patch.models !== undefined
+            ? normalizeAiTranslationModels(patch.models)
+            : patch.model !== undefined
+              ? patch.model.trim()
+                ? previousSettings.aiTranslationModels.length
+                  ? [
+                      {
+                        ...previousSettings.aiTranslationModels[0],
+                        model: patch.model.trim(),
+                        name:
+                          previousSettings.aiTranslationModels[0].name ===
+                          previousSettings.aiTranslationModels[0].model
+                            ? patch.model.trim()
+                            : previousSettings.aiTranslationModels[0].name
+                      },
+                      ...previousSettings.aiTranslationModels.slice(1)
+                    ]
+                  : [{ id: `legacy-${patch.model.trim()}`, name: patch.model.trim(), model: patch.model.trim() }]
+                : []
+              : previousSettings.aiTranslationModels
+          const fields: Partial<Settings> = {
+            aiEnabled: typeof patch.enabled === 'boolean' ? patch.enabled : previousSettings.aiEnabled,
+            aiProtocol: patch.protocol === undefined ? previousSettings.aiProtocol : patch.protocol,
+            aiBaseUrl: patch.baseUrl === undefined ? previousSettings.aiBaseUrl : patch.baseUrl,
+            aiModel:
+              patch.models !== undefined
+                ? nextModels[0]?.model ?? ''
+                : patch.model === undefined
+                  ? previousSettings.aiModel
+                  : patch.model,
+            aiTranslationModels: nextModels,
+            aiStreamEnabled: patch.stream === undefined ? previousSettings.aiStreamEnabled : patch.stream
+          }
+          const configurationChanged =
+            fields.aiEnabled !== previousSettings.aiEnabled ||
+            fields.aiProtocol !== previousSettings.aiProtocol ||
+            fields.aiBaseUrl !== previousSettings.aiBaseUrl ||
+            fields.aiModel !== previousSettings.aiModel ||
+            JSON.stringify(fields.aiTranslationModels ?? previousSettings.aiTranslationModels) !==
+              JSON.stringify(previousSettings.aiTranslationModels)
+          return { fields, configurationChanged }
+        }
+      }
+    )
+  }
 
   /**
    * 加载安全凭证并同步公开的已配置标记。
@@ -43,11 +116,7 @@ export class AiConfigurationService {
    * @author zhenghq
    */
   initialize(): Settings {
-    const loaded = this.dependencies.credentialStore.readApiKey()
-    this.apiKey = loaded.apiKey
-    const settings = this.dependencies.getSettings()
-    if (settings.aiApiKeyConfigured === loaded.configured) return settings
-    return this.dependencies.saveSettings({ aiApiKeyConfigured: loaded.configured })
+    return this.configuration.initialize()
   }
 
   /**
@@ -57,50 +126,7 @@ export class AiConfigurationService {
    * @author zhenghq
    */
   applyPatch(patch: AiConfigPatch): Settings {
-    const previousSettings = this.dependencies.getSettings()
-    const previousApiKey = this.apiKey
-    const submittedKey = typeof patch.apiKey === 'string' ? patch.apiKey.trim() : ''
-    const nextApiKey = submittedKey || previousApiKey
-    const keyChanged = Boolean(submittedKey) && submittedKey !== previousApiKey
-    const nextModels = patch.models !== undefined
-      ? normalizeAiTranslationModels(patch.models)
-      : patch.model !== undefined
-        ? patch.model.trim()
-          ? previousSettings.aiTranslationModels.length
-            ? [{ ...previousSettings.aiTranslationModels[0], model: patch.model.trim(), name: previousSettings.aiTranslationModels[0].name === previousSettings.aiTranslationModels[0].model ? patch.model.trim() : previousSettings.aiTranslationModels[0].name }, ...previousSettings.aiTranslationModels.slice(1)]
-            : [{ id: `legacy-${patch.model.trim()}`, name: patch.model.trim(), model: patch.model.trim() }]
-          : []
-        : previousSettings.aiTranslationModels
-    const nextPatch: Partial<Settings> = {
-      aiEnabled: typeof patch.enabled === 'boolean' ? patch.enabled : previousSettings.aiEnabled,
-      aiProtocol: patch.protocol === undefined ? previousSettings.aiProtocol : patch.protocol,
-      aiBaseUrl: patch.baseUrl === undefined ? previousSettings.aiBaseUrl : patch.baseUrl,
-      aiModel: patch.models !== undefined ? nextModels[0]?.model ?? '' : patch.model === undefined ? previousSettings.aiModel : patch.model,
-      aiTranslationModels: nextModels,
-      aiStreamEnabled: patch.stream === undefined ? previousSettings.aiStreamEnabled : patch.stream,
-      aiApiKeyConfigured: nextApiKey != null
-    }
-    const configurationChanged =
-      keyChanged ||
-      nextPatch.aiEnabled !== previousSettings.aiEnabled ||
-      nextPatch.aiProtocol !== previousSettings.aiProtocol ||
-      nextPatch.aiBaseUrl !== previousSettings.aiBaseUrl ||
-      nextPatch.aiModel !== previousSettings.aiModel
-      || JSON.stringify(nextPatch.aiTranslationModels ?? previousSettings.aiTranslationModels) !== JSON.stringify(previousSettings.aiTranslationModels)
-
-    if (keyChanged) this.dependencies.credentialStore.saveApiKey(submittedKey)
-    let settings: Settings
-    try {
-      settings = this.dependencies.saveSettings(nextPatch)
-    } catch (error) {
-      if (keyChanged) this.restoreApiKey(previousApiKey)
-      throw error
-    }
-
-    this.apiKey = nextApiKey
-    if (configurationChanged) this.dependencies.resetTranslationRuntime?.()
-    this.dependencies.onSettingsChanged?.(settings)
-    return settings
+    return this.configuration.applyPatch(patch)
   }
 
   /**
@@ -109,24 +135,7 @@ export class AiConfigurationService {
    * @author zhenghq
    */
   clearApiKey(): Settings {
-    const previousSettings = this.dependencies.getSettings()
-    const previousApiKey = this.apiKey
-    this.dependencies.credentialStore.clearApiKey()
-
-    let settings: Settings
-    try {
-      settings = this.dependencies.saveSettings({ aiApiKeyConfigured: false })
-    } catch (error) {
-      this.restoreApiKey(previousApiKey)
-      throw error
-    }
-
-    this.apiKey = null
-    if (previousApiKey != null || previousSettings.aiApiKeyConfigured) {
-      this.dependencies.resetTranslationRuntime?.()
-    }
-    this.dependencies.onSettingsChanged?.(settings)
-    return settings
+    return this.configuration.clearCredential()
   }
 
   /**
@@ -135,21 +144,6 @@ export class AiConfigurationService {
    * @author zhenghq
    */
   getApiKey(): string | null {
-    return this.apiKey
-  }
-
-  /**
-   * 在保存失败后恢复旧凭证。
-   * @param previousApiKey 之前的 API Key。
-   * @returns 无返回值。
-   * @author zhenghq
-   */
-  private restoreApiKey(previousApiKey: string | null): void {
-    this.apiKey = previousApiKey
-    if (previousApiKey) {
-      this.dependencies.credentialStore.saveApiKey(previousApiKey)
-    } else {
-      this.dependencies.credentialStore.clearApiKey()
-    }
+    return this.configuration.getCredential()
   }
 }

@@ -6,6 +6,7 @@ import type { AiCheckStatus, AiModelListResult, AiProtocol, AiTranslationModel, 
 import { normalizeAiTranslationModels } from '../../../../../shared/contexts/settings/domain/settingsDefaults'
 import { aiApiKey, aiApiKeyStatus, aiBaseUrl, aiClearKey, aiEnabled, aiFields, aiModel, aiModelAdd, aiModelColumns, aiModelOptions, aiModelStatus, aiModelToggle, aiModelsEmpty, aiModelsHint, aiModelsList, aiModelsTitle, aiProtocol, aiStatus, aiStream } from '../infrastructure/settingsDom'
 import { t } from '../infrastructure/settingsRuntime'
+import { renderCredentialStatus, renderServiceCheckStatus } from '../presentation/settingsStatusView'
 import { flash, renderSettings } from './settingsLifecycle'
 
 /**
@@ -66,14 +67,15 @@ function renderAiSettings(settings: Settings): void {
   aiModelsList.setAttribute('aria-label', aiModelsTitle.textContent)
   aiModelAdd.textContent = t('settings.multiAi.add')
   aiFields.disabled = aiBusy
-  aiApiKeyStatus.textContent = settings.aiApiKeyConfigured
-    ? t('settings.ai.apiKeyConfigured')
-    : t('settings.ai.apiKeyMissing')
-  aiApiKeyStatus.className = settings.aiApiKeyConfigured
-    ? 'ai-api-key-status configured'
-    : 'ai-api-key-status'
-  aiClearKey.disabled = !settings.aiApiKeyConfigured
-  aiClearKey.hidden = !settings.aiApiKeyConfigured
+  renderCredentialStatus(aiApiKeyStatus, {
+    configured: settings.aiApiKeyConfigured,
+    configuredLabel: t('settings.ai.apiKeyConfigured'),
+    missingLabel: t('settings.ai.apiKeyMissing'),
+    clearButton: aiClearKey,
+    configuredClassName: 'ai-api-key-status configured',
+    missingClassName: 'ai-api-key-status',
+    hideClearWhenMissing: true
+  })
   if (isAiModelOpen()) renderAiModelOptions()
 }
 
@@ -351,11 +353,7 @@ function toggleAiModelOptions(): void {
  * @author zhenghq
  */
 function renderAiStatus(status: AiCheckStatus): void {
-  aiStatus.textContent = status.ok ? `✓ ${status.message}` : `✗ ${status.message}`
-  aiStatus.className = status.ok
-    ? 'status ai-status online'
-    : 'status ai-status offline'
-  aiStatus.dataset.code = status.code
+  renderServiceCheckStatus(aiStatus, status, 'ai-status')
 }
 
 /**

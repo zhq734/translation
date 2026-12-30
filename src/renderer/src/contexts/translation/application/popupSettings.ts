@@ -3,7 +3,8 @@
  * @author zhenghq
  */
 import type { Settings } from '../../../../../shared/types'
-import { LANGUAGES, langLabel, localizedLanguages } from '../../../../../shared/contexts/core/domain/langs'
+import { langLabel } from '../../../../../shared/contexts/core/domain/langs'
+import { populateLanguageSelect } from '../../core/infrastructure/languageSelect'
 import { popupTooltips, sourceLangEl, targetLangEl, translationProviderEl } from '../infrastructure/popupDom'
 import { localeRuntime, t } from '../infrastructure/popupRuntime'
 import { historyOpen, renderHistoryList } from '../presentation/popupHistory'
@@ -21,11 +22,8 @@ let currentSettings: Settings | null = null
  * @author zhenghq
  */
 async function initializeSelectors(): Promise<void> {
-  const languages = localizedLanguages(localeRuntime.locale)
-  const sourceOptions = [{ code: 'auto', label: t('popup.autoDetect') }, ...languages]
-  const targetOptions = [{ code: 'auto', label: t('popup.autoBilingual') }, ...languages]
-  for (const language of sourceOptions) sourceLangEl.add(new Option(language.label, language.code))
-  for (const language of targetOptions) targetLangEl.add(new Option(language.label, language.code))
+  populateLanguageSelect(sourceLangEl, { locale: localeRuntime.locale, autoLabel: t('popup.autoDetect') })
+  populateLanguageSelect(targetLangEl, { locale: localeRuntime.locale, autoLabel: t('popup.autoBilingual') })
   const settings = await window.api.getSettings()
   currentSettings = settings
   sourceLangEl.value = settings.sourceLang
@@ -246,15 +244,8 @@ function handleLocaleChanged(): void {
   const sourceValue = sourceLangEl.value
   const targetValue = targetLangEl.value
   const providerValue = translationProviderEl.value
-  sourceLangEl.replaceChildren()
-  targetLangEl.replaceChildren()
-  sourceLangEl.add(new Option(t('popup.autoDetect'), 'auto'))
-  targetLangEl.add(new Option(t('popup.autoBilingual'), 'auto'))
-  for (const language of LANGUAGES) {
-    const label = langLabel(language.code, localeRuntime.locale)
-    sourceLangEl.add(new Option(label, language.code))
-    targetLangEl.add(new Option(label, language.code))
-  }
+  populateLanguageSelect(sourceLangEl, { locale: localeRuntime.locale, autoLabel: t('popup.autoDetect') })
+  populateLanguageSelect(targetLangEl, { locale: localeRuntime.locale, autoLabel: t('popup.autoBilingual') })
   sourceLangEl.value = sourceValue || 'auto'
   targetLangEl.value = targetValue || 'auto'
   if (currentSettings) renderTranslationProviderOptions(currentSettings)

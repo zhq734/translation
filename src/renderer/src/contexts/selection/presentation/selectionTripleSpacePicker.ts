@@ -2,16 +2,13 @@
  * 三击空格目标语言与模型选择器。
  * @author zhenghq
  */
-import { LANGUAGES, langLabel } from '../../../../../shared/contexts/core/domain/langs'
+import { populateLanguageSelect } from '../../core/infrastructure/languageSelect'
 import { translateButton, tripleSpaceLanguagePicker, tripleSpaceModel, tripleSpaceModelName, tripleSpaceTargetLanguage, tripleSpaceTranslationStatus } from '../infrastructure/selectionDom'
 import { localeRuntime, t } from '../infrastructure/selectionRuntime'
 
 /** 构建外部输入框目标语言下拉框；无参数，无返回值。@author zhenghq */
 export function populateTripleSpaceLanguages(): void {
-  tripleSpaceTargetLanguage.replaceChildren(new Option(t('popup.autoBilingual'), 'auto'))
-  for (const language of LANGUAGES) {
-    tripleSpaceTargetLanguage.add(new Option(langLabel(language.code, localeRuntime.locale), language.code))
-  }
+  populateLanguageSelect(tripleSpaceTargetLanguage, { locale: localeRuntime.locale, autoLabel: t('popup.autoBilingual') })
 }
 
 populateTripleSpaceLanguages()

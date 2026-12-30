@@ -28,6 +28,7 @@ import type {
 import { decodePng } from '../../core/infrastructure/pngCodec'
 import { SCREENSHOT_EXPORT_LIMITS } from './screenshotExportPayload'
 import { ALL_WORKSPACES_VISIBILITY_OPTIONS } from '../../platform/infrastructure/windowWorkspaceVisibility'
+import { createWindowWebPreferences } from '../../core/application/windowWebPreferences'
 
 /** 每次滚轮事件调整的缩放比例。 */
 const PIN_WHEEL_SCALE_STEP = 0.08
@@ -301,11 +302,7 @@ export function createScreenshotPinWindowManager(
         alwaysOnTop: true,
         skipTaskbar: true,
         hasShadow: false,
-        webPreferences: {
-          preload: dependencies.preloadPath,
-          contextIsolation: true,
-          nodeIntegration: false
-        }
+        webPreferences: createWindowWebPreferences(dependencies.preloadPath)
       })
       win.setAlwaysOnTop(true, 'floating')
       win.setVisibleOnAllWorkspaces(true, ALL_WORKSPACES_VISIBILITY_OPTIONS)

@@ -1,14 +1,5 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync
-} from 'node:fs'
-import { dirname } from 'node:path'
 import type { SafeStorageAdapter } from './dingtalkCredentials'
-import { translateMain } from '../../core/application/messages'
+import { EncryptedCredentialStore } from '../../core/infrastructure/encryptedCredentialStore'
 
 /** Gemini Live API Key 读取结果，只在主进程内部携带明文密钥。 */
 export interface GeminiLiveApiKeyReadResult {
@@ -20,19 +11,12 @@ export interface GeminiLiveApiKeyReadResult {
   error?: string
 }
 
-interface GeminiLiveCredentialFile {
-  /** 凭证文件格式版本。 */
-  version: 1
-  /** safeStorage 加密后的 Gemini API Key。 */
-  geminiApiKey: string
-}
-
 /**
- * 使用 Electron safeStorage 安全保存 Gemini Live API Key。
+ * 使用 Electron safeStorage 安全保存 Gemini Live API Key（委托通用加密凭证存储组件）。
  * @author zhenghq
  */
 export class GeminiLiveCredentialStore {
-  private readonly temporaryPath: string
+  private readonly store: EncryptedCredentialStore
 
   /**
    * 创建 Gemini Live 凭证存储。
@@ -40,11 +24,18 @@ export class GeminiLiveCredentialStore {
    * @param safeStorage 可注入的安全存储实现。
    * @author zhenghq
    */
-  constructor(
-    private readonly path: string,
-    private readonly safeStorage: SafeStorageAdapter
-  ) {
-    this.temporaryPath = `${path}.tmp`
+  constructor(path: string, safeStorage: SafeStorageAdapter) {
+    this.store = new EncryptedCredentialStore({
+      path,
+      field: 'geminiApiKey',
+      safeStorage,
+      label: 'gemini live',
+      messages: {
+        readUnavailable: 'settings.realtimeSubtitle.credentials.secureStorageUnavailableRead',
+        readFailed: 'settings.realtimeSubtitle.credentials.readFailed',
+        writeUnavailable: 'settings.realtimeSubtitle.credentials.secureStorageUnavailableSave'
+      }
+    })
   }
 
   /**
@@ -53,31 +44,10 @@ export class GeminiLiveCredentialStore {
    * @author zhenghq
    */
   readApiKey(): GeminiLiveApiKeyReadResult {
-    if (!existsSync(this.path)) return { configured: false, apiKey: null }
-    if (!this.safeStorage.isEncryptionAvailable()) {
-      return {
-        configured: false,
-        apiKey: null,
-        error: translateMain('settings.realtimeSubtitle.credentials.secureStorageUnavailableRead')
-      }
-    }
-    try {
-      const raw = JSON.parse(
-        readFileSync(this.path, 'utf8')
-      ) as Partial<GeminiLiveCredentialFile>
-      if (raw.version !== 1 || typeof raw.geminiApiKey !== 'string' || !raw.geminiApiKey) {
-        throw new Error('invalid gemini live credential file')
-      }
-      const apiKey = this.safeStorage.decryptString(Buffer.from(raw.geminiApiKey, 'base64'))
-      if (!apiKey) throw new Error('empty gemini live api key')
-      return { configured: true, apiKey }
-    } catch {
-      return {
-        configured: false,
-        apiKey: null,
-        error: translateMain('settings.realtimeSubtitle.credentials.readFailed')
-      }
-    }
+    const result = this.store.read()
+    return result.error === undefined
+      ? { configured: result.configured, apiKey: result.value }
+      : { configured: result.configured, apiKey: result.value, error: result.error }
   }
 
   /**
@@ -87,21 +57,7 @@ export class GeminiLiveCredentialStore {
    * @author zhenghq
    */
   saveApiKey(apiKey: string): void {
-    const normalized = apiKey.trim()
-    if (!normalized) return
-    if (!this.safeStorage.isEncryptionAvailable()) {
-      throw new Error(
-        translateMain('settings.realtimeSubtitle.credentials.secureStorageUnavailableSave')
-      )
-    }
-    const ciphertext = this.safeStorage.encryptString(normalized).toString('base64')
-    const payload: GeminiLiveCredentialFile = {
-      version: 1,
-      geminiApiKey: ciphertext
-    }
-    mkdirSync(dirname(this.path), { recursive: true })
-    writeFileSync(this.temporaryPath, JSON.stringify(payload), { mode: 0o600 })
-    renameSync(this.temporaryPath, this.path)
+    this.store.save(apiKey)
   }
 
   /**
@@ -110,7 +66,6 @@ export class GeminiLiveCredentialStore {
    * @author zhenghq
    */
   clearApiKey(): void {
-    if (existsSync(this.path)) unlinkSync(this.path)
-    if (existsSync(this.temporaryPath)) unlinkSync(this.temporaryPath)
+    this.store.clear()
   }
 }

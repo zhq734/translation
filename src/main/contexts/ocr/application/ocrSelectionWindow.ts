@@ -54,6 +54,7 @@ import { ALL_WORKSPACES_VISIBILITY_OPTIONS } from '../../platform/infrastructure
 import { PRELOAD_PATH } from '../../core/application/mainConstants'
 import { OCR_SELECTION_IDLE_MS, activeScreenshotOcrRequests, ocrSelectionWindowReadyPromises, ocrSelectionWindowShownSessions, ocrSessionResultCache, selectionInteraction } from '../../core/application/mainRuntimeState'
 import { releaseSelectionInteraction } from '../../settings/application/settingsWindowLifecycle'
+import { createWindowWebPreferences } from '../../core/application/windowWebPreferences'
 
 
 
@@ -87,11 +88,7 @@ export function getOcrSelectionWindow(bounds: CaptureBounds): BrowserWindow {
     // 呈现模式并让系统隐藏菜单栏与 Dock 栏，采集到的快照本身就缺失这两个区域。
     // 该选项仅 macOS 生效，其它平台会被忽略。
     enableLargerThanScreen: true,
-    webPreferences: {
-      preload: PRELOAD_PATH,
-      contextIsolation: true,
-      nodeIntegration: false
-    }
+    webPreferences: createWindowWebPreferences(PRELOAD_PATH)
   })
   ocrSelectionWin.setAlwaysOnTop(true, 'screen-saver')
   ocrSelectionWin.setVisibleOnAllWorkspaces(true, ALL_WORKSPACES_VISIBILITY_OPTIONS)
@@ -216,11 +213,7 @@ export function getScreenshotToastWindow(): BrowserWindow {
     hasShadow: false,
     width: 260,
     height: 56,
-    webPreferences: {
-      preload: PRELOAD_PATH,
-      contextIsolation: true,
-      nodeIntegration: false
-    }
+    webPreferences: createWindowWebPreferences(PRELOAD_PATH)
   })
   screenshotToastWin.setAlwaysOnTop(true, 'screen-saver')
   screenshotToastWin.setVisibleOnAllWorkspaces(true, ALL_WORKSPACES_VISIBILITY_OPTIONS)

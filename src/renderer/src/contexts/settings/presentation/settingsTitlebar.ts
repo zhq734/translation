@@ -2,9 +2,12 @@
  * 设置页窗口标题栏职责实现，由设置页入口与共享运行时状态驱动。
  * @author zhenghq
  */
+import { initializeWindowTitlebarControls, type WindowTitlebarController } from '../../core/infrastructure/windowTitlebar'
 import { setupSettingsBrandEgg } from './settingsBrandEgg'
 import { settingsBrandMark, settingsTitlebar, windowCloseButton, windowMaximizeButton, windowMinimizeButton } from '../infrastructure/settingsDom'
 import { t } from '../infrastructure/settingsRuntime'
+
+let titlebarController: WindowTitlebarController | null = null
 
 /**
  * 根据窗口最大化状态更新标题栏图标、ARIA 名称和状态标记。
@@ -13,14 +16,7 @@ import { t } from '../infrastructure/settingsRuntime'
  * @author zhenghq
  */
 function renderWindowMaximizedState(maximized: boolean): void {
-  const ariaLabel = maximized ? t('common.restore') : t('common.maximize')
-  windowMaximizeButton.ariaLabel = ariaLabel
-  windowMaximizeButton.title = ariaLabel
-  windowMaximizeButton.dataset.maximized = String(maximized)
-  document.documentElement.dataset.maximized = String(maximized)
-  windowMaximizeButton.innerHTML = maximized
-    ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 5h7v7H5z" /><path d="M3 11V3h8" /></svg>'
-    : '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" /></svg>'
+  titlebarController?.renderMaximizedState(maximized)
 }
 
 /**
@@ -30,15 +26,16 @@ function renderWindowMaximizedState(maximized: boolean): void {
  */
 async function initializeWindowTitlebar(): Promise<void> {
   setupSettingsBrandEgg(settingsBrandMark)
-  windowMinimizeButton.addEventListener('click', () => window.api.windowMinimize())
-  windowMaximizeButton.addEventListener('click', () => window.api.windowToggleMaximize())
-  windowCloseButton.addEventListener('click', () => window.api.windowClose())
-  settingsTitlebar.addEventListener('dblclick', (event) => {
-    if ((event.target as HTMLElement).closest('.window-controls, #settings-brand-egg')) return
-    window.api.windowToggleMaximize()
+  titlebarController = await initializeWindowTitlebarControls({
+    titlebar: settingsTitlebar,
+    minimizeButton: windowMinimizeButton,
+    maximizeButton: windowMaximizeButton,
+    closeButton: windowCloseButton,
+    restoreLabel: () => t('common.restore'),
+    maximizeLabel: () => t('common.maximize'),
+    doubleClickIgnoreSelector: '.window-controls, #settings-brand-egg',
+    syncDocumentRoot: true
   })
-  window.api.onWindowMaximizedChanged(renderWindowMaximizedState)
-  renderWindowMaximizedState(await window.api.windowIsMaximized())
 }
 
 export { renderWindowMaximizedState, initializeWindowTitlebar }

@@ -8,6 +8,7 @@ import { LANGUAGES, langLabel } from '../../../../shared/contexts/core/domain/la
 import { getMainMessageTranslator, translateMain } from '../../core/application/messages'
 import type { Settings } from '../../../../shared/types'
 import { getTranslationChannels, isTranslationChannelAvailable, translationChannelLabel } from '../../../../shared/contexts/translation/domain/translationProviders'
+import { createWindowWebPreferences } from '../../core/application/windowWebPreferences'
 
 const BUTTON_SIZE = 36
 const LANGUAGE_PICKER_SIZE = { width: 268, height: 28 }
@@ -120,11 +121,7 @@ export function createSelectionButton(
     // 否则系统会把同应用内可聚焦的可见设置页提升为 key window 带到最前。
     // 按钮本就 focusable:false + showInactive()，panel 只补齐“不激活应用”语义。
     ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
-    webPreferences: {
-      preload: preloadPath,
-      contextIsolation: true,
-      nodeIntegration: false
-    }
+    webPreferences: createWindowWebPreferences(preloadPath)
   })
 
   win.setAlwaysOnTop(true, 'pop-up-menu')
