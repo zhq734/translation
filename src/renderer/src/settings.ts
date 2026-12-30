@@ -58,6 +58,7 @@ const themeMode = document.getElementById('theme-mode') as HTMLSelectElement
 const themePresetCards = [...document.querySelectorAll<HTMLButtonElement>('[data-theme-preset]')]
 const sourceLang = document.getElementById('source-lang') as HTMLSelectElement
 const triggerMode = document.getElementById('trigger-mode') as HTMLSelectElement
+const tripleSpaceTranslationEnabled = document.getElementById('triple-space-translation-enabled') as HTMLSelectElement
 const triggerHint = document.getElementById('trigger-hint') as HTMLElement
 const autoShowSelectionButton = document.getElementById('auto-show-selection-button') as HTMLInputElement
 const doubleClickSelectionButtonEnabled = document.getElementById('double-click-selection-button-enabled') as HTMLInputElement
@@ -1078,6 +1079,7 @@ function renderSettings(settings: Settings): void {
   targetLang.value = settings.targetLang
   sourceLang.value = settings.sourceLang
   triggerMode.value = settings.triggerMode
+  tripleSpaceTranslationEnabled.value = String(settings.tripleSpaceTranslationEnabled)
   autoShowSelectionButton.checked = settings.triggerMode === 'button'
   doubleClickSelectionButtonEnabled.checked = settings.doubleClickSelectionButtonEnabled
   hotkey.value = settings.hotkey
@@ -1627,6 +1629,11 @@ function saveTriggerMode(): void {
   autoShowSelectionButton.checked = value === 'button'
   updateTriggerHint(value)
   void save({ triggerMode: value })
+}
+
+/** 保存三击空格翻译开关；参数为无，返回值为无。@author zhenghq */
+function saveTripleSpaceTranslationEnabled(): void {
+  void save({ tripleSpaceTranslationEnabled: tripleSpaceTranslationEnabled.value === 'true' })
 }
 
 /**
@@ -3266,6 +3273,7 @@ for (const card of themePresetCards) card.addEventListener('click', () => saveTh
 targetLang.addEventListener('change', saveTargetLanguage)
 sourceLang.addEventListener('change', saveSourceLanguage)
 triggerMode.addEventListener('change', saveTriggerMode)
+tripleSpaceTranslationEnabled.addEventListener('change', saveTripleSpaceTranslationEnabled)
 autoShowSelectionButton.addEventListener('change', saveAutoShowSelectionButton)
 doubleClickSelectionButtonEnabled.addEventListener('change', saveDoubleClickSelectionButtonEnabled)
 hotkey.addEventListener('change', saveHotkey)
