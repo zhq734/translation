@@ -1,6 +1,6 @@
 import type { Api } from '../../shared/types'
 import type { Locale } from '../../shared/i18n/locale'
-import type { DocumentPartialExportSummary } from '../../shared/documentPartialExport'
+import type { DocumentPartialExportSummary } from '../../shared/contexts/document/domain/documentPartialExport'
 
 declare global {
   interface Window {

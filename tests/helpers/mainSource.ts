@@ -6,8 +6,29 @@ const MAIN_SOURCE_PATHS = [
     .filter((fileName) => fileName.endsWith('.ts'))
     .sort()
     .map((fileName) => `src/main/ipc/${fileName}`),
-  'src/main/translationHistoryController.ts',
-  'src/main/documentRuntime.ts'
+  'src/main/contexts/translation/application/translationHistoryController.ts',
+  'src/main/contexts/document/application/documentRuntime.ts',
+  'src/main/contexts/core/application/mainConstants.ts',
+  'src/main/contexts/core/application/mainRuntimeState.ts',
+  'src/main/contexts/document/application/documentMainService.ts',
+  'src/main/contexts/core/application/mainRuntimeAccessors.ts',
+  'src/main/contexts/settings/application/settingsWindowLifecycle.ts',
+  'src/main/contexts/platform/application/mainAppLifecycle.ts',
+  'src/main/contexts/core/application/mainDeferredStartup.ts',
+  'src/main/contexts/translation/application/globalShortcuts.ts',
+  'src/main/contexts/selection/application/ownWindowHit.ts',
+  'src/main/contexts/selection/application/selectionActionFlow.ts',
+  'src/main/contexts/translation/application/translationFlow.ts',
+  'src/main/contexts/ocr/application/ocrSelectionWindow.ts',
+  'src/main/contexts/ocr/application/ocrSelectionSession.ts',
+  'src/main/contexts/ocr/application/ocrWebImage.ts',
+  'src/main/contexts/ocr/application/ocrTranslationFlow.ts',
+  'src/main/contexts/ocr/application/ocrPreviewCapture.ts',
+  'src/main/contexts/ocr/application/ocrSnapshotActions.ts',
+  'src/main/contexts/selection/application/accessibilityRecovery.ts',
+  'src/main/contexts/settings/application/settingsWindow.ts',
+  'src/main/contexts/settings/application/configChecks.ts',
+  'src/main/contexts/platform/application/trayService.ts'
 ]
 
 /**

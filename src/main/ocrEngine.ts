@@ -8,4 +8,4 @@ export {
   type OcrMessageResolver,
   type OcrRecognizeInput,
   type OcrRecognizeResult
-} from '../shared/ocrEngine'
+} from '../shared/contexts/ocr/domain/ocrEngine'

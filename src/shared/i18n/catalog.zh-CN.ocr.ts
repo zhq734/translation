@@ -99,7 +99,13 @@ export const ocrZhCN = defineCatalog({
   "components.runtimePlatformMissing": "当前平台没有可用的 Paddle 运行时组件",
   "components.runtimeNotApproved": "Paddle 运行时尚未完成发布验证或 N-API 不兼容",
   "components.runtimeUnpublished": "当前平台的 PaddleOCR 可选运行时尚未发布",
+  "components.runtimeCandidate": "macOS ARM64 已公开候选：可在正式包中下载安装；加载时仍会校验 macOS 原生签名。第三方许可材料核验尚未完成，请勿将其视为完整合规的正式发行版。",
   "components.runtimeTeamMissing": "宿主缺少 Developer ID Team，不能加载下载的 Paddle 原生代码",
   "components.runtimeSymlink": "Paddle 运行时不能包含符号链接",
   "components.tesseractOfflineMissing": "自动模式不下载 Tesseract 语言包，请在设置中主动选择 Tesseract 后重试",
+  "components.pdfRuntimeName": "PDF 完整运行时（Canvas / PDF.js）",
+  "components.tesseractRuntimeName": "Tesseract 完整运行时",
+  "components.pdfRuntimeDownload": "使用 PDF 解析、渲染或导出需要下载 PDF 运行时及其许可。",
+  "components.tesseractRuntimeDownload": "使用 Tesseract 需要下载 worker、WASM 及其许可；语言模型另行准备。",
+  "components.pdfRuntimePlatformMissing": "PDF 外置运行时目前仅支持 macOS ARM64",
 })

@@ -5,7 +5,7 @@ import type {
   Settings,
   TranslationOrigin
 } from '../../shared/types'
-import type { TranslationHistoryController } from '../translationHistoryController'
+import type { TranslationHistoryController } from '../contexts/translation/application/translationHistoryController'
 
 /** 翻译文本时使用的展示与历史来源参数。 */
 export interface TranslationTextOptions {

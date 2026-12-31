@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { normalizeSettings } from '../shared/settingsDefaults'
+import { normalizeSettings } from '../shared/contexts/settings/domain/settingsDefaults'
 import { resolveLocale } from '../shared/i18n/locale'
 import type { Settings } from '../shared/types'
 import { EVENT_CHANNELS, INVOKE_CHANNELS, SEND_CHANNELS } from './channels'

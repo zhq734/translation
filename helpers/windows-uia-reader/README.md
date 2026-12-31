@@ -9,7 +9,7 @@
 
 ```cmd
 :: 查找 csc.exe（路径随 .NET Framework 版本而异）
-C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:exe /platform:anycpu /codepage:65001 /out:windows-uia-reader.exe /reference:System.dll /reference:System.Core.dll /reference:System.Windows.Forms.dll /reference:UIAutomationClient.dll /reference:UIAutomationTypes.dll Program.cs
+C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:exe /platform:anycpu /codepage:65001 /out:windows-uia-reader.exe /reference:System.dll /reference:System.Core.dll /reference:System.Windows.Forms.dll /reference:WindowsBase.dll /reference:UIAutomationClient.dll /reference:UIAutomationTypes.dll Program.cs
 ```
 
 构建脚本会依次查找 `Framework64`、`Framework`、`Reference Assemblies`、
@@ -56,3 +56,4 @@ certutil -hashfile windows-uia-reader.exe SHA256
 - .NET Framework 4.7.2+
 - UIAutomationClient.dll
 - UIAutomationTypes.dll
+- WindowsBase.dll

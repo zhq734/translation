@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url'
 /** 在发布安装包前流式核验全部官方不可变资源；参数为受控 fetch，返回无值，失败中止发布。@author zhenghq */
 export async function verifyPublishedComponents(fetchResource = fetch, runtimeCatalog = JSON.parse(readFileSync(new URL('../src/shared/paddle-runtimes.json', import.meta.url), 'utf8'))) {
   const catalog = JSON.parse(readFileSync(new URL('../src/shared/optional-components.json', import.meta.url), 'utf8'))
-  // 未批准候选不作为线上能力；一旦获准，应用发布必须回验整套原生文件。@author zhenghq
-  const approved = runtimeCatalog.runtimes.filter(entry => entry.releaseReady)
+  // 已公开开发候选同样必须回验整套文件，不代表已批准生产加载。@author zhenghq
+  const approved = runtimeCatalog.runtimes.filter(entry => entry.releaseReady || entry.published)
   for (const component of [...catalog.components, ...approved]) for (const file of component.files) {
     const response = await fetchResource(file.url, { signal: AbortSignal.timeout(120_000) })
     if (!response.ok || !response.body) throw new Error(`组件尚未发布：${file.url} (${response.status})`)

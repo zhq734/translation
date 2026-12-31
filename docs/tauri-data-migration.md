@@ -59,7 +59,7 @@
 
 ## 测试与 TDD 证据
 
-执行 `npm test -- tests/tauriDataContract.test.ts`。测试创建系统临时 Cargo 工程，只依赖 `serde_json`，直接将本仓库 `data.rs` 作为库执行 Rust 单测；编译产物和夹具均在临时目录，结束清理，不启动 Tauri/Electron。需要 Rust/Cargo 和可用的 crates 缓存或 crates.io 网络；不要求下载完整 Tauri GUI 依赖。
+执行 `npm test -- tests/tauri/tauriDataContract.test.ts`。测试创建系统临时 Cargo 工程，只依赖 `serde_json`，直接将本仓库 `data.rs` 作为库执行 Rust 单测；编译产物和夹具均在临时目录，结束清理，不启动 Tauri/Electron。需要 Rust/Cargo 和可用的 crates 缓存或 crates.io 网络；不要求下载完整 Tauri GUI 依赖。
 
 - RED：先写 9 个 Rust 行为测试及契约入口，接口为未实现占位，真实输出 `test result: FAILED. 0 passed; 9 failed`。首次离线依赖解析失败不是行为红灯，更新依赖索引后重新执行得到上述断言红灯。
 - GREEN：实现对象校验、原始值合并、同目录临时写入与 rename、只读历史后，同一命令通过。
@@ -71,6 +71,6 @@
 - `write_settings` 统一经过内部 `atomic_replace`，Windows 分支无新增依赖，使用 `kernel32` 的 `MoveFileExW(MOVEFILE_REPLACE_EXISTING)`，保留原来的同步落盘、失败清理及错误传播流程。
 - 新增含中文目录的首次写入及第 2/3/4 次覆盖行为测试，断言读回完整补丁结果、未知字段保留且无残留临时文件；该测试不限定平台，可直接在 Windows 执行。
 - 新增 `#[cfg(windows)]` 测试：使用不共享删除权限的打开句柄占用目标，断言覆盖失败时原文保留且临时文件被清理，释放句柄后可再次覆盖。
-- 当前 macOS 执行 `npm test -- tests/tauriDataContract.test.ts`：2 个 TypeScript 测试及 12 个 Rust 测试通过；Windows 专用第 13 个 Rust 测试尚未运行。没有 Windows 运行时及目标工具链，未声称通过 Windows 编译或实机验证。
+- 当前 macOS 执行 `npm test -- tests/tauri/tauriDataContract.test.ts`：2 个 TypeScript 测试及 12 个 Rust 测试通过；Windows 专用第 13 个 Rust 测试尚未运行。没有 Windows 运行时及目标工具链，未声称通过 Windows 编译或实机验证。
 
 未测试真实用户数据、正式导入、凭据可移植性、桌面完整宿主和 Windows/Linux 实机；这些仍为切换门禁，不作为“数据已迁移”的证据。

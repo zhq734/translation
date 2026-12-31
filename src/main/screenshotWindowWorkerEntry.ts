@@ -1,5 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads'
-import { enumerateWindowsScreenshotWindows, type WindowsScreenshotOptions } from './windowsScreenshotWindows'
+import { enumerateWindowsScreenshotWindows, type WindowsScreenshotOptions } from './contexts/capture/infrastructure/windowsScreenshotWindows'
 
 /** 执行 Windows 同步枚举并向主线程返回候选；无参数，返回异步完成结果。@author zhenghq */
 async function startScreenshotWindowWorker(): Promise<void> {

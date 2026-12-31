@@ -89,7 +89,34 @@
       <section id="selection-view" class="selection-view" data-i18n-attr="aria-label:popup.selectionResult" aria-label="Selection translation result">
         <div class="translation-section translation-section-source">
           <div id="source-section-head" class="section-head">
-            <span class="section-label" data-i18n="popup.translateOriginal">Source text</span>
+            <span id="source-section-label" class="section-label" data-i18n="popup.translateOriginal">Source text</span>
+            <div id="selection-source-actions" class="source-toolbar">
+              <div id="selection-source-group" class="selection-action-group">
+                <button id="read-original" class="header-action-button" type="button" data-tooltip data-i18n-attr="aria-label:popup.readOriginal" aria-label="Read source text aloud" aria-pressed="false" disabled>
+                  <svg class="header-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path class="source-speech-play-icon" d="M4 9v6h4l5 4V5L8 9H4Z" />
+                    <path class="source-speech-play-icon" d="M16 9.5a4 4 0 0 1 0 5M18.5 7a7.5 7.5 0 0 1 0 10" />
+                    <path class="source-speech-stop-icon" d="M7 7h10v10H7z" />
+                  </svg>
+                </button>
+                <button id="copy-original" class="header-action-button" type="button" data-tooltip data-i18n-attr="aria-label:popup.copyOriginal" aria-label="Copy source text" disabled>
+                  <svg class="header-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <rect x="9" y="9" width="11" height="11" rx="2" />
+                    <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+                  </svg>
+                </button>
+                <button id="clear-selection" class="header-action-button" type="button" data-tooltip data-i18n-attr="aria-label:popup.clearSelection" aria-label="Clear current translation" disabled>
+                  <svg class="header-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v6m4-6v6" />
+                  </svg>
+                </button>
+              </div>
+              <button id="favorite-selection" class="header-action-button" type="button" data-tooltip data-i18n-attr="aria-label:popup.favoriteSelection" aria-label="Star current translation" aria-pressed="false" disabled>
+                <svg class="header-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="m12 3 2.8 5.7 6.3.9-4.55 4.4 1.08 6.25L12 17.3l-5.63 2.95 1.08-6.25L2.9 9.6l6.3-.9Z" />
+                </svg>
+              </button>
+            </div>
           </div>
           <div id="ocr-source" class="ocr-source" hidden>
             <div class="ocr-source-header">
@@ -99,34 +126,6 @@
             <div id="ocr-source-text" class="original ocr-source-text" aria-live="polite"></div>
           </div>
           <div id="original" class="original"></div>
-          <div id="selection-source-actions" class="source-toolbar">
-            <div id="selection-source-group" class="selection-action-group">
-              <button id="read-original" class="header-action-button" type="button" data-tooltip data-i18n-attr="aria-label:popup.readOriginal" aria-label="Read source text aloud" aria-pressed="false" disabled>
-                <svg class="header-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path class="source-speech-play-icon" d="M4 9v6h4l5 4V5L8 9H4Z" />
-                  <path class="source-speech-play-icon" d="M16 9.5a4 4 0 0 1 0 5M18.5 7a7.5 7.5 0 0 1 0 10" />
-                  <path class="source-speech-stop-icon" d="M7 7h10v10H7z" />
-                </svg>
-              </button>
-              <button id="copy-original" class="header-action-button" type="button" data-tooltip data-i18n-attr="aria-label:popup.copyOriginal" aria-label="Copy source text" disabled>
-                <svg class="header-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <rect x="9" y="9" width="11" height="11" rx="2" />
-                  <path d="M5 15V5a2 2 0 0 1 2-2h10" />
-                </svg>
-              </button>
-              <button id="clear-selection" class="header-action-button" type="button" data-tooltip data-i18n-attr="aria-label:popup.clearSelection" aria-label="Clear current translation" disabled>
-                <svg class="header-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v6m4-6v6" />
-                </svg>
-              </button>
-            </div>
-            <button id="favorite-selection" class="header-action-button" type="button" data-tooltip data-i18n-attr="aria-label:popup.favoriteSelection" aria-label="Star current translation" aria-pressed="false" disabled>
-              <svg class="header-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <path d="m12 3 2.8 5.7 6.3.9-4.55 4.4 1.08 6.25L12 17.3l-5.63 2.95 1.08-6.25L2.9 9.6l6.3-.9Z" />
-              </svg>
-            </button>
-          </div>
-
         </div>
         <div class="translation-section translation-section-target">
           <div id="selection-result-head" class="section-head">

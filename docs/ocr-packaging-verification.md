@@ -42,7 +42,7 @@ AppImageHub 会检查安装包是否自包含、文件名是否规范，以及�
 - `build.toolsets.appimage = 1.0.3` 使用较新的 AppImage runtime 工具集，运行时自带解包能力，不依赖宿主机旧的 AppImage runtime，也不要求系统预装 `libfuse2`；因此该安装包属于自包含分发，不再被判定为 `not self-contained: uses the C library of the system` 或 `uses an old AppImage runtime that needs ... libfuse2`。
 - uiohook 的 x64 与 arm64 预编译产物已替换为 glibc 上限 2.28 以内的版本，AppImage 不再引用 glibc 2.34；打包前由 `scripts/prepare-linux-uiohook-runtime.mjs` 强制校验，任一产物超过 2.28 或缺失都会终止打包。
 
-以上三项均有自动化断言：`tests/linuxPackaging.test.ts` 校验 artifactName、静态 runtime 工具集、uiohook 准备脚本与 glibc 上限；`tests/githubActionsPackaging.test.ts` 校验发布工作流确实执行 `dist:linux`。
+以上三项均有自动化断言：`tests/scripts/linuxPackaging.test.ts` 校验 artifactName、静态 runtime 工具集、uiohook 准备脚本与 glibc 上限；`tests/scripts/githubActionsPackaging.test.ts` 校验发布工作流确实执行 `dist:linux`。
 
 ## AppImageHub 人工验收
 

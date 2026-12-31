@@ -1,9 +1,10 @@
 import { build } from 'esbuild'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync, mkdirSync, copyFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { prepareOptionalComponents, componentFileSource } from './prepare-optional-components.mjs'
 
 const projectRoot = resolve(import.meta.dirname, '..')
 const require = createRequire(join(projectRoot, 'package.json'))
@@ -44,12 +45,24 @@ async function run() {
         '@pdf-lib/fontkit'
       ]
     })
-    const electronExecutable = require('electron')
+    let externalDirectory
+    if (process.argv.includes('--external')) {
+      prepareOptionalComponents(true)
+      externalDirectory = join(temporaryDirectory, 'userData/components/pdf-runtime')
+      const component = JSON.parse(readFileSync('src/shared/optional-components.json', 'utf8')).components.find(item => item.id === 'pdf-runtime')
+      for (const file of component.files) {
+        const target = join(externalDirectory, file.path)
+        mkdirSync(dirname(target), { recursive: true })
+        copyFileSync(componentFileSource(component.id, file.path), target)
+      }
+    }
+    const electronExecutable = process.env['CAPABILITY_ELECTRON_EXECUTABLE'] || require('electron')
     const result = spawnSync(electronExecutable, [bundlePath], {
       cwd: projectRoot,
       env: {
         ...process.env,
-        ELECTRON_RUN_AS_NODE: '1'
+        ELECTRON_RUN_AS_NODE: '1',
+        ...(externalDirectory ? { PDF_CAPABILITY_DIRECTORY: externalDirectory, PDF_CAPABILITY_WORKER: resolve('out/main/documentApprovedAssetParseWorker.cjs') } : {})
       },
       encoding: 'utf8',
       maxBuffer: 8 * 1024 * 1024

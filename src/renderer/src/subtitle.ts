@@ -1,9 +1,9 @@
-import type { RealtimeSubtitleViewModel } from '../../shared/subtitleSession'
+import type { RealtimeSubtitleViewModel } from '../../shared/contexts/subtitle/domain/subtitleSession'
 import type { RealtimeSubtitleDragHitArea } from '../../shared/types'
-import { localizedLanguages } from '../../shared/langs'
-import { StabilizedTextController } from '../../shared/subtitleTextStabilizer'
-import { startLocaleRuntime } from './locale'
-import { startThemeRuntime } from './theme'
+import { populateLanguageSelect } from './contexts/core/infrastructure/languageSelect'
+import { StabilizedTextController } from '../../shared/contexts/subtitle/domain/subtitleTextStabilizer'
+import { startLocaleRuntime } from './contexts/core/infrastructure/locale'
+import { startThemeRuntime } from './contexts/core/infrastructure/theme'
 
 /** 原文停止增长后的稳定等待时间。 */
 const SOURCE_SETTLE_MS = 180
@@ -296,11 +296,7 @@ function scheduleToolbarHide(): void {
  * @author zhenghq
  */
 function populateTargetLanguages(): void {
-  targetLanguage.textContent = ''
-  targetLanguage.add(new Option(localeRuntime.translator.t('settings.targetLang.auto'), 'auto'))
-  for (const language of localizedLanguages(localeRuntime.locale)) {
-    targetLanguage.add(new Option(language.label, language.code))
-  }
+  populateLanguageSelect(targetLanguage, { locale: localeRuntime.locale, autoLabel: localeRuntime.translator.t('settings.targetLang.auto') })
   targetLanguage.value = currentTargetLang
   if (!targetLanguage.value) targetLanguage.value = 'auto'
 }

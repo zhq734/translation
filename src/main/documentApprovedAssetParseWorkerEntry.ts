@@ -1,14 +1,16 @@
+import { setPdfCapabilityDirectory } from './contexts/core/application/optionalCapabilityRuntime'
 import { parentPort } from 'node:worker_threads'
-import type { DocumentFormat } from '../shared/documentTypes.ts'
-import type { DocumentParseInput } from './documentParserShared.ts'
-import { parseApprovedPdfAssetContext } from './documentApprovedAssetParse.ts'
+import type { DocumentFormat } from '../shared/contexts/document/domain/documentTypes.ts'
+import type { DocumentParseInput } from './contexts/document/infrastructure/documentParserShared.ts'
+import { parseApprovedPdfAssetContext } from './contexts/document/application/documentApprovedAssetParse.ts'
 import { parsePdfDocument } from './documentPdfParser.ts'
-import { createProductionPdfRasterizer } from './documentPdfRuntime.ts'
+import { createProductionPdfRasterizer } from './contexts/document/infrastructure/pdf/documentPdfRuntime.ts'
 
 /** 主进程发来的解析请求结构。 */
 interface ApprovedPdfAssetParseWorkerRequest {
   /** 请求标识。 */
   requestId?: unknown
+  runtimeDirectory?: unknown
   /** 已校验的解析输入。 */
   input?: unknown
 }
@@ -22,6 +24,7 @@ interface ApprovedPdfAssetParseWorkerRequest {
 function parseWorkerRequest(payload: unknown): {
   requestId: string
   input: DocumentParseInput
+  runtimeDirectory?: string
 } | null {
   if (!payload || typeof payload !== 'object') return null
   const message = payload as ApprovedPdfAssetParseWorkerRequest
@@ -33,7 +36,7 @@ function parseWorkerRequest(payload: unknown): {
     input.bytes.byteLength < 1) {
     return null
   }
-  return { requestId: message.requestId, input }
+  return { requestId: message.requestId, input, ...(typeof message.runtimeDirectory === 'string' ? { runtimeDirectory: message.runtimeDirectory } : {}) }
 }
 
 /**
@@ -46,6 +49,7 @@ function startApprovedAssetParseWorker(): void {
   port.on('message', (payload: unknown) => {
     const request = parseWorkerRequest(payload)
     if (!request) return
+    if (request.runtimeDirectory) setPdfCapabilityDirectory(request.runtimeDirectory)
     parseApprovedPdfAssetContext(request.input, {
       parsePdfDocument,
       createProductionPdfRasterizer

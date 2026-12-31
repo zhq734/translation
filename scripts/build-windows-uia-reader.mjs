@@ -31,6 +31,7 @@ const assemblyNames = [
   'System.dll',
   'System.Core.dll',
   'System.Windows.Forms.dll',
+  'WindowsBase.dll',
   'UIAutomationClient.dll',
   'UIAutomationTypes.dll'
 ]

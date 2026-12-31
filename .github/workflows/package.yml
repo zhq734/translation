@@ -40,6 +40,12 @@ jobs:
       - name: 安装依赖
         run: npm ci
 
+      - name: 准备跨平台组件清单校验所需的固定 ARM64 Canvas
+        run: |
+          npm pack @napi-rs/canvas-darwin-arm64@1.1.0 --ignore-scripts --pack-destination /tmp
+          mkdir -p node_modules/@napi-rs/canvas-darwin-arm64
+          tar -xzf /tmp/napi-rs-canvas-darwin-arm64-1.1.0.tgz -C node_modules/@napi-rs/canvas-darwin-arm64 --strip-components=1
+
       - name: 配置迁移契约测试的 Rust 工具链
         uses: dtolnay/rust-toolchain@1.90.0
 

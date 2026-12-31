@@ -99,7 +99,13 @@ export const ocrEnUS = defineCatalog({
   "components.runtimePlatformMissing": "No Paddle runtime is available for this platform",
   "components.runtimeNotApproved": "Paddle runtime has not passed release validation or N-API is incompatible",
   "components.runtimeUnpublished": "PaddleOCR runtime for this platform has not been published",
+  "components.runtimeCandidate": "Published macOS ARM64 candidate: downloadable in packaged apps and checked against macOS native-signature policy. Third-party license review is incomplete; this is not a fully cleared production release.",
   "components.runtimeTeamMissing": "Host has no Developer ID Team; downloaded Paddle native code cannot be loaded",
   "components.runtimeSymlink": "Paddle runtime must not contain symbolic links",
   "components.tesseractOfflineMissing": "Automatic mode does not download Tesseract language data. Select Tesseract in settings to continue.",
+  "components.pdfRuntimeName": "PDF runtime (Canvas / PDF.js)",
+  "components.tesseractRuntimeName": "Tesseract runtime",
+  "components.pdfRuntimeDownload": "PDF parsing, rendering and export require the PDF runtime and its licenses.",
+  "components.tesseractRuntimeDownload": "Tesseract requires its worker, WASM and licenses; language models are prepared separately.",
+  "components.pdfRuntimePlatformMissing": "The external PDF runtime currently supports macOS ARM64 only",
 })

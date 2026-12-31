@@ -15,7 +15,7 @@
 
 ```sh
 # 默认单测：不打开浏览器
-node scripts/run-tests.mjs tests/browserLayoutAudit.test.ts
+node scripts/run-tests.mjs tests/scripts/browserLayoutAudit.test.ts
 
 # 需要已连接的真实 Chrome / agent-browser-cli；非零退出表示覆盖/布局/资源/运行时门禁失败
 node scripts/browser-layout-audit.mjs

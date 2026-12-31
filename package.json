@@ -53,6 +53,10 @@
     "appId": "com.selection.translator",
     "productName": "划词翻译",
     "npmRebuild": true,
+    "electronLanguages": [
+      "en-US",
+      "zh-CN"
+    ],
     "toolsets": {
       "appimage": "1.0.3"
     },
@@ -387,6 +391,7 @@
       "icon": "build/icon.png"
     },
     "icon": "build/icon.png",
+    "beforePack": "scripts/prepare-capability-package.cjs",
     "afterPack": "scripts/verify-platform-package.cjs"
   },
   "dependencies": {

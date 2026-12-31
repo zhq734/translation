@@ -45,6 +45,85 @@ body {
   outline-offset: -3px;
 }
 
+.triple-space-language-picker {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  gap: 4px;
+}
+
+.triple-space-capsule {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 2px 7px;
+  gap: 3px;
+  border: 1px solid var(--selection-button-border);
+  border-radius: 999px;
+  background: var(--selection-button-bg);
+  box-shadow: var(--capture-toolbar-shadow);
+}
+.triple-space-capsule:first-child { flex: 0 1 108px; }
+
+.triple-space-language-picker[hidden] { display: none; }
+.triple-space-language-picker label {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.triple-space-language-picker select,
+#triple-space-model {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+#triple-space-model {
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.triple-space-language-picker select:focus-visible,
+#triple-space-model:focus-visible {
+  outline: 1px solid var(--focus-outline);
+  border-radius: var(--radius-control);
+}
+#triple-space-translation-status {
+  max-width: 18px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#triple-space-translation-status.loading {
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-default);
+  border-top-color: var(--text-primary);
+  border-radius: 50%;
+  font-size: 0;
+  animation: triple-space-loading 0.8s linear infinite;
+}
+@keyframes triple-space-loading { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  #triple-space-translation-status.loading { animation: none; }
+}
+
 /* 底牌与字一起移动，独立于命中盒，且在原按钮的焦点环下方绘制。@author zhenghq */
 .selection-surface {
   position: absolute;

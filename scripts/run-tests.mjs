@@ -1,19 +1,24 @@
 import { build } from 'esbuild'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 /**
- * 发现 tests 目录下的 TypeScript 测试入口。
- * @returns 按文件名排序的测试入口列表。
+ * 递归发现 tests 目录下的 TypeScript 测试入口。
+ * @param directory 待扫描的目录，默认 tests。
+ * @returns 按相对路径排序的测试入口列表。
  * @author zhenghq
  */
-function discoverTestEntries() {
-  return readdirSync('tests')
-    .filter((file) => file.endsWith('.test.ts'))
-    .sort()
-    .map((file) => join('tests', file))
+function discoverTestEntries(directory = 'tests') {
+  const entries = []
+  for (const dirent of readdirSync(directory, { withFileTypes: true })) {
+    if (dirent.name === 'helpers' || dirent.name === 'fixtures') continue
+    const entry = join(directory, dirent.name)
+    if (dirent.isDirectory()) entries.push(...discoverTestEntries(entry))
+    else if (dirent.name.endsWith('.test.ts')) entries.push(entry)
+  }
+  return entries.sort()
 }
 
 /**
@@ -34,6 +39,7 @@ async function runTests() {
       format: 'esm',
       target: 'node18',
       outdir: temporaryDirectory,
+      outbase: 'tests',
       outExtension: { '.js': '.mjs' },
       logLevel: 'silent',
       // 排除 Electron 环境模块与可选原生依赖，单元测试通过依赖注入替代
@@ -53,7 +59,7 @@ async function runTests() {
       ]
     })
     const outputFiles = entryPoints.map((entry) =>
-      join(temporaryDirectory, entry.replace(/^tests\//u, '').replace(/\.ts$/u, '.mjs'))
+      join(temporaryDirectory, relative('tests', entry).replace(/\.ts$/u, '.mjs'))
     )
     const result = spawnSync(process.execPath, ['--test', ...outputFiles], { stdio: 'inherit' })
     return result.status ?? 1

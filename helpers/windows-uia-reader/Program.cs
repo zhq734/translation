@@ -17,6 +17,7 @@
 using System;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Globalization;
 using System.Windows.Automation;
 using System.Windows.Automation.Text;
 
@@ -40,6 +41,11 @@ namespace WindowsUiaReader
             // 设置标准输入/输出为 UTF-8，避免中文取词出现乱码。
             Console.InputEncoding = new UTF8Encoding(false);
             Console.OutputEncoding = new UTF8Encoding(false);
+            if (args.Length > 0 && args[0] == "--focused-input")
+            {
+                WriteFocusedInput();
+                return;
+            }
 
             string line;
             while ((line = Console.ReadLine()) != null)
@@ -82,6 +88,32 @@ namespace WindowsUiaReader
                     Respond(request.id, "unknown", null, "exception: " + ex.Message);
                 }
             }
+        }
+
+        /// <summary>只读获取焦点输入控件文本与屏幕边界；无参数，输出 JSON，无返回值。</summary>
+        /// <author>zhenghq</author>
+        private static void WriteFocusedInput()
+        {
+            try
+            {
+                AutomationElement element = AutomationElement.FocusedElement;
+                if (element == null || element.Current.IsPassword) { Console.WriteLine("{}"); return; }
+                object value;
+                string text = null;
+                if (element.TryGetCurrentPattern(ValuePattern.Pattern, out value))
+                {
+                    if (((ValuePattern)value).Current.IsReadOnly) { Console.WriteLine("{}"); return; }
+                    text = ((ValuePattern)value).Current.Value;
+                }
+                else if (element.Current.ControlType == ControlType.Edit && element.TryGetCurrentPattern(TextPattern.Pattern, out value)) text = ((TextPattern)value).DocumentRange.GetText(-1);
+                else { Console.WriteLine("{}"); return; }
+                var bounds = element.Current.BoundingRectangle;
+                if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) { Console.WriteLine("{}"); return; }
+                Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                    "{{\"pid\":{0},\"bounds\":{{\"x\":{1},\"y\":{2},\"width\":{3},\"height\":{4}}},\"text\":\"{5}\"}}",
+                    element.Current.ProcessId, bounds.X, bounds.Y, bounds.Width, bounds.Height, EscapeJson(text ?? "")));
+            }
+            catch { Console.WriteLine("{}"); }
         }
 
         /// <summary>

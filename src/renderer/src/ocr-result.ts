@@ -1,6 +1,6 @@
-import { startLocaleRuntime } from './locale'
-import { applyWin7CompatibilityAttribute } from './runtimeCompatibility'
-import { startThemeRuntime } from './theme'
+import { startLocaleRuntime } from './contexts/core/infrastructure/locale'
+import { applyWin7CompatibilityAttribute } from './contexts/core/infrastructure/runtimeCompatibility'
+import { startThemeRuntime } from './contexts/core/infrastructure/theme'
 
 applyWin7CompatibilityAttribute()
 // 共用权威设置请求，确保主题和语言确认后才允许主进程显示首帧。@author zhenghq

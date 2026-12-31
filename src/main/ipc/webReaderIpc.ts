@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
 import type { WebPagePdfExportResult, WebTranslationRunRequest, WebViewBounds } from '../../shared/types'
-import { isWebTranslationMode } from '../../shared/webPageTranslation'
+import { isWebTranslationMode } from '../../shared/contexts/webReader/domain/webPageTranslation'
 import type { WebReaderManager } from '../webReaderWindow'
 
 /** 网页阅读器 IPC 注册依赖。 */
